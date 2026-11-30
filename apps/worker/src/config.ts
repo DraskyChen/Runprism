@@ -25,7 +25,7 @@ export interface WorkerConfig {
 }
 
 const DEFAULT_DATABASE_URL =
-  "postgres://agent_ops:agent_ops_dev@127.0.0.1:5433/agent_ops";
+  "postgres://runprism:runprism_dev@127.0.0.1:5433/runprism";
 
 export function loadWorkerConfig(
   environment: NodeJS.ProcessEnv = process.env,
@@ -81,9 +81,9 @@ export function loadWorkerConfig(
     content: {
       endpoint: environment.S3_ENDPOINT ?? "http://127.0.0.1:9000",
       region: environment.S3_REGION ?? "us-east-1",
-      bucket: environment.S3_BUCKET ?? "agent-ops-content",
-      accessKey: environment.S3_ACCESS_KEY ?? "agent_ops",
-      secretKey: environment.S3_SECRET_KEY ?? "agent_ops_dev_secret",
+      bucket: environment.S3_BUCKET ?? "runprism-content",
+      accessKey: environment.S3_ACCESS_KEY ?? "runprism",
+      secretKey: environment.S3_SECRET_KEY ?? "runprism_dev_secret",
     },
   };
 }

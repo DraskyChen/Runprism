@@ -24,7 +24,7 @@ read_env_value() {
 }
 
 ENV_S3_BUCKET=$(read_env_value S3_BUCKET)
-S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-agent-ops-content}}
+S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-runprism-content}}
 BACKUP_PREFIX=${RUNPRISM_BACKUP_PREFIX:-runprism}
 DATABASE_DUMP_NAME=${RUNPRISM_DATABASE_DUMP_NAME:-runprism.dump}
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)

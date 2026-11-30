@@ -168,7 +168,7 @@ export class DatasetCaseConflictError extends Error {
   }
 }
 
-const DATASET_CONTENT_OWNER = "agent-ops-datasets";
+const DATASET_CONTENT_OWNER = "runprism-datasets";
 const DATASET_CONTENT_RULE_VERSION = "dataset-snapshot-v1";
 const CASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const UUID_PATTERN =

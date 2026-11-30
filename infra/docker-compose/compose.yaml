@@ -1,4 +1,4 @@
-name: ${COMPOSE_PROJECT_NAME:-agent-ops}
+name: ${COMPOSE_PROJECT_NAME:-runprism}
 
 services:
   postgres:
@@ -6,14 +6,14 @@ services:
     ports:
       - "5433:5432"
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-agent_ops}
-      POSTGRES_USER: ${POSTGRES_USER:-agent_ops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_ops_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-runprism}
+      POSTGRES_USER: ${POSTGRES_USER:-runprism}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-runprism_dev}
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-agent_ops} -d ${POSTGRES_DB:-agent_ops}",
+          "pg_isready -U ${POSTGRES_USER:-runprism} -d ${POSTGRES_DB:-runprism}",
         ]
       interval: 3s
       timeout: 3s
@@ -28,14 +28,14 @@ services:
       - "9000:9000"
       - "9001:9001"
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-agent_ops}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-agent_ops_dev_secret}
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-runprism}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-runprism_dev_secret}
     volumes:
       - minio:/data
 
 volumes:
   postgres:
-    name: ${POSTGRES_VOLUME_NAME:-agent_ops_postgres}
+    name: ${POSTGRES_VOLUME_NAME:-runprism_postgres}
   minio:
-    name: ${MINIO_VOLUME_NAME:-agent_ops_minio}
+    name: ${MINIO_VOLUME_NAME:-runprism_minio}
 

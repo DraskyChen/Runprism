@@ -11,9 +11,7 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 def configure_examples() -> None:
-    ingest_token = os.getenv("RUNPRISM_INGEST_TOKEN") or os.getenv(
-        "AGENT_OPS_INGEST_TOKEN"
-    )
+    ingest_token = os.getenv("RUNPRISM_INGEST_TOKEN")
     configure_tracing(
         TracingConfig(
             service_name="runprism-python-examples",

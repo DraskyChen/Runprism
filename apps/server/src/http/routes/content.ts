@@ -19,7 +19,7 @@ import {
   type HumanAuth,
 } from "../../application/auth.js";
 import type { IngestRequestAuthorizer } from "../../application/dependencies.js";
-import { humanSessionTokens } from "../auth-context.js";
+import { HUMAN_SESSION_COOKIE } from "../auth-context.js";
 
 export function registerContentRoutes(
   app: FastifyInstance,
@@ -86,7 +86,7 @@ export function registerContentRoutes(
     "/api/v1/content/:contentId",
     async (request, reply) => {
       const principal = await humanAuth.authenticate(
-        humanSessionTokens(request.cookies)[0],
+        request.cookies[HUMAN_SESSION_COOKIE],
       );
       if (principal === null) {
         await content.auditDenied(request.params.contentId, null);

@@ -3,7 +3,7 @@ import type { PoolConfig } from "pg";
 import type { HumanRole } from "@runprism/contracts";
 
 const DEFAULT_DATABASE_URL =
-  "postgres://agent_ops:agent_ops_dev@127.0.0.1:5433/agent_ops";
+  "postgres://runprism:runprism_dev@127.0.0.1:5433/runprism";
 
 export interface DevAuthConfig {
   subject: string;
@@ -56,10 +56,7 @@ export interface ServerConfig {
 export function loadServerConfig(
   environment: NodeJS.ProcessEnv = process.env,
 ): ServerConfig {
-  const port = Number(
-    envValue(environment, "RUNPRISM_SERVER_PORT", "AGENT_OPS_SERVER_PORT") ??
-      "4318",
-  );
+  const port = Number(environment.RUNPRISM_SERVER_PORT ?? "4318");
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     throw new Error("RUNPRISM_SERVER_PORT must be a valid TCP port");
   }
@@ -95,11 +92,7 @@ export function loadServerConfig(
   }
 
   const sessionTtlHours = positiveInteger(
-    envValue(
-      environment,
-      "RUNPRISM_SESSION_TTL_HOURS",
-      "AGENT_OPS_SESSION_TTL_HOURS",
-    ) ?? "8",
+    environment.RUNPRISM_SESSION_TTL_HOURS ?? "8",
     "RUNPRISM_SESSION_TTL_HOURS",
   );
   const traceMaxLatenessHours = positiveInteger(
@@ -107,7 +100,7 @@ export function loadServerConfig(
     "TRACE_MAX_LATENESS_HOURS",
   );
   const authMode =
-    envValue(environment, "RUNPRISM_AUTH_MODE", "AGENT_OPS_AUTH_MODE") ??
+    environment.RUNPRISM_AUTH_MODE ??
     (environment.NODE_ENV === "production" ? "oidc" : "dev");
   if (authMode !== "dev" && authMode !== "oidc") {
     throw new Error("RUNPRISM_AUTH_MODE must be dev or oidc");
@@ -115,24 +108,16 @@ export function loadServerConfig(
   if (authMode === "dev" && environment.NODE_ENV === "production") {
     throw new Error("RUNPRISM_AUTH_MODE=dev is not allowed in production");
   }
-  const ingestToken = envValue(
-    environment,
-    "RUNPRISM_INGEST_TOKEN",
-    "AGENT_OPS_INGEST_TOKEN",
-  );
+  const ingestToken = environment.RUNPRISM_INGEST_TOKEN;
   if (
     environment.NODE_ENV === "production" &&
     (ingestToken === undefined || ingestToken.trim() === "")
   ) {
-    throw new Error(
-      "RUNPRISM_INGEST_TOKEN is required in production (AGENT_OPS_INGEST_TOKEN is accepted as a legacy fallback)",
-    );
+    throw new Error("RUNPRISM_INGEST_TOKEN is required in production");
   }
 
   return {
-    host:
-      envValue(environment, "RUNPRISM_SERVER_HOST", "AGENT_OPS_SERVER_HOST") ??
-      "127.0.0.1",
+    host: environment.RUNPRISM_SERVER_HOST ?? "127.0.0.1",
     port,
     database: {
       connectionString: environment.DATABASE_URL ?? DEFAULT_DATABASE_URL,
@@ -149,31 +134,13 @@ export function loadServerConfig(
             sessionTtlHours,
             dev: {
               subject:
-                envValue(
-                  environment,
-                  "RUNPRISM_DEV_SUBJECT",
-                  "AGENT_OPS_DEV_SUBJECT",
-                ) ?? "local-developer",
+                environment.RUNPRISM_DEV_SUBJECT ?? "local-developer",
               displayName:
-                envValue(
-                  environment,
-                  "RUNPRISM_DEV_NAME",
-                  "AGENT_OPS_DEV_NAME",
-                ) ?? "Local Developer",
+                environment.RUNPRISM_DEV_NAME ?? "Local Developer",
               email: optionalText(
-                envValue(
-                  environment,
-                  "RUNPRISM_DEV_EMAIL",
-                  "AGENT_OPS_DEV_EMAIL",
-                ) ?? "developer@example.com",
+                environment.RUNPRISM_DEV_EMAIL ?? "developer@example.com",
               ),
-              role: parseRole(
-                envValue(
-                  environment,
-                  "RUNPRISM_DEV_ROLE",
-                  "AGENT_OPS_DEV_ROLE",
-                ) ?? "admin",
-              ),
+              role: parseRole(environment.RUNPRISM_DEV_ROLE ?? "admin"),
             },
           }
         : {
@@ -193,21 +160,19 @@ export function loadServerConfig(
               scopes: environment.OIDC_SCOPES ?? "openid profile email groups",
               roleClaim: environment.OIDC_ROLE_CLAIM ?? "groups",
               adminGroups: groupList(
-                environment.OIDC_ADMIN_GROUPS ??
-                  "runprism-admins,agent-ops-admins",
+                environment.OIDC_ADMIN_GROUPS ?? "runprism-admins",
               ),
               reviewerGroups: groupList(
-                environment.OIDC_REVIEWER_GROUPS ??
-                  "runprism-reviewers,agent-ops-reviewers",
+                environment.OIDC_REVIEWER_GROUPS ?? "runprism-reviewers",
               ),
             },
           },
     content: {
       endpoint: environment.S3_ENDPOINT ?? "http://127.0.0.1:9000",
       region: environment.S3_REGION ?? "us-east-1",
-      bucket: environment.S3_BUCKET ?? "agent-ops-content",
-      accessKey: environment.S3_ACCESS_KEY ?? "agent_ops",
-      secretKey: environment.S3_SECRET_KEY ?? "agent_ops_dev_secret",
+      bucket: environment.S3_BUCKET ?? "runprism-content",
+      accessKey: environment.S3_ACCESS_KEY ?? "runprism",
+      secretKey: environment.S3_SECRET_KEY ?? "runprism_dev_secret",
       maxBytes: contentMaxBytes,
       retentionDays: contentRetentionDays,
       datasetRetentionDays: datasetContentRetentionDays,
@@ -247,16 +212,4 @@ function positiveInteger(value: string, name: string): number {
     throw new Error(`${name} must be a positive integer`);
   }
   return parsed;
-}
-
-function envValue(
-  environment: NodeJS.ProcessEnv,
-  name: string,
-  legacyName: string,
-): string | undefined {
-  const value = environment[name];
-  if (value !== undefined && value.trim() !== "") {
-    return value;
-  }
-  return environment[legacyName];
 }

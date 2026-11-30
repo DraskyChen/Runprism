@@ -6,7 +6,7 @@ import { createPostgresMetricsRollupStore } from "../infrastructure/postgres/met
 
 const databaseUrl =
   process.env.DATABASE_URL ??
-  "postgres://agent_ops:agent_ops_dev@127.0.0.1:5433/agent_ops";
+  "postgres://runprism:runprism_dev@127.0.0.1:5433/runprism";
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
 const store = createPostgresMetricsRollupStore(pool);
 

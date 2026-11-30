@@ -76,12 +76,12 @@ export function Console() {
     useState<DatasetSelection | null>(null);
   const initialTraceOpened = useRef(false);
   const [theme, setTheme] = useState<Theme>(() =>
-    window.localStorage.getItem("agent-ops-theme") === "dark" ? "dark" : "light",
+    window.localStorage.getItem("runprism-theme") === "dark" ? "dark" : "light",
   );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("agent-ops-theme", theme);
+    window.localStorage.setItem("runprism-theme", theme);
   }, [theme]);
 
   useEffect(() => {

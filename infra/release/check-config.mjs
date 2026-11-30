@@ -60,12 +60,9 @@ for (const key of [
 
 minimumLength(values, "POSTGRES_PASSWORD", 16);
 minimumLength(values, "S3_SECRET_KEY", 16);
-const ingestToken =
-  values.get("RUNPRISM_INGEST_TOKEN") ??
-  values.get("AGENT_OPS_INGEST_TOKEN") ??
-  "";
+const ingestToken = values.get("RUNPRISM_INGEST_TOKEN") ?? "";
 if (ingestToken.trim() === "") {
-  fail("RUNPRISM_INGEST_TOKEN or AGENT_OPS_INGEST_TOKEN is required");
+  fail("RUNPRISM_INGEST_TOKEN is required");
 }
 if (ingestToken.length < 32) {
   fail("RUNPRISM_INGEST_TOKEN must be at least 32 characters");
