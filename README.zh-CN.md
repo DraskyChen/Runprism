@@ -286,6 +286,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 | 模块边界 | [代码架构](docs/code-architecture.zh-CN.md) |
 | 运行 SDK 示例 | [示例](examples/README.md) |
 | 发布兼容 SDK | [SDK 发布](docs/sdk-release.md) |
+| 迁移基础设施名称 | [基础设施迁移](docs/migrating-infrastructure.md) |
 | 单团队部署 | [发布运行手册](docs/release-runbook.md) |
 | 查看容量证据 | [容量基线](docs/capacity.md) |
 | 备份与恢复 | [备份恢复演练](docs/backup-restore.md) |

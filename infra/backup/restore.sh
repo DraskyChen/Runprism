@@ -15,17 +15,42 @@ fi
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 COMPOSE_FILE=${COMPOSE_FILE:-"$ROOT/infra/docker-compose/compose.production.yaml"}
 ENV_FILE=${ENV_FILE:-"$ROOT/.env.production"}
-S3_BUCKET_NAME=${S3_BUCKET:-agent-ops-content}
 SNAPSHOT=$1
-DUMP="$SNAPSHOT/database/agent_ops.dump"
 OBJECTS="$SNAPSHOT/objects"
 
-if [ ! -f "$DUMP" ]; then
-  echo "Database dump not found: $DUMP" >&2
+if [ ! -f "$ENV_FILE" ]; then
+  echo "Environment file not found: $ENV_FILE" >&2
   exit 1
 fi
 if [ ! -d "$OBJECTS" ]; then
   echo "Object backup directory not found: $OBJECTS" >&2
+  exit 1
+fi
+
+read_env_value() {
+  awk -F= -v key="$1" '
+  $1 == key {
+    sub(/^[^=]*=/, "")
+    gsub(/^"|"$/, "")
+    print
+    exit
+  }
+' "$ENV_FILE"
+}
+
+ENV_S3_BUCKET=$(read_env_value S3_BUCKET)
+S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-agent-ops-content}}
+DATABASE_DUMP_NAME=${RUNPRISM_DATABASE_DUMP_NAME:-}
+if [ -z "$DATABASE_DUMP_NAME" ]; then
+  if [ -f "$SNAPSHOT/database/runprism.dump" ]; then
+    DATABASE_DUMP_NAME=runprism.dump
+  else
+    DATABASE_DUMP_NAME=agent_ops.dump
+  fi
+fi
+DUMP="$SNAPSHOT/database/$DATABASE_DUMP_NAME"
+if [ ! -f "$DUMP" ]; then
+  echo "Database dump not found: $DUMP" >&2
   exit 1
 fi
 
@@ -48,7 +73,7 @@ verify_checksum() {
 }
 
 verify_checksum \
-  "$DUMP" "$SNAPSHOT/database/agent_ops.dump.sha256"
+  "$DUMP" "$DUMP.sha256"
 if [ -f "$SNAPSHOT/objects.sha256" ]; then
   (
     cd "$OBJECTS"

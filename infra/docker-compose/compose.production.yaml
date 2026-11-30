@@ -1,4 +1,4 @@
-name: agent-ops
+name: ${COMPOSE_PROJECT_NAME:-agent-ops}
 
 services:
   postgres:
@@ -18,7 +18,7 @@ services:
       timeout: 5s
       retries: 20
     volumes:
-      - agent_ops_postgres:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql/data
 
   minio:
     image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
@@ -39,7 +39,7 @@ services:
     ports:
       - "127.0.0.1:9001:9001"
     volumes:
-      - agent_ops_minio:/data
+      - minio:/data
 
   migrate:
     build:
@@ -148,6 +148,8 @@ services:
         condition: service_healthy
 
 volumes:
-  agent_ops_postgres:
-  agent_ops_minio:
+  postgres:
+    name: ${POSTGRES_VOLUME_NAME:-agent_ops_postgres}
+  minio:
+    name: ${MINIO_VOLUME_NAME:-agent_ops_minio}
 

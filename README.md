@@ -296,6 +296,7 @@ requirements.
 | Module boundaries | [Code Architecture](docs/code-architecture.md) |
 | Run the SDK examples | [Examples](examples/README.md) |
 | Publish compatible SDK versions | [SDK release](docs/sdk-release.md) |
+| Migrate infrastructure names | [Infrastructure migration](docs/migrating-infrastructure.md) |
 | Deploy a single team | [Release runbook](docs/release-runbook.md) |
 | Review capacity evidence | [Capacity baseline](docs/capacity.md) |
 | Back up and restore | [Backup & Restore](docs/backup-restore.md) |
