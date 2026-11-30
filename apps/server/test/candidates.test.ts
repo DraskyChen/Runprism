@@ -6,7 +6,7 @@ import {
   createCandidateService,
   type CandidateRepository,
 } from "../src/application/candidates.js";
-import type { TraceCandidate } from "@agent-ops/contracts";
+import type { TraceCandidate } from "@runprism/contracts";
 
 const principal: HumanPrincipal = {
   subject: "reviewer-1",

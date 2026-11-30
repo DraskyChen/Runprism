@@ -1,4 +1,4 @@
-import type { HealthResponse } from "@agent-ops/contracts";
+import type { HealthResponse } from "@runprism/contracts";
 import { useEffect, useState } from "react";
 
 import { getJson } from "../../shared/http.js";

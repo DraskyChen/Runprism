@@ -1,7 +1,7 @@
 import { CircleX, FileText, ListChecks } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { DatasetItem } from "@agent-ops/contracts";
+import type { DatasetItem } from "@runprism/contracts";
 
 import { fetchContentText } from "../../shared/content.js";
 

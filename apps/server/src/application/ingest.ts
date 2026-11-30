@@ -1,4 +1,4 @@
-import type { CanonicalSpan } from "@agent-ops/contracts";
+import type { CanonicalSpan } from "@runprism/contracts";
 
 export interface RejectedSpan {
   traceId?: string;

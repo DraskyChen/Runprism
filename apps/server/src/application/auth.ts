@@ -1,4 +1,4 @@
-import type { HumanRole } from "@agent-ops/contracts";
+import type { HumanRole } from "@runprism/contracts";
 
 export interface HumanPrincipal {
   subject: string;

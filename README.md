@@ -267,7 +267,7 @@ Before production acceptance:
 ```bash
 pnpm check
 pnpm test:integration
-pnpm --filter @agent-ops/web build
+pnpm --filter @runprism/web build
 ```
 
 `pnpm test:integration` requires the migrated development stack. It validates

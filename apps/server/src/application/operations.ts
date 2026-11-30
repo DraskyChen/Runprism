@@ -1,4 +1,4 @@
-import type { IngestHealthResponse } from "@agent-ops/contracts";
+import type { IngestHealthResponse } from "@runprism/contracts";
 
 export interface OperationsRepository {
   ingestHealth(windowHours: number): Promise<IngestHealthResponse>;

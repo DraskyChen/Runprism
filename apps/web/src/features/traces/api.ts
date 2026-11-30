@@ -6,7 +6,7 @@ import type {
   TraceListItem,
   TraceListResponse,
   TraceSpan as ApiTraceSpan,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   getJson,

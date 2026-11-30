@@ -1,5 +1,5 @@
 {
-  "name": "@agent-ops/contracts",
+  "name": "@runprism/contracts",
   "version": "0.1.0",
   "private": true,
   "type": "module",

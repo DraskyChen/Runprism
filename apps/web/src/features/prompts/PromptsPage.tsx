@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import type {
   PromptRegistryResponse,
   PromptVersionSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { Metric } from "../traces/TracePrimitives.js";
 import { PromptMetadataDialog } from "./PromptMetadataDialog.js";

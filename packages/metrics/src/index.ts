@@ -1,7 +1,7 @@
 import type {
   MetricsGranularity,
   MetricsStatusCounts,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 export const LATENCY_BOUNDS_MS = [
   50, 100, 250, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000,

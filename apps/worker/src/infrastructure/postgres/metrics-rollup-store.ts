@@ -1,4 +1,4 @@
-import type { MetricFact, MetricRollupRow } from "@agent-ops/metrics";
+import type { MetricFact, MetricRollupRow } from "@runprism/metrics";
 import type { Pool, PoolClient } from "pg";
 
 import {

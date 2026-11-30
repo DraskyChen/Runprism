@@ -5,7 +5,7 @@ import type {
   PromptRegistryEvent,
   PromptVersionDetail,
   PromptVersionSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { fetchPromptVersion, updatePromptVersion } from "./api.js";
 

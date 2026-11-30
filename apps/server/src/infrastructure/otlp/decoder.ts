@@ -7,7 +7,7 @@ import {
   type CanonicalSpanEvent,
   type ContentRecorded,
   type Environment,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import protobuf, { type Type } from "protobufjs";
 
 import type {

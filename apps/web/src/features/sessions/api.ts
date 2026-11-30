@@ -1,7 +1,7 @@
 import type {
   SessionDetail,
   SessionListResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { getJson } from "../../shared/http.js";
 

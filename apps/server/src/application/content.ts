@@ -4,7 +4,7 @@ import type { Readable } from "node:stream";
 import type {
   ContentRecorded,
   ContentStatus,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 export interface ContentUploadInput {
   ownerApp: string;

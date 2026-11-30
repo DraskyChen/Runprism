@@ -2,7 +2,7 @@ import type {
   ApiErrorResponse,
   HumanRole,
   MeResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import {

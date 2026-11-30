@@ -1,4 +1,4 @@
-import type { RuleEvaluatorDefinition } from "@agent-ops/contracts";
+import type { RuleEvaluatorDefinition } from "@runprism/contracts";
 
 export interface RuleEvaluationCase {
   expectedOutput: string | null;

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-ops/metrics",
+  "name": "@runprism/metrics",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agent-ops/contracts": "workspace:*"
+    "@runprism/contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "7.0.2",

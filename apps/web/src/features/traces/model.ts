@@ -4,7 +4,7 @@ import type {
   ReviewItem,
   ReviewState,
   ReviewStatus,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 export type TraceStatus =
   | "success"

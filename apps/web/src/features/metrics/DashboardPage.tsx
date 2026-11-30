@@ -14,7 +14,7 @@ import type {
   MetricsOverviewResponse,
   MetricsPoint,
   MetricsSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   formatCost,

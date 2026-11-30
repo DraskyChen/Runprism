@@ -1,4 +1,4 @@
-import type { ApiErrorResponse } from "@agent-ops/contracts";
+import type { ApiErrorResponse } from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 
 import type { IngestRequestAuthorizer } from "../../application/dependencies.js";

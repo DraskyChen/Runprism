@@ -3,7 +3,7 @@ import type {
   FeedbackType,
   FeedbackWriteRequest,
   FeedbackWriteResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 export interface FeedbackCreateResult {
   feedback: FeedbackItem;

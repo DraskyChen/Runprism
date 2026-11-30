@@ -4,7 +4,7 @@ import type {
   PromptRegistryStatus,
   PromptVersionDetail,
   PromptVersionSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { Pool } from "pg";
 
 import type { HumanPrincipal } from "../../application/auth.js";

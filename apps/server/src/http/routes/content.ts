@@ -2,7 +2,7 @@ import type {
   ApiErrorResponse,
   ContentUploadRequest,
   ContentUploadResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 
 import {

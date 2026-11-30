@@ -1,4 +1,4 @@
-import type { ApiErrorResponse } from "@agent-ops/contracts";
+import type { ApiErrorResponse } from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 
 import type { HumanAuth } from "../../application/auth.js";

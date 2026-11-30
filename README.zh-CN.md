@@ -260,7 +260,7 @@ Runprism 当前为 **0.1 alpha（预生产）**。从 Trace 到评测的核心�
 ```bash
 pnpm check
 pnpm test:integration
-pnpm --filter @agent-ops/web build
+pnpm --filter @runprism/web build
 ```
 
 `pnpm test:integration` 需要已迁移的开发环境，会用真实数据库验证筛选、

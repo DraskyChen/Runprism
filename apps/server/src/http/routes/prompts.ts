@@ -2,7 +2,7 @@ import type {
   ApiErrorResponse,
   PromptVersionCreateRequest,
   PromptVersionUpdateRequest,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 
 import type { PromptRegistryService } from "../../application/prompt-registry.js";
