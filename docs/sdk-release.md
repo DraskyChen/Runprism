@@ -129,6 +129,22 @@ A manual run stops after verification. It validates synchronized versions,
 builds all artifacts, installs the actual outputs in clean environments, runs
 success and failure content-capture paths, and uploads the artifact bundle.
 
+If a registry job fails after a release tag has been created, do not move or
+reuse the tag. Merge the workflow fix to `main`, then dispatch the fixed
+workflow against the existing tag:
+
+```bash
+gh workflow run publish-sdk.yml \
+  --repo DraskyChen/Runprism \
+  --ref main \
+  -f publish=true \
+  -f release_tag=sdk-vX.Y.Z
+```
+
+The protected `sdk-release` environment approval still applies. Registry
+uploads use `skip-existing`, so packages already published by the failed run
+are retained while missing artifacts are retried.
+
 ## Release procedure
 
 1. Complete the registry bootstrap and permissions listed above for any new

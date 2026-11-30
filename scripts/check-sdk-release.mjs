@@ -124,7 +124,7 @@ assertEqual(
   "synchronized SDK version",
 );
 
-const tag = process.env.GITHUB_REF_NAME;
+const tag = process.env.RELEASE_TAG ?? process.env.GITHUB_REF_NAME;
 if (tag?.startsWith("sdk-v")) {
   assertEqual(
     tag,
