@@ -15,11 +15,13 @@ import { spawnSync } from "node:child_process";
 
 const root = process.cwd();
 const typescriptPackageDir = path.join(root, "packages/sdk-typescript");
+const typescriptCompatDir = path.join(root, "packages/sdk-typescript-compat");
 const pythonPackageDir = path.join(root, "packages/sdk-python");
+const pythonCompatDir = path.join(root, "packages/sdk-python-compat");
 const artifactsDir = path.join(root, "artifacts/sdk");
 const npmArtifactsDir = path.join(artifactsDir, "npm");
 const pythonArtifactsDir = path.join(artifactsDir, "python");
-const tempRoot = await mkdtemp(path.join(tmpdir(), "agent-ops-otel-sdk-verify-"));
+const tempRoot = await mkdtemp(path.join(tmpdir(), "runprism-sdk-verify-"));
 const commandEnvironment = {
   ...process.env,
   npm_config_cache: path.join(tempRoot, "npm-cache"),
@@ -37,33 +39,74 @@ try {
   run("pnpm", ["contracts:build"], { env: commandEnvironment });
   run(
     "pnpm",
-    ["--filter", "agent-ops-otel-sdk", "build"],
+    [
+      "--filter",
+      "runprism-otel-sdk",
+      "--filter",
+      "agent-ops-otel-sdk",
+      "build",
+    ],
     { env: commandEnvironment },
   );
 
-  run(
-    "npm",
-    ["pack", "--pack-destination", npmArtifactsDir],
-    { cwd: typescriptPackageDir, env: commandEnvironment },
+  await packNpm(typescriptPackageDir);
+  await packNpm(typescriptCompatDir);
+  const npmArchive = await findFile(npmArtifactsDir, "runprism-otel-sdk-", ".tgz");
+  const npmCompatArchive = await findFile(
+    npmArtifactsDir,
+    "agent-ops-otel-sdk-",
+    ".tgz",
   );
-  const npmArchive = await onlyFile(npmArtifactsDir, ".tgz");
-  await verifyNpmArchive(npmArchive);
-  await smokeTypeScript(npmArchive, tempRoot, commandEnvironment);
+  await verifyNpmArchive(npmArchive, "runprism-otel-sdk");
+  await verifyNpmArchive(
+    npmCompatArchive,
+    "agent-ops-otel-sdk",
+    "runprism-otel-sdk",
+  );
+  await smokeTypeScript(
+    npmArchive,
+    npmCompatArchive,
+    tempRoot,
+    commandEnvironment,
+  );
 
-  run(
-    "uv",
-    ["build", "--project", pythonPackageDir, "--out-dir", pythonArtifactsDir],
-    { env: commandEnvironment },
+  await buildPython(pythonPackageDir);
+  await buildPython(pythonCompatDir);
+  const wheel = await findFile(
+    pythonArtifactsDir,
+    "runprism_otel_sdk-",
+    ".whl",
   );
-  const wheel = await onlyFile(pythonArtifactsDir, ".whl");
-  const sourceArchive = await onlyFile(pythonArtifactsDir, ".tar.gz");
-  await verifyPythonArtifacts(wheel, sourceArchive);
-  await smokePython(wheel, tempRoot, commandEnvironment);
+  const sourceArchive = await findFile(
+    pythonArtifactsDir,
+    "runprism_otel_sdk-",
+    ".tar.gz",
+  );
+  const compatWheel = await findFile(
+    pythonArtifactsDir,
+    "agent_ops_otel_sdk-",
+    ".whl",
+  );
+  const compatSourceArchive = await findFile(
+    pythonArtifactsDir,
+    "agent_ops_otel_sdk-",
+    ".tar.gz",
+  );
+  await verifyPythonArtifacts(wheel, sourceArchive, false);
+  await verifyPythonArtifacts(compatWheel, compatSourceArchive, true);
+  await smokePython(wheel, compatWheel, tempRoot, commandEnvironment);
 
   const version = JSON.parse(
     await readFile(path.join(typescriptPackageDir, "package.json"), "utf8"),
   ).version;
-  const releaseFiles = [npmArchive, wheel, sourceArchive];
+  const releaseFiles = [
+    npmArchive,
+    npmCompatArchive,
+    wheel,
+    sourceArchive,
+    compatWheel,
+    compatSourceArchive,
+  ];
   const checksums = [];
   for (const file of releaseFiles) {
     checksums.push(
@@ -77,24 +120,45 @@ try {
   );
 
   process.stdout.write(
-    `SDK ${version} packages verified in ${artifactsDir}.\n`,
+    `Runprism SDK ${version} and legacy compatibility packages verified in ${artifactsDir}.\n`,
   );
 } finally {
   await rm(tempRoot, { recursive: true, force: true });
 }
 
-async function verifyNpmArchive(archive) {
+async function packNpm(packageDir) {
+  run(
+    "pnpm",
+    ["pack", "--pack-destination", npmArtifactsDir],
+    { cwd: packageDir, env: commandEnvironment },
+  );
+}
+
+async function buildPython(projectDir) {
+  run(
+    "uv",
+    ["build", "--project", projectDir, "--out-dir", pythonArtifactsDir],
+    { env: commandEnvironment },
+  );
+}
+
+async function verifyNpmArchive(archive, expectedName, dependency) {
   const packageJsonSource = command(
     "tar",
     ["-xOf", archive, "package/package.json"],
     {},
   );
   const packageJson = JSON.parse(packageJsonSource);
-  assertEqual(packageJson.name, "agent-ops-otel-sdk", "npm package name");
+  assertEqual(packageJson.name, expectedName, "npm package name");
   assertEqual(packageJson.private, undefined, "npm private flag");
   assertEqual(packageJson.license, "Apache-2.0", "npm license");
   if (JSON.stringify(packageJson.dependencies ?? {}).includes("workspace:")) {
     throw new Error("npm package still contains a workspace dependency");
+  }
+  if (dependency !== undefined) {
+    if (!(dependency in (packageJson.dependencies ?? {}))) {
+      throw new Error(`npm compatibility package is missing ${dependency}`);
+    }
   }
 
   const files = command("tar", ["-tf", archive], {}).split("\n");
@@ -108,19 +172,25 @@ async function verifyNpmArchive(archive) {
       throw new Error(`npm package is missing ${required}`);
     }
   }
-  process.stdout.write("npm package contents passed.\n");
+  process.stdout.write(`${expectedName} package contents passed.\n`);
 }
 
-async function verifyPythonArtifacts(wheel, sourceArchive) {
+async function verifyPythonArtifacts(wheel, sourceArchive, compat) {
   const wheelFiles = command("unzip", ["-Z1", wheel], {}).split("\n");
   const metadataPath = wheelFiles.find((file) =>
-    /agent_ops_otel_sdk-[^/]+\.dist-info\/METADATA$/.test(file),
+    compat
+      ? /agent_ops_otel_sdk-[^/]+\.dist-info\/METADATA$/.test(file)
+      : /runprism_otel_sdk-[^/]+\.dist-info\/METADATA$/.test(file),
   );
   if (metadataPath === undefined) {
     throw new Error("Python wheel is missing package metadata");
   }
   const metadata = command("unzip", ["-p", wheel, metadataPath], {});
-  assertIncludes(metadata, "\nName: agent-ops-otel-sdk\n", "Python package name");
+  assertIncludes(
+    metadata,
+    `\nName: ${compat ? "agent-ops-otel-sdk" : "runprism-otel-sdk"}\n`,
+    "Python package name",
+  );
   assertIncludes(
     metadata,
     "\nLicense-File: LICENSE\n",
@@ -136,27 +206,36 @@ async function verifyPythonArtifacts(wheel, sourceArchive) {
     "\nRequires-Python: >=3.11\n",
     "Python minimum version",
   );
+  if (compat) {
+    assertIncludes(
+      metadata,
+      "\nRequires-Dist: runprism-otel-sdk==0.2.0\n",
+      "Python compatibility dependency",
+    );
+  }
 
-  for (const required of [
-    "agent_ops/py.typed",
-    "agent_ops/_version.py",
-  ]) {
+  for (const required of compat
+    ? ["agent_ops/py.typed", "agent_ops/_version.py"]
+    : ["runprism/py.typed", "runprism/_version.py"]) {
     if (!wheelFiles.includes(required)) {
       throw new Error(`Python wheel is missing ${required}`);
     }
   }
   const sourceFiles = command("tar", ["-tzf", sourceArchive], {}).split("\n");
+  const sourceName = compat ? "agent_ops_otel_sdk" : "runprism_otel_sdk";
   if (
     !sourceFiles.some((file) =>
-      /^agent_ops_otel_sdk-[^/]+\/LICENSE$/.test(file),
+      new RegExp(`^${sourceName}-[^/]+/LICENSE$`).test(file),
     )
   ) {
     throw new Error("Python source distribution is missing LICENSE");
   }
-  process.stdout.write("Python package contents passed.\n");
+  process.stdout.write(
+    `${compat ? "Python compatibility" : "Python"} package contents passed.\n`,
+  );
 }
 
-async function smokeTypeScript(archive, tempRoot, environment) {
+async function smokeTypeScript(archive, compatArchive, tempRoot, environment) {
   const directory = await mkdtemp(path.join(tempRoot, "typescript-"));
   await writeFile(
     path.join(directory, "package.json"),
@@ -164,53 +243,70 @@ async function smokeTypeScript(archive, tempRoot, environment) {
   );
   run(
     "npm",
-    ["install", "--ignore-scripts", archive],
+    ["install", "--ignore-scripts", archive, compatArchive],
     { cwd: directory, env: environment },
   );
-  const smokeScript = path.join(
-    root,
-    "scripts/sdk-smoke/typescript.mjs",
+  await copyFile(
+    path.join(root, "scripts/sdk-smoke/typescript.mjs"),
+    path.join(directory, "smoke-new.mjs"),
   );
-  await copyFile(smokeScript, path.join(directory, "smoke.mjs"));
-  run("node", ["smoke.mjs", "success"], {
+  await copyFile(
+    path.join(root, "scripts/sdk-smoke/typescript-legacy.mjs"),
+    path.join(directory, "smoke-legacy.mjs"),
+  );
+  run("node", ["smoke-new.mjs", "success"], {
     cwd: directory,
     env: environment,
   });
-  run("node", ["smoke.mjs", "failure"], {
+  run("node", ["smoke-new.mjs", "failure"], {
+    cwd: directory,
+    env: environment,
+  });
+  run("node", ["smoke-legacy.mjs"], {
     cwd: directory,
     env: environment,
   });
 }
 
-async function smokePython(wheel, tempRoot, environment) {
+async function smokePython(wheel, compatWheel, tempRoot, environment) {
   const directory = await mkdtemp(path.join(tempRoot, "python-"));
   const venv = path.join(directory, ".venv");
   run("uv", ["venv", "--python", "3.12", venv], { env: environment });
   const python = path.join(venv, "bin/python");
   run(
     "uv",
-    ["pip", "install", "--python", python, wheel],
+    ["pip", "install", "--python", python, wheel, compatWheel],
     { env: environment },
   );
-  const smokeScript = path.join(root, "scripts/sdk-smoke/python.py");
-  await copyFile(smokeScript, path.join(directory, "smoke.py"));
-  run(python, ["smoke.py", "success"], {
+  await copyFile(
+    path.join(root, "scripts/sdk-smoke/python.py"),
+    path.join(directory, "smoke-new.py"),
+  );
+  await copyFile(
+    path.join(root, "scripts/sdk-smoke/python-legacy.py"),
+    path.join(directory, "smoke-legacy.py"),
+  );
+  run(python, ["smoke-new.py", "success"], {
     cwd: directory,
     env: environment,
   });
-  run(python, ["smoke.py", "failure"], {
+  run(python, ["smoke-new.py", "failure"], {
+    cwd: directory,
+    env: environment,
+  });
+  run(python, ["smoke-legacy.py"], {
     cwd: directory,
     env: environment,
   });
 }
 
-async function onlyFile(directory, suffix) {
-  const matches = (await readdir(directory)).filter((file) =>
-    file.endsWith(suffix),
+async function findFile(directory, prefix, suffix) {
+  const matches = (await readdir(directory)).filter(
+    (file) => file.startsWith(prefix) && file.endsWith(suffix),
   );
   if (matches.length !== 1) {
     throw new Error(
-      `Expected one ${suffix} file in ${directory}, found ${matches.length}`,
+      `Expected one ${prefix}*${suffix} file in ${directory}, found ${matches.length}`,
     );
   }
   return path.join(directory, matches[0]);

@@ -18,7 +18,7 @@ beforeAll(async () => {
   await configureTracing({
     serviceName: "test-agent",
     serviceVersion: "1.2.3",
-    appName: "agent-ops-tests",
+    appName: "runprism-tests",
     environment: "test",
     endpoint: "http://127.0.0.1:4318/v1/traces",
     spanExporter: exporter,
@@ -31,9 +31,9 @@ afterAll(async () => {
   await shutdownTracing();
 });
 
-describe("Agent Ops TypeScript SDK", () => {
+describe("Runprism TypeScript SDK", () => {
   it("exposes the packaged SDK version", () => {
-    expect(SDK_VERSION).toBe("0.1.0");
+    expect(SDK_VERSION).toBe("0.2.0");
   });
 
   it("creates one trace for the run, LLM call, and failed tool call", async () => {

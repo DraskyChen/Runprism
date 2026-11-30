@@ -1,4 +1,4 @@
-import { withAgentRun, withLlmCall, withToolCall } from "agent-ops-otel-sdk";
+import { withAgentRun, withLlmCall, withToolCall } from "runprism-otel-sdk";
 
 import { sleep } from "./shared.js";
 

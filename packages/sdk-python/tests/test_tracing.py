@@ -7,7 +7,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 
-from agent_ops import (
+from runprism import (
     AgentRunHandle,
     Attr,
     Environment,
@@ -19,7 +19,7 @@ from agent_ops import (
     shutdown_tracing,
     tool_call,
 )
-from agent_ops.attributes import redact
+from runprism.attributes import redact
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +29,7 @@ def span_exporter() -> Iterator[InMemorySpanExporter]:
         TracingConfig(
             service_name="test-agent",
             service_version="1.2.3",
-            app_name="agent-ops-tests",
+            app_name="runprism-tests",
             environment=Environment.TEST,
             endpoint="http://127.0.0.1:4318/v1/traces",
             span_exporter=exporter,
@@ -75,7 +75,7 @@ def test_agent_llm_and_failed_tool_spans_share_one_trace(
     llm = by_name["chat"]
     tool = by_name["query_order"]
 
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
     assert root.resource.attributes["agent.sdk.version"] == __version__
     assert root.attributes[Attr.AGENT_SPAN_TYPE] == "agent.run"
     assert root.attributes[Attr.AGENT_RUN_STATUS] == "success"

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from agent_ops import shutdown_tracing
+from runprism import shutdown_tracing
 from async_agent import run_async_example
 from refund import run_refund_example
 from shared import configure_examples

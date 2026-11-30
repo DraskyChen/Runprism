@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-ops-otel-sdk"
+name = "runprism-otel-sdk"
 dynamic = ["version"]
 description = "Thin OpenTelemetry SDK for Runprism"
 readme = "README.md"
@@ -46,10 +46,10 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.dynamic]
-version = { attr = "agent_ops._version.__version__" }
+version = { attr = "runprism._version.__version__" }
 
 [tool.setuptools.package-data]
-agent_ops = ["py.typed"]
+runprism = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -64,5 +64,5 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-packages = ["agent_ops"]
+packages = ["runprism"]
 

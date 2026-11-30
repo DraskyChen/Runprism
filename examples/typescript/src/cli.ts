@@ -1,4 +1,4 @@
-import { shutdownTracing } from "agent-ops-otel-sdk";
+import { shutdownTracing } from "runprism-otel-sdk";
 
 import { runDeepSeekExample } from "./deepseek.js";
 import { runMultiAgentExample } from "./multi-agent.js";

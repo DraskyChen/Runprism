@@ -1,7 +1,7 @@
 import {
   withAgentRun,
   withLlmCall,
-} from "agent-ops-otel-sdk";
+} from "runprism-otel-sdk";
 import OpenAI from "openai";
 
 export async function runDeepSeekExample(): Promise<void> {

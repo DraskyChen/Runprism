@@ -1,6 +1,6 @@
-# Agent Ops SDK 示例
+# Runprism SDK 示例
 
-这些示例演示一个已有 Agent 如何接入 Agent Ops SDK。模型和工具调用使用带延迟的本地模拟，不会请求外部模型 API。
+这些示例演示一个已有 Agent 如何接入 Runprism SDK。模型和工具调用使用带延迟的本地模拟，不会请求外部模型 API。
 
 ## 启动依赖
 

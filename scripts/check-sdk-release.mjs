@@ -10,15 +10,21 @@ const typescriptVersionSource = await readText(
   "packages/sdk-typescript/src/version.ts",
 );
 const pythonVersionSource = await readText(
-  "packages/sdk-python/src/agent_ops/_version.py",
+  "packages/sdk-python/src/runprism/_version.py",
 );
 const pythonProject = await readText("packages/sdk-python/pyproject.toml");
+const typescriptCompatPackage = await readJson(
+  "packages/sdk-typescript-compat/package.json",
+);
+const pythonCompatProject = await readText(
+  "packages/sdk-python-compat/pyproject.toml",
+);
 const contractsSource = await readText("packages/contracts/src/generated.ts");
 const sdkContractsSource = await readText(
   "packages/sdk-typescript/src/generated.ts",
 );
 
-assertEqual(typescriptPackage.name, "agent-ops-otel-sdk", "TypeScript package name");
+assertEqual(typescriptPackage.name, "runprism-otel-sdk", "TypeScript package name");
 assertEqual(typescriptPackage.private, undefined, "TypeScript private flag");
 assertEqual(
   typescriptPackage.license,
@@ -53,13 +59,13 @@ assertMatches(
 
 assertMatches(
   pythonProject,
-  /^name = "agent-ops-otel-sdk"$/m,
+  /^name = "runprism-otel-sdk"$/m,
   "Python package name",
 );
 assertMatches(pythonProject, /^dynamic = \["version"\]$/m, "Python dynamic version");
 assertMatches(
   pythonProject,
-  /^version = \{ attr = "agent_ops\._version\.__version__" \}$/m,
+  /^version = \{ attr = "runprism\._version\.__version__" \}$/m,
   "Python version source",
 );
 assertMatches(pythonProject, /^readme = "README\.md"$/m, "Python readme");
@@ -68,6 +74,42 @@ assertMatches(
   pythonProject,
   /^license-files = \["LICENSE"\]$/m,
   "Python license file",
+);
+assertEqual(
+  typescriptCompatPackage.name,
+  "agent-ops-otel-sdk",
+  "TypeScript compatibility package name",
+);
+assertEqual(
+  typescriptCompatPackage.version,
+  typescriptPackage.version,
+  "TypeScript compatibility version",
+);
+assertEqual(
+  typescriptCompatPackage.dependencies?.["runprism-otel-sdk"],
+  "workspace:^",
+  "TypeScript compatibility dependency",
+);
+assertMatches(
+  pythonCompatProject,
+  /^name = "agent-ops-otel-sdk"$/m,
+  "Python compatibility package name",
+);
+const pythonCompatVersion = pythonCompatProject.match(
+  /^version = "([^"]+)"$/m,
+)?.[1];
+assertEqual(
+  pythonCompatVersion,
+  typescriptPackage.version,
+  "Python compatibility version",
+);
+assertMatches(
+  pythonCompatProject,
+  new RegExp(
+    `^  "runprism-otel-sdk==${escapeRegExp(typescriptPackage.version)}",$`,
+    "m",
+  ),
+  "Python compatibility dependency",
 );
 
 const pythonVersion = pythonVersionSource.match(
@@ -92,7 +134,7 @@ if (tag?.startsWith("sdk-v")) {
 }
 
 process.stdout.write(
-  `SDK release metadata passed: agent-ops-otel-sdk ${typescriptPackage.version}.\n`,
+  `SDK release metadata passed: runprism-otel-sdk ${typescriptPackage.version}.\n`,
 );
 
 async function readJson(relativePath) {
@@ -124,4 +166,8 @@ function assertMatches(source, pattern, label) {
 function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

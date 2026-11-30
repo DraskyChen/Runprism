@@ -23,11 +23,11 @@
   <a href="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml">
     <img src="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml/badge.svg" alt="CI status" />
   </a>
-  <a href="https://www.npmjs.com/package/agent-ops-otel-sdk">
-    <img src="https://img.shields.io/npm/v/agent-ops-otel-sdk.svg?label=npm" alt="npm version" />
+  <a href="https://www.npmjs.com/package/runprism-otel-sdk">
+    <img src="https://img.shields.io/npm/v/runprism-otel-sdk.svg?label=npm" alt="npm version" />
   </a>
-  <a href="https://pypi.org/project/agent-ops-otel-sdk/">
-    <img src="https://img.shields.io/pypi/v/agent-ops-otel-sdk.svg?label=PyPI" alt="PyPI version" />
+  <a href="https://pypi.org/project/runprism-otel-sdk/">
+    <img src="https://img.shields.io/pypi/v/runprism-otel-sdk.svg?label=PyPI" alt="PyPI version" />
   </a>
   <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="Status: 0.1 alpha" />
   <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="Open source" />
@@ -112,7 +112,7 @@ pnpm examples:python
 Install the TypeScript SDK:
 
 ```bash
-npm install agent-ops-otel-sdk@0.1.0
+npm install runprism-otel-sdk@0.2.0
 ```
 
 ```ts
@@ -122,14 +122,14 @@ import {
   withAgentRun,
   withLlmCall,
   withToolCall,
-} from "agent-ops-otel-sdk";
+} from "runprism-otel-sdk";
 
 await configureTracing({
   serviceName: "support-agent",
   serviceVersion: "1.4.0",
   appName: "customer-support",
   environment: "prod",
-  endpoint: "https://agent-ops.example.com/v1/traces",
+  endpoint: "https://runprism.example.com/v1/traces",
   headers: {
     authorization: `Bearer ${process.env.AGENT_OPS_INGEST_TOKEN}`,
   },
@@ -175,14 +175,14 @@ failure, retrieval, multi-agent, and DeepSeek runs.
 
 ## SDKs
 
-Both SDKs expose the same `0.1` telemetry contract.
-The published package identifiers retain the legacy `agent-ops-otel-sdk` name
-until the SDK registry migration is complete.
+Both SDKs expose the same `0.1` telemetry contract. Version `0.2.0` uses the
+new `runprism-otel-sdk` package name and will also publish the legacy
+`agent-ops-otel-sdk@0.2.0` packages as re-export-only compatibility shims.
 
 | Runtime | Install | Import | Release |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 20+ | `npm install agent-ops-otel-sdk@0.1.0` | `agent-ops-otel-sdk` | [npm](https://www.npmjs.com/package/agent-ops-otel-sdk) |
-| Python 3.11+ | `pip install agent-ops-otel-sdk==0.1.0` | `agent_ops` | [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/) |
+| TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
 The npm package is ESM-only. Both packages are verified on their minimum
 runtime and published together under `sdk-v*` GitHub tags.
@@ -190,6 +190,7 @@ runtime and published together under `sdk-v*` GitHub tags.
 - [TypeScript SDK guide](packages/sdk-typescript/README.md)
 - [Python SDK guide](packages/sdk-python/README.md)
 - [SDK release and compatibility runbook](docs/sdk-release.md)
+- [Migrate from Agent Ops SDK names](docs/migrating-to-runprism.md)
 
 ## What is included
 

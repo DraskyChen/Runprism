@@ -3,7 +3,7 @@ import {
   withLlmCall,
   withSubAgent,
   withToolCall,
-} from "agent-ops-otel-sdk";
+} from "runprism-otel-sdk";
 
 import { sleep } from "./shared.js";
 

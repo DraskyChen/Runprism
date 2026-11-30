@@ -8,7 +8,7 @@ from typing import Any
 
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from agent_ops import (
+from runprism import (
     Attr,
     Environment,
     TracingConfig,
