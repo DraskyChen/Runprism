@@ -236,6 +236,6 @@ jobs:
               artifacts/sdk/python/*.tar.gz \
               artifacts/sdk/SHA256SUMS \
               --verify-tag \
-              --title "Runprism SDK $RELEASE_TAG" \
+              --title "Runprism SDK ${RELEASE_TAG#sdk-v}" \
               --generate-notes
           fi

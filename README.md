@@ -176,7 +176,7 @@ failure, retrieval, multi-agent, and DeepSeek runs.
 ## SDKs
 
 Both SDKs expose the same `0.1` telemetry contract. Version `0.2.0` uses the
-new `runprism-otel-sdk` package name and will also publish the legacy
+new `runprism-otel-sdk` package name and also publishes the legacy
 `agent-ops-otel-sdk@0.2.0` packages as re-export-only compatibility shims.
 
 | Runtime | Install | Import | Release |

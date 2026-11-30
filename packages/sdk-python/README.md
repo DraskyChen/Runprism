@@ -2,7 +2,7 @@
 
 OpenTelemetry tracing helpers for Python agents that send traces to Runprism.
 
-Target release: [`0.2.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0)
+Current release: [`0.2.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0)
 on [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/).
 
 ## Requirements

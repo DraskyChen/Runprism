@@ -173,7 +173,7 @@ try {
 ## SDK
 
 两个 SDK 使用相同的 `0.1` 遥测契约。`0.2.0` 开始使用新包名
-`runprism-otel-sdk`，并会同步发布旧的 `agent-ops-otel-sdk@0.2.0`
+`runprism-otel-sdk`，并同步发布旧的 `agent-ops-otel-sdk@0.2.0`
 纯转发兼容包，用于保留一个迁移窗口。
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
