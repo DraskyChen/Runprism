@@ -22,9 +22,7 @@ import { createObjectTextWriter } from "../../worker/src/infrastructure/minio/ob
 import { createMinioContentStore } from "../src/infrastructure/minio/content-store.js";
 import { createPostgresMetricsRollupStore } from "../../worker/src/infrastructure/postgres/metrics-rollup-store.js";
 
-const enabled =
-  (process.env.RUNPRISM_INTEGRATION ??
-    process.env.AGENT_OPS_INTEGRATION) === "1";
+const enabled = process.env.RUNPRISM_INTEGRATION === "1";
 
 describe.skipIf(!enabled)("operational review integration", () => {
   const traceId = `trace-integration-${randomUUID()}`;
@@ -47,7 +45,7 @@ describe.skipIf(!enabled)("operational review integration", () => {
     pool = createPool({
       connectionString:
         process.env.DATABASE_URL ??
-        "postgres://agent_ops:agent_ops_dev@127.0.0.1:5433/agent_ops",
+        "postgres://runprism:runprism_dev@127.0.0.1:5433/runprism",
     });
     const now = new Date();
     metricBucket = metricBucketStart(now, "hour");
@@ -97,9 +95,9 @@ describe.skipIf(!enabled)("operational review integration", () => {
       content: {
         endpoint: "http://127.0.0.1:9000",
         region: "us-east-1",
-        bucket: "agent-ops-content",
-        accessKey: "agent_ops",
-        secretKey: "agent_ops_dev_secret",
+        bucket: "runprism-content",
+        accessKey: "runprism",
+        secretKey: "runprism_dev_secret",
         maxBytes: 2 * 1024 * 1024,
         retentionDays: 30,
         datasetRetentionDays: 180,
@@ -260,9 +258,9 @@ describe.skipIf(!enabled)("operational review integration", () => {
       const blobs = createMinioContentStore({
         endpoint: "http://127.0.0.1:9000",
         region: "us-east-1",
-        bucket: "agent-ops-content",
-        accessKey: "agent_ops",
-        secretKey: "agent_ops_dev_secret",
+        bucket: "runprism-content",
+        accessKey: "runprism",
+        secretKey: "runprism_dev_secret",
       });
       for (const row of sourceContent.rows) {
         cleanupObjectKeys.push(row.object_key);
@@ -770,16 +768,16 @@ describe.skipIf(!enabled)("operational review integration", () => {
         createObjectTextReader({
           endpoint: "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "agent-ops-content",
-          accessKey: "agent_ops",
-          secretKey: "agent_ops_dev_secret",
+          bucket: "runprism-content",
+          accessKey: "runprism",
+          secretKey: "runprism_dev_secret",
         }),
         createObjectTextWriter({
           endpoint: "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "agent-ops-content",
-          accessKey: "agent_ops",
-          secretKey: "agent_ops_dev_secret",
+          bucket: "runprism-content",
+          accessKey: "runprism",
+          secretKey: "runprism_dev_secret",
         }),
       ),
     );
@@ -888,16 +886,16 @@ describe.skipIf(!enabled)("operational review integration", () => {
         createObjectTextReader({
           endpoint: "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "agent-ops-content",
-          accessKey: "agent_ops",
-          secretKey: "agent_ops_dev_secret",
+          bucket: "runprism-content",
+          accessKey: "runprism",
+          secretKey: "runprism_dev_secret",
         }),
         createObjectTextWriter({
           endpoint: "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "agent-ops-content",
-          accessKey: "agent_ops",
-          secretKey: "agent_ops_dev_secret",
+          bucket: "runprism-content",
+          accessKey: "runprism",
+          secretKey: "runprism_dev_secret",
         }),
       ),
       {

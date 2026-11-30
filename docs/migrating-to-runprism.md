@@ -50,22 +50,9 @@ a deprecation warning.
 - `agent.*` and `gen_ai.*` attribute names
 - captured content payload formats
 - existing server data
-- `AGENT_OPS_INGEST_TOKEN` remains accepted as a legacy server fallback
 
 ## Deprecation window
 
 The compatibility packages will remain through at least one subsequent minor
-release. New server deployments should use `RUNPRISM_INGEST_TOKEN`; the legacy
-`AGENT_OPS_INGEST_TOKEN` remains accepted during the migration window.
-
-The server also prefers `RUNPRISM_SERVER_HOST`, `RUNPRISM_SERVER_PORT`,
-`RUNPRISM_AUTH_MODE`, `RUNPRISM_DEV_*`, and `RUNPRISM_SESSION_TTL_HOURS`.
-Their existing `AGENT_OPS_*` aliases continue to work during this window.
-
-## Browser cookies
-
-Human sessions and OIDC login state now prefer the `runprism_session` and
-`runprism_oidc_state` cookies. During the migration window, the server also
-reads and writes the legacy `agent_ops_session` and `agent_ops_oidc_state`
-cookies so rolling deployments and existing browser sessions continue to work.
-Logout clears and revokes both cookie generations.
+release. The Runprism server itself accepts only `RUNPRISM_*` environment
+variables and Runprism session cookies.

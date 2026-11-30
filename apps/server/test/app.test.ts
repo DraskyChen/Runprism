@@ -6,8 +6,6 @@ import { createOtlpIngestService } from "../src/application/ingest.js";
 import { createTraceQueryService } from "../src/application/traces.js";
 import {
   HUMAN_SESSION_COOKIE,
-  LEGACY_HUMAN_SESSION_COOKIE,
-  LEGACY_OIDC_STATE_COOKIE,
   OIDC_STATE_COOKIE,
 } from "../src/http/auth-context.js";
 import { createDevHumanAuth } from "../src/infrastructure/auth/dev-auth.js";
@@ -282,41 +280,7 @@ describe("Runprism server", () => {
     await app.close();
   });
 
-  it("accepts the legacy session cookie during migration", async () => {
-    const principal = {
-      subject: "legacy-user",
-      displayName: "Legacy User",
-      email: null,
-      role: "admin" as const,
-    };
-    const authenticate = vi.fn(async (token: string | undefined) =>
-      token === "legacy-session" ? principal : null,
-    );
-    const devAuth = createDevHumanAuth(principal);
-    const app = buildApp({
-      dependencies: testDependencies({
-        humanAuth: {
-          ...devAuth,
-          authenticate,
-        },
-      }),
-    });
-
-    const response = await app.inject({
-      method: "GET",
-      url: "/api/v1/me",
-      headers: {
-        cookie: `${LEGACY_HUMAN_SESSION_COOKIE}=legacy-session`,
-      },
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(authenticate).toHaveBeenCalledWith("legacy-session");
-    expect(response.json()).toMatchObject({ subject: "legacy-user" });
-    await app.close();
-  });
-
-  it("dual-writes auth cookies and reads the legacy state cookie", async () => {
+  it("writes Runprism auth cookies and reads OIDC state", async () => {
     const principal = {
       subject: "oidc-user",
       displayName: "OIDC User",
@@ -354,15 +318,12 @@ describe("Runprism server", () => {
     expect(loginCookies.join("\n")).toContain(
       `${OIDC_STATE_COOKIE}=oidc-state`,
     );
-    expect(loginCookies.join("\n")).toContain(
-      `${LEGACY_OIDC_STATE_COOKIE}=oidc-state`,
-    );
 
     const callbackResponse = await app.inject({
       method: "GET",
       url: "/auth/callback?code=code&state=oidc-state",
       headers: {
-        cookie: `${LEGACY_OIDC_STATE_COOKIE}=oidc-state`,
+        cookie: `${OIDC_STATE_COOKIE}=oidc-state`,
       },
     });
     expect(completeLogin).toHaveBeenCalledWith(
@@ -375,13 +336,10 @@ describe("Runprism server", () => {
     expect(callbackCookies.join("\n")).toContain(
       `${HUMAN_SESSION_COOKIE}=new-session`,
     );
-    expect(callbackCookies.join("\n")).toContain(
-      `${LEGACY_HUMAN_SESSION_COOKIE}=new-session`,
-    );
     await app.close();
   });
 
-  it("revokes and clears both session cookie generations on logout", async () => {
+  it("revokes and clears the session cookie on logout", async () => {
     const logout = vi.fn().mockResolvedValue(undefined);
     const devAuth = createDevHumanAuth({
       subject: "test-reviewer",
@@ -402,16 +360,14 @@ describe("Runprism server", () => {
       method: "POST",
       url: "/auth/logout",
       headers: {
-        cookie: `${HUMAN_SESSION_COOKIE}=new-session; ${LEGACY_HUMAN_SESSION_COOKIE}=legacy-session`,
+        cookie: `${HUMAN_SESSION_COOKIE}=new-session`,
       },
     });
 
     expect(response.statusCode).toBe(204);
     expect(logout).toHaveBeenCalledWith("new-session");
-    expect(logout).toHaveBeenCalledWith("legacy-session");
     const cookies = setCookieHeaders(response.headers["set-cookie"]).join("\n");
     expect(cookies).toContain(`${HUMAN_SESSION_COOKIE}=`);
-    expect(cookies).toContain(`${LEGACY_HUMAN_SESSION_COOKIE}=`);
     await app.close();
   });
 });

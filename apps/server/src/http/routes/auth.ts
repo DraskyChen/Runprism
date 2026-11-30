@@ -6,12 +6,8 @@ import {
 } from "../../application/auth.js";
 import {
   HUMAN_SESSION_COOKIE,
-  humanSessionTokens,
-  LEGACY_HUMAN_SESSION_COOKIE,
-  LEGACY_OIDC_STATE_COOKIE,
   meResponse,
   OIDC_STATE_COOKIE,
-  readOidcStateToken,
   requirePrincipal,
 } from "../auth-context.js";
 
@@ -29,24 +25,19 @@ export function registerAuthRoutes(
       if (started === null) {
         return reply.redirect(safeReturnTo(request.query.returnTo));
       }
-      for (const cookieName of [
-        OIDC_STATE_COOKIE,
-        LEGACY_OIDC_STATE_COOKIE,
-      ]) {
-        reply.setCookie(cookieName, started.stateToken, {
-          path: "/auth",
-          httpOnly: true,
-          sameSite: "lax",
-          secure: options.secureCookies || request.protocol === "https",
-          maxAge: started.maxAgeSeconds,
-        });
-      }
+      reply.setCookie(OIDC_STATE_COOKIE, started.stateToken, {
+        path: "/auth",
+        httpOnly: true,
+        sameSite: "lax",
+        secure: options.secureCookies || request.protocol === "https",
+        maxAge: started.maxAgeSeconds,
+      });
       return reply.redirect(started.authorizationUrl);
     },
   );
 
   app.get("/auth/callback", async (request, reply) => {
-    const stateToken = readOidcStateToken(request.cookies);
+    const stateToken = request.cookies[OIDC_STATE_COOKIE];
     if (stateToken === undefined) {
       return reply.redirect("/console?authError=missing_state");
     }
@@ -59,18 +50,13 @@ export function registerAuthRoutes(
         return reply.redirect("/console?authError=login_failed");
       }
       clearOidcStateCookies(reply);
-      for (const cookieName of [
-        HUMAN_SESSION_COOKIE,
-        LEGACY_HUMAN_SESSION_COOKIE,
-      ]) {
-        reply.setCookie(cookieName, completed.sessionToken, {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          secure: options.secureCookies || request.protocol === "https",
-          maxAge: completed.maxAgeSeconds,
-        });
-      }
+      reply.setCookie(HUMAN_SESSION_COOKIE, completed.sessionToken, {
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
+        secure: options.secureCookies || request.protocol === "https",
+        maxAge: completed.maxAgeSeconds,
+      });
       return reply.redirect(completed.returnTo);
     } catch (error) {
       request.log.warn(error, "OIDC callback failed");
@@ -80,11 +66,8 @@ export function registerAuthRoutes(
   });
 
   app.post("/auth/logout", async (request, reply) => {
-    await Promise.all(
-      humanSessionTokens(request.cookies).map((token) => auth.logout(token)),
-    );
+    await auth.logout(request.cookies[HUMAN_SESSION_COOKIE]);
     reply.clearCookie(HUMAN_SESSION_COOKIE, { path: "/" });
-    reply.clearCookie(LEGACY_HUMAN_SESSION_COOKIE, { path: "/" });
     return reply.code(204).send();
   });
 
@@ -99,5 +82,4 @@ export function registerAuthRoutes(
 
 function clearOidcStateCookies(reply: FastifyReply): void {
   reply.clearCookie(OIDC_STATE_COOKIE, { path: "/auth" });
-  reply.clearCookie(LEGACY_OIDC_STATE_COOKIE, { path: "/auth" });
 }

@@ -20,18 +20,10 @@ S3_BUCKET=runprism-content
 
 New installations create isolated Runprism-named resources.
 
-## Existing installations
+## Older installations
 
-If the new project or volume variables are absent, Docker Compose keeps using
-the legacy defaults:
-
-```text
-agent-ops
-agent_ops_postgres
-agent_ops_minio
-```
-
-Do not change these names against live data. Renaming them in place can make
+Older releases used `agent-ops` project and volume names. The current code
+creates Runprism names only. Do not rename old resources in place; that can make
 PostgreSQL and MinIO attach to new empty volumes.
 
 Use a copy-and-cutover migration:
@@ -51,13 +43,10 @@ Use a copy-and-cutover migration:
 6. Reopen traffic only after the new stack is verified.
 7. Retain the old volumes until the rollback window closes.
 
-The restore command accepts both new `runprism.dump` snapshots and legacy
-`agent_ops.dump` snapshots.
+The restore command expects the Runprism `runprism.dump` snapshot format.
 
 ## Compatibility boundaries
 
-- New browser sessions use Runprism cookies while legacy cookies remain
-  readable and writable during the migration window.
-- New server configuration should use `RUNPRISM_*`; legacy `AGENT_OPS_*`
-  environment variables remain accepted.
+- Browser sessions and OIDC state use Runprism cookies.
+- Server configuration uses `RUNPRISM_*` environment variables.
 - Existing storage data is never renamed implicitly.

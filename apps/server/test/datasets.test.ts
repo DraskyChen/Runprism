@@ -95,20 +95,20 @@ describe("dataset service", () => {
     expect(copy).toHaveBeenNthCalledWith(1, {
       contentId: "source-input",
       actorSubject: "reviewer-1",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_input",
       retentionDays: 180,
     });
     expect(copy).toHaveBeenNthCalledWith(2, {
       contentId: "source-output",
       actorSubject: "reviewer-1",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_baseline_output",
       retentionDays: 180,
     });
     expect(upload).toHaveBeenCalledWith(
       expect.objectContaining({
-        ownerApp: "agent-ops-datasets",
+        ownerApp: "runprism-datasets",
         contentKind: "dataset_expected_output",
         body: Buffer.from("Refund completed"),
       }),
@@ -204,21 +204,21 @@ describe("dataset service", () => {
     expect(copy).toHaveBeenNthCalledWith(1, {
       contentId: "prior-input",
       actorSubject: "reviewer-1",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_input",
       retentionDays: 180,
     });
     expect(copy).toHaveBeenNthCalledWith(2, {
       contentId: "prior-baseline",
       actorSubject: "reviewer-1",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_baseline_output",
       retentionDays: 180,
     });
     expect(copy).toHaveBeenNthCalledWith(3, {
       contentId: "prior-expected",
       actorSubject: "reviewer-1",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_expected_output",
       retentionDays: 180,
     });
@@ -498,7 +498,7 @@ function contentRecord(contentId: string): ContentRecord {
   return {
     contentId,
     objectKey: `content/${contentId}.txt`,
-    ownerApp: "agent-ops-datasets",
+    ownerApp: "runprism-datasets",
     contentKind: "dataset_input",
     mediaType: "text/plain",
     captureMode: "full",

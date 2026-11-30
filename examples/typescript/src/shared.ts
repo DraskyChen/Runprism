@@ -16,8 +16,7 @@ try {
   }
 }
 
-const ingestToken =
-  process.env.RUNPRISM_INGEST_TOKEN ?? process.env.AGENT_OPS_INGEST_TOKEN;
+const ingestToken = process.env.RUNPRISM_INGEST_TOKEN;
 
 export const demoConfig = {
   serviceName: "runprism-examples",

@@ -14,24 +14,7 @@ import {
 } from "../application/auth.js";
 
 export const HUMAN_SESSION_COOKIE = "runprism_session";
-export const LEGACY_HUMAN_SESSION_COOKIE = "agent_ops_session";
 export const OIDC_STATE_COOKIE = "runprism_oidc_state";
-export const LEGACY_OIDC_STATE_COOKIE = "agent_ops_oidc_state";
-
-type CookieValues = Readonly<Record<string, string | undefined>>;
-
-export function humanSessionTokens(cookies: CookieValues): string[] {
-  return distinctCookieValues(cookies, [
-    HUMAN_SESSION_COOKIE,
-    LEGACY_HUMAN_SESSION_COOKIE,
-  ]);
-}
-
-export function readOidcStateToken(cookies: CookieValues): string | undefined {
-  return (
-    cookies[OIDC_STATE_COOKIE] ?? cookies[LEGACY_OIDC_STATE_COOKIE]
-  );
-}
 
 export async function requirePrincipal(
   auth: HumanAuth,
@@ -40,7 +23,7 @@ export async function requirePrincipal(
   requiredRole: HumanRole = "viewer",
 ): Promise<HumanPrincipal | null> {
   const principal = await auth.authenticate(
-    humanSessionTokens(request.cookies)[0],
+    request.cookies[HUMAN_SESSION_COOKIE],
   );
   if (principal === null) {
     await reply.code(401).send({
@@ -68,17 +51,4 @@ export function meResponse(principal: HumanPrincipal): MeResponse {
     canViewContent: canViewContent(principal.role),
     canReview: canReview(principal.role),
   };
-}
-
-function distinctCookieValues(
-  cookies: CookieValues,
-  names: string[],
-): string[] {
-  return [
-    ...new Set(
-      names
-        .map((name) => cookies[name])
-        .filter((value): value is string => value !== undefined && value !== ""),
-    ),
-  ];
 }

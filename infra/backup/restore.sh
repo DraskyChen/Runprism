@@ -39,15 +39,8 @@ read_env_value() {
 }
 
 ENV_S3_BUCKET=$(read_env_value S3_BUCKET)
-S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-agent-ops-content}}
-DATABASE_DUMP_NAME=${RUNPRISM_DATABASE_DUMP_NAME:-}
-if [ -z "$DATABASE_DUMP_NAME" ]; then
-  if [ -f "$SNAPSHOT/database/runprism.dump" ]; then
-    DATABASE_DUMP_NAME=runprism.dump
-  else
-    DATABASE_DUMP_NAME=agent_ops.dump
-  fi
-fi
+S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-runprism-content}}
+DATABASE_DUMP_NAME=${RUNPRISM_DATABASE_DUMP_NAME:-runprism.dump}
 DUMP="$SNAPSHOT/database/$DATABASE_DUMP_NAME"
 if [ ! -f "$DUMP" ]; then
   echo "Database dump not found: $DUMP" >&2

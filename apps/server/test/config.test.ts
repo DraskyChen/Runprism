@@ -16,7 +16,7 @@ describe("server auth configuration", () => {
     expect(() =>
       loadServerConfig({
         NODE_ENV: "production",
-        AGENT_OPS_AUTH_MODE: "dev",
+        RUNPRISM_AUTH_MODE: "dev",
       }),
     ).toThrow(/not allowed in production/);
   });
@@ -30,37 +30,19 @@ describe("server auth configuration", () => {
     ).toThrow(/OIDC_ISSUER is required/);
   });
 
-  it("prefers Runprism environment names over legacy aliases", () => {
+  it("reads Runprism environment configuration", () => {
     const config = loadServerConfig({
       RUNPRISM_SERVER_PORT: "5001",
-      AGENT_OPS_SERVER_PORT: "5000",
       RUNPRISM_INGEST_TOKEN: "runprism-token",
-      AGENT_OPS_INGEST_TOKEN: "legacy-token",
+      RUNPRISM_SESSION_TTL_HOURS: "12",
       RUNPRISM_DEV_NAME: "Runprism Developer",
-      AGENT_OPS_DEV_NAME: "Legacy Developer",
     });
 
     expect(config.port).toBe(5001);
     expect(config.ingestToken).toBe("runprism-token");
     if (config.auth.mode === "dev") {
-      expect(config.auth.dev.displayName).toBe("Runprism Developer");
-    }
-  });
-
-  it("keeps legacy environment aliases working during migration", () => {
-    const config = loadServerConfig({
-      RUNPRISM_SERVER_PORT: "",
-      RUNPRISM_SESSION_TTL_HOURS: "",
-      RUNPRISM_INGEST_TOKEN: "",
-      AGENT_OPS_SERVER_PORT: "5000",
-      AGENT_OPS_SESSION_TTL_HOURS: "12",
-      AGENT_OPS_INGEST_TOKEN: "legacy-token",
-    });
-
-    expect(config.port).toBe(5000);
-    expect(config.ingestToken).toBe("legacy-token");
-    if (config.auth.mode === "dev") {
       expect(config.auth.sessionTtlHours).toBe(12);
+      expect(config.auth.dev.displayName).toBe("Runprism Developer");
     }
   });
 
@@ -76,7 +58,7 @@ describe("server auth configuration", () => {
     ).toThrow(/RUNPRISM_INGEST_TOKEN is required in production/);
   });
 
-  it("accepts both Runprism and legacy OIDC groups by default", () => {
+  it("uses Runprism OIDC groups by default", () => {
     const config = loadServerConfig({
       NODE_ENV: "production",
       OIDC_ISSUER: "https://id.example.test",
@@ -87,14 +69,8 @@ describe("server auth configuration", () => {
     });
 
     if (config.auth.mode === "oidc") {
-      expect(config.auth.oidc.adminGroups).toEqual([
-        "runprism-admins",
-        "agent-ops-admins",
-      ]);
-      expect(config.auth.oidc.reviewerGroups).toEqual([
-        "runprism-reviewers",
-        "agent-ops-reviewers",
-      ]);
+      expect(config.auth.oidc.adminGroups).toEqual(["runprism-admins"]);
+      expect(config.auth.oidc.reviewerGroups).toEqual(["runprism-reviewers"]);
     }
   });
 });

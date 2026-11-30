@@ -108,13 +108,13 @@ describe("content service", () => {
     const copy = await service.copy({
       contentId: source.contentId,
       actorSubject: "reviewer",
-      ownerApp: "agent-ops-datasets",
+      ownerApp: "runprism-datasets",
       contentKind: "dataset_input",
       retentionDays: 180,
     });
 
     expect(copy.contentId).not.toBe(source.contentId);
-    expect(copy.ownerApp).toBe("agent-ops-datasets");
+    expect(copy.ownerApp).toBe("runprism-datasets");
     expect(copy.contentKind).toBe("dataset_input");
     expect(copy.expiresAt?.toISOString()).toBe(
       "2027-05-21T00:00:00.000Z",

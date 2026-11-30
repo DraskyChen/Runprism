@@ -451,7 +451,7 @@ async function storeContent(
         capture_mode, size_bytes, sha256, redaction_rule_version,
         encryption, status, expires_at
       ) values (
-        $1, $2, 'agent-ops-evaluation', $3, 'application/json', 'full',
+        $1, $2, 'runprism-evaluation', $3, 'application/json', 'full',
         $4, $5, 'judge-v1', 'deployment-managed', 'available', $6
       )`,
       [

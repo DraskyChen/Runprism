@@ -38,7 +38,7 @@ type Attribute = z.infer<typeof AttributeSchema>;
 type Contract = z.infer<typeof ContractSchema>;
 
 const schemaPath = fileURLToPath(
-  new URL("../schema/agent-ops.schema.yaml", import.meta.url),
+  new URL("../schema/runprism.schema.yaml", import.meta.url),
 );
 const taskTypePath = fileURLToPath(
   new URL("../registry/task_types.yaml", import.meta.url),
