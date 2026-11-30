@@ -12,8 +12,8 @@ bytes.
 | Release tag | `sdk-v0.1.0` |
 | Source commit | `387595c312e605475b0951147fd0dd102d014ab2` |
 | Telemetry contract | `0.1` |
-| Release workflow | [45577565069](https://github.com/DraskyChen/Agent-Ops/actions/runs/45577565069) |
-| GitHub Release | [sdk-v0.1.0](https://github.com/DraskyChen/Agent-Ops/releases/tag/sdk-v0.1.0) |
+| Release workflow | [45577565069](https://github.com/DraskyChen/Runprism/actions/runs/45577565069) |
+| GitHub Release | [sdk-v0.1.0](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.1.0) |
 | npm | [agent-ops-otel-sdk](https://www.npmjs.com/package/agent-ops-otel-sdk) |
 | PyPI | [agent-ops-otel-sdk 0.1.0](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/) |
 
@@ -52,7 +52,7 @@ published and is not a compatibility alias.
 | Python | `>=3.11` | Python 3.11, 3.12, and 3.13 |
 | Browser | Not supported | Not tested or packaged |
 | CommonJS | Not supported | ESM package only |
-| Agent Ops telemetry contract | Major version `0` | `0.1` |
+| Runprism telemetry contract | Major version `0` | `0.1` |
 
 ## Published artifacts
 
@@ -95,7 +95,7 @@ The following GitHub and registry settings are active:
 - `sdk-release` GitHub environment;
 - environment restricted to `sdk-v*` tags;
 - required human reviewer before publication;
-- npm Trusted Publisher for `DraskyChen/Agent-Ops`;
+- npm Trusted Publisher for `DraskyChen/Runprism`;
 - workflow `publish-sdk.yml`;
 - environment `sdk-release`;
 - npm direct publish permission;
@@ -110,7 +110,7 @@ workflow.
 Run the publish workflow manually from `main`:
 
 ```bash
-gh workflow run publish-sdk.yml --repo DraskyChen/Agent-Ops --ref main
+gh workflow run publish-sdk.yml --repo DraskyChen/Runprism --ref main
 ```
 
 A manual run stops after verification. It validates synchronized versions,
@@ -129,7 +129,7 @@ success and failure content-capture paths, and uploads the artifact bundle.
 6. Create an annotated tag whose version matches both package manifests:
 
    ```bash
-   git tag -a sdk-vX.Y.Z -m "Agent Ops SDK vX.Y.Z"
+   git tag -a sdk-vX.Y.Z -m "Runprism SDK vX.Y.Z"
    git push origin sdk-vX.Y.Z
    ```
 
@@ -159,7 +159,7 @@ Check registry metadata:
 npm view agent-ops-otel-sdk@0.1.0 \
   version license repository.url dist.integrity dist.attestations.url
 curl -fsSL https://pypi.org/pypi/agent-ops-otel-sdk/0.1.0/json
-gh release view sdk-v0.1.0 --repo DraskyChen/Agent-Ops
+gh release view sdk-v0.1.0 --repo DraskyChen/Runprism
 ```
 
 Registry propagation can lag the successful workflow log. If npm returns 404

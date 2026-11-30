@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { BrandLogo } from "./BrandLogo.js";
 import { CandidatesPage } from "./features/candidates/CandidatesPage.js";
 import {
   healthLabel,
@@ -97,18 +98,37 @@ export function Console() {
     void explorer.openTraceById(initial.traceId);
   }, [explorer.authLoading, explorer.me, initial]);
 
+  useEffect(() => {
+    if (
+      explorer.authLoading ||
+      explorer.me !== null ||
+      authError !== null
+    ) {
+      return;
+    }
+    const current = new URL(window.location.href);
+    const returnTo = `${current.pathname}${current.search}${current.hash}`;
+    window.location.replace(
+      `/auth/login?returnTo=${encodeURIComponent(returnTo)}`,
+    );
+  }, [authError, explorer.authLoading, explorer.me]);
+
+  const me = explorer.me;
+  if (explorer.authLoading) {
+    return <AuthLoading />;
+  }
+  if (me === null) {
+    return authError === null ? (
+      <AuthLoading />
+    ) : (
+      <AuthRequired error={authError} />
+    );
+  }
+
   return (
     <div className="console-shell">
       <aside className="sidebar">
-        <a className="brand console-brand" href="/">
-          <span className="brand-mark">
-            <Activity size={18} />
-          </span>
-          <span>
-            <strong>Agent Ops</strong>
-            <small>Observability</small>
-          </span>
-        </a>
+        <BrandLogo className="console-brand" />
 
         <nav className="side-nav" aria-label="Main navigation">
           <NavSection label="Observe">
@@ -201,15 +221,11 @@ export function Console() {
         <div className="sidebar-bottom">
           <div className="workspace-card">
             <span className="workspace-avatar">
-              {explorer.me?.displayName.slice(0, 2).toUpperCase() ?? "AO"}
+              {me.displayName.slice(0, 2).toUpperCase()}
             </span>
             <div>
-              <strong>{explorer.me?.displayName ?? "Agent Platform"}</strong>
-              <small>
-                {explorer.me === null
-                  ? "Authentication required"
-                  : `${explorer.me.role} workspace`}
-              </small>
+              <strong>{me.displayName}</strong>
+              <small>{me.role} workspace</small>
             </div>
           </div>
           <div className="service-state">
@@ -225,7 +241,7 @@ export function Console() {
       <main className="console-content">
         <header className="console-topbar">
           <div className="breadcrumb">
-            <span>Agent Platform</span>
+            <span>Runprism</span>
             <span>/</span>
             <strong>
               {page === "dashboards"
@@ -250,9 +266,7 @@ export function Console() {
             </strong>
           </div>
           <div className="topbar-actions">
-            {explorer.me === null ? null : (
-              <span className="demo-badge">{explorer.me.role}</span>
-            )}
+            <span className="demo-badge">{me.role}</span>
             <span className="demo-badge">
               {explorer.loadError === null ? "Live data" : "API error"}
             </span>
@@ -275,30 +289,19 @@ export function Console() {
                 {explorer.loading ? "Loading" : "Refresh"}
               </button>
             ) : null}
-            {explorer.me === null ? (
-              <a className="button primary compact" href="/auth/login?returnTo=/console">
-                <LogIn size={14} />
-                Sign in
-              </a>
-            ) : (
-              <button
-                className="icon-button"
-                type="button"
-                aria-label="Sign out"
-                title="Sign out"
-                onClick={() => void signOut()}
-              >
-                <LogOut size={16} />
-              </button>
-            )}
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => void signOut()}
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </header>
 
-        {explorer.authLoading ? (
-          <AuthLoading />
-        ) : explorer.me === null ? (
-          <AuthRequired error={authError} />
-        ) : page === "dashboards" ? (
+        {page === "dashboards" ? (
           <DashboardPage
             onDrilldown={(drilldown) => {
               setPage("traces");
@@ -345,7 +348,7 @@ export function Console() {
           />
         ) : page === "candidates" ? (
           <CandidatesPage
-            canManage={canManage(explorer.me.role)}
+            canManage={canManage(me.role)}
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
@@ -360,12 +363,12 @@ export function Console() {
           />
         ) : page === "datasets" ? (
           <DatasetsPage
-            canManage={canManage(explorer.me.role)}
+            canManage={canManage(me.role)}
             initialSelection={datasetTarget}
           />
         ) : page === "prompts" ? (
           <PromptsPage
-            canManage={canManage(explorer.me.role)}
+            canManage={canManage(me.role)}
             onOpenPrompt={(promptVersion) => {
               const filters = {
                 ...explorer.filters,
@@ -382,8 +385,8 @@ export function Console() {
           />
         ) : page === "evaluations" ? (
           <EvaluationsPage
-            canManage={canManage(explorer.me.role)}
-            canJudge={explorer.me.role === "admin"}
+            canManage={canManage(me.role)}
+            canJudge={me.role === "admin"}
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
@@ -424,7 +427,7 @@ export function Console() {
               explorer.closeTrace();
               updateConsoleUrl("traces", explorer.filters);
             }}
-            me={explorer.me}
+            me={me}
             reviewSubmitting={explorer.reviewSubmitting}
             onSubmitReview={explorer.submitReview}
             onOpenDatasets={() => {
@@ -456,7 +459,7 @@ function AuthLoading() {
   return (
     <div className="auth-state">
       <Activity size={22} />
-      <strong>Checking your Agent Ops session…</strong>
+      <strong>Checking your Runprism session…</strong>
       <span>Human identity is separate from SDK ingest credentials.</span>
     </div>
   );

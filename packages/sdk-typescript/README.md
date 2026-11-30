@@ -1,14 +1,14 @@
-# Agent Ops TypeScript SDK
+# Runprism TypeScript SDK
 
-OpenTelemetry tracing helpers for Node.js agents that send traces to Agent Ops.
+OpenTelemetry tracing helpers for Node.js agents that send traces to Runprism.
 
-Current release: [`0.1.0`](https://github.com/DraskyChen/Agent-Ops/releases/tag/sdk-v0.1.0)
+Current release: [`0.1.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.1.0)
 on [npm](https://www.npmjs.com/package/agent-ops-otel-sdk).
 
 ## Requirements
 
 - Node.js 20 or newer
-- An Agent Ops OTLP endpoint and ingest token
+- A Runprism OTLP endpoint and ingest token
 
 ## Install
 
@@ -76,7 +76,7 @@ try {
 
 To capture complete input and output content, set `contentCapture: "full"` and
 provide `contentToken`. Captured content is redacted and uploaded through the
-Agent Ops server before its content ID is attached to the span.
+Runprism server before its content ID is attached to the span.
 
 The package exposes `SDK_VERSION`, contract constants such as `ATTR`, and
 helpers for `agent.run`, `llm.call`, `tool.call`, `retrieval`, and `sub_agent`

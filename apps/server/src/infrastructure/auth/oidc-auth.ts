@@ -84,9 +84,13 @@ export async function createOidcHumanAuth(
         return null;
       }
 
+      const tokenRequestUrl = oidcCallbackUrl(
+        callbackUrl,
+        options.config.redirectUri,
+      );
       const tokens = await client.authorizationCodeGrant(
         configuration,
-        callbackUrl,
+        tokenRequestUrl,
         {
           pkceCodeVerifier: state.codeVerifier,
           expectedState: stateToken,
@@ -144,6 +148,15 @@ export async function createOidcHumanAuth(
       }
     },
   };
+}
+
+export function oidcCallbackUrl(
+  requestUrl: URL,
+  configuredRedirectUri: string,
+): URL {
+  const callbackUrl = new URL(configuredRedirectUri);
+  callbackUrl.search = requestUrl.search;
+  return callbackUrl;
 }
 
 export function resolveOidcRole(

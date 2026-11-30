@@ -12,7 +12,7 @@
     "capacity:test": "pnpm --filter @agent-ops/server capacity:test",
     "contracts:build": "pnpm --filter @agent-ops/contracts build",
     "contracts:generate": "pnpm --filter @agent-ops/contracts generate",
-    "dev": "pnpm -r --parallel --if-present dev",
+    "dev": "node scripts/dev.mjs",
     "dev:server": "pnpm --filter @agent-ops/server dev",
     "dev:web": "pnpm --filter @agent-ops/web dev",
     "db:migrate": "pnpm --filter @agent-ops/server db:migrate",

@@ -1,4 +1,4 @@
-# Agent Ops Capacity Baseline
+# Runprism Capacity Baseline
 
 Date: 2026-11-23  
 Environment: OrbStack on a local Mac mini, PostgreSQL 16 Alpine  

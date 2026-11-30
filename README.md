@@ -1,11 +1,13 @@
 <div align="center">
-  <img src="./.github/assets/readme-hero.png" width="100%" alt="Agent Ops — see the whole agent run, not just the request" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/brand/readme-header-dark.svg" />
+    <img src="./.github/assets/brand/readme-header-light.svg" width="100%" alt="Runprism — See the run. Prove the change." />
+  </picture>
 </div>
 
-<h1 align="center">Agent Ops</h1>
+<h1 align="center">Open-source observability and evaluation for AI agents</h1>
 
 <p align="center">
-  <strong>Self-hosted observability and evaluation for AI agents.</strong><br />
   Trace every run. Review the failure. Turn it into a dataset.<br />
   Prove the fix before the next release.
 </p>
@@ -18,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml">
-    <img src="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml/badge.svg" alt="CI status" />
+  <a href="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml">
+    <img src="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml/badge.svg" alt="CI status" />
   </a>
   <a href="https://www.npmjs.com/package/agent-ops-otel-sdk">
     <img src="https://img.shields.io/npm/v/agent-ops-otel-sdk.svg?label=npm" alt="npm version" />
@@ -27,13 +29,14 @@
   <a href="https://pypi.org/project/agent-ops-otel-sdk/">
     <img src="https://img.shields.io/pypi/v/agent-ops-otel-sdk.svg?label=PyPI" alt="PyPI version" />
   </a>
-  <img src="https://img.shields.io/badge/status-0.1%20alpha-f98488" alt="Status: 0.1 alpha" />
+  <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="Status: 0.1 alpha" />
+  <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="Open source" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 license" />
   </a>
 </p>
 
-Agent Ops makes one complete agent run observable as a single trace: model
+Runprism makes one complete agent run observable as a single trace: model
 calls, tool invocations, retrieval steps, planning, and sub-agents. Start from
 a failed or low-quality run, inspect the exact step, curate it into a dataset,
 evaluate a change, and compare the regression before release.
@@ -42,7 +45,7 @@ evaluate a change, and compare the regression before release.
 Observe  →  Review  →  Curate  →  Evaluate  →  Compare  →  Improve
 ```
 
-## Why Agent Ops
+## Why Runprism
 
 **See the execution tree, not disconnected logs.** Follow an agent from its
 root run through every LLM call, tool call, retrieval step, and child agent,
@@ -62,7 +65,7 @@ OpenTelemetry SDKs and send OTLP over HTTP. PostgreSQL is the system of record;
 MinIO or any S3-compatible store holds captured content.
 
 <div align="center">
-  <img src="./.github/assets/trace-detail.png" width="100%" alt="Agent Ops trace detail with parent run, LLM spans, failed tool call, cost, tokens, and captured input" />
+  <img src="./.github/assets/trace-detail.png" width="100%" alt="Runprism trace detail with parent run, LLM spans, failed tool call, cost, tokens, and captured input" />
   <sub>A failed tool call stays connected to its parent run, cost, tokens, and captured input.</sub>
 </div>
 
@@ -75,8 +78,8 @@ MinIO or any S3-compatible store holds captured content.
 - Python 3.11+ only if you are changing the Python SDK
 
 ```bash
-git clone https://github.com/DraskyChen/Agent-Ops.git
-cd Agent-Ops
+git clone https://github.com/DraskyChen/Runprism.git
+cd Runprism
 cp .env.example .env
 
 pnpm install
@@ -173,6 +176,8 @@ failure, retrieval, multi-agent, and DeepSeek runs.
 ## SDKs
 
 Both SDKs expose the same `0.1` telemetry contract.
+The published package identifiers retain the legacy `agent-ops-otel-sdk` name
+until the SDK registry migration is complete.
 
 | Runtime | Install | Import | Release |
 | --- | --- | --- | --- |
@@ -204,7 +209,7 @@ flowchart LR
   OTel -->|"OTLP / HTTP"| Ingest["Ingest API"]
   Ingest --> PG[("PostgreSQL")]
   Ingest --> S3[("S3 / MinIO")]
-  Console["Agent Ops console"] --> Query["Query API"]
+  Console["Runprism console"] --> Query["Query API"]
   Query --> PG
   Query --> S3
   Worker["Worker"] --> PG
@@ -237,7 +242,7 @@ The `migrate` service runs before Server and Worker. Web listens on
 
 ## Project status
 
-Agent Ops is **0.1 alpha / pre-production**. The core trace-to-evaluation
+Runprism is **0.1 alpha / pre-production**. The core trace-to-evaluation
 vertical slice is implemented and exercised against real PostgreSQL and MinIO
 dependencies.
 
@@ -285,6 +290,7 @@ requirements.
 
 | Topic | Document |
 | --- | --- |
+| Brand and visual identity | [Brand guide](docs/brand.md) |
 | System design | [Architecture](docs/architecture.md) |
 | Module boundaries | [Code Architecture](docs/code-architecture.md) |
 | Run the SDK examples | [Examples](examples/README.md) |
