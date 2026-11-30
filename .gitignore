@@ -4,6 +4,7 @@ coverage/
 .next/
 .turbo/
 artifacts/
+backups/
 
 .env
 .env.*
