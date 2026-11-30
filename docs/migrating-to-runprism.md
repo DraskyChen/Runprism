@@ -20,8 +20,8 @@ Replace imports:
 + import { configureTracing } from "runprism-otel-sdk";
 ```
 
-The `0.2.0` release also publishes the old package name as a re-export-only
-compatibility package.
+The legacy `agent-ops-otel-sdk@0.2.0` package remains installable when pinned
+exactly, but it is frozen and no longer receives releases.
 
 ## Python
 
@@ -39,9 +39,8 @@ Replace imports:
 + from runprism import configure_tracing
 ```
 
-The `0.2.0` release also publishes the old `agent-ops-otel-sdk` distribution.
-It re-exports `runprism` through an `agent_ops` compatibility module and emits
-a deprecation warning.
+The legacy `agent-ops-otel-sdk==0.2.0` distribution remains installable when
+pinned exactly, but it is frozen and no longer receives releases.
 
 ## What did not change
 
@@ -53,6 +52,6 @@ a deprecation warning.
 
 ## Deprecation window
 
-The compatibility packages will remain through at least one subsequent minor
-release. The Runprism server itself accepts only `RUNPRISM_*` environment
-variables and Runprism session cookies.
+New projects should use `runprism-otel-sdk` and import from `runprism`. The
+Runprism server accepts only `RUNPRISM_*` environment variables and Runprism
+session cookies.

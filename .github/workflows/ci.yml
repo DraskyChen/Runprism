@@ -50,10 +50,8 @@ jobs:
           npm init -y
           npm install "$GITHUB_WORKSPACE/artifacts/sdk/npm/"*.tgz
           cp "$GITHUB_WORKSPACE/scripts/sdk-smoke/typescript.mjs" smoke.mjs
-          cp "$GITHUB_WORKSPACE/scripts/sdk-smoke/typescript-legacy.mjs" smoke-legacy.mjs
           node smoke.mjs success
           node smoke.mjs failure
-          node smoke-legacy.mjs
 
   sdk-python:
     needs: quality
@@ -79,7 +77,6 @@ jobs:
           .venv/bin/pip install artifacts/sdk/python/*.whl
           .venv/bin/python scripts/sdk-smoke/python.py success
           .venv/bin/python scripts/sdk-smoke/python.py failure
-          .venv/bin/python scripts/sdk-smoke/python-legacy.py
 
   integration:
     runs-on: ubuntu-latest

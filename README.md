@@ -176,16 +176,17 @@ failure, retrieval, multi-agent, and DeepSeek runs.
 ## SDKs
 
 Both SDKs expose the same `0.1` telemetry contract. Version `0.2.0` uses the
-new `runprism-otel-sdk` package name and also publishes the legacy
-`agent-ops-otel-sdk@0.2.0` packages as re-export-only compatibility shims.
+new `runprism-otel-sdk` package name. The legacy `agent-ops-otel-sdk@0.2.0`
+packages remain frozen on the Registry but are no longer published or
+maintained.
 
 | Runtime | Install | Import | Release |
 | --- | --- | --- | --- |
 | TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
 | Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
-The npm package is ESM-only. Both packages are verified on their minimum
-runtime and published together under `sdk-v*` GitHub tags.
+The npm package is ESM-only. Both runtimes are verified on their minimum
+runtime and published under `sdk-v*` GitHub tags.
 
 - [TypeScript SDK guide](packages/sdk-typescript/README.md)
 - [Python SDK guide](packages/sdk-python/README.md)

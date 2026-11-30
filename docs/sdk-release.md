@@ -15,22 +15,20 @@ bytes.
 | Recovery workflow | [46390070939](https://github.com/DraskyChen/Runprism/actions/runs/46390070939) |
 | GitHub Release | [sdk-v0.2.0](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0) |
 | npm canonical | [runprism-otel-sdk](https://www.npmjs.com/package/runprism-otel-sdk) |
-| npm legacy | [agent-ops-otel-sdk](https://www.npmjs.com/package/agent-ops-otel-sdk) |
 | PyPI canonical | [runprism-otel-sdk](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
-| PyPI legacy | [agent-ops-otel-sdk](https://pypi.org/project/agent-ops-otel-sdk/0.2.0/) |
 
 The `0.2.0` release passed:
 
 - quality and integration gates;
 - Node.js 20 installation and Trace smoke;
 - Python 3.11, 3.12, and 3.13 installation and Trace smoke;
-- npm publication for both package names;
+- npm publication;
 - PyPI publication through OIDC Trusted Publishing;
 - GitHub Release creation with npm, wheel, sdist, and SHA-256 files.
 
-The original tag run failed after npm publication because one PyPI OIDC token
-cannot upload two projects. The tag was not moved. A workflow fix separated the
-PyPI projects, and the protected recovery run completed the missing uploads.
+The original tag run required a protected recovery because an earlier workflow
+attempted to upload two PyPI projects with one project-scoped OIDC token. The tag
+was not moved.
 
 ## Package identity
 
@@ -47,16 +45,9 @@ The Python import name is:
 import runprism
 ```
 
-The `0.2.0` release also publishes the legacy npm and PyPI names as
-re-export-only compatibility packages:
-
-```bash
-npm install agent-ops-otel-sdk@0.2.0
-pip install agent-ops-otel-sdk==0.2.0
-```
-
-They preserve `agent-ops-otel-sdk` imports and the `agent_ops` Python module
-for the migration window. The TypeScript package is ESM-only.
+Legacy `agent-ops-otel-sdk@0.2.0` artifacts remain frozen in Registry history
+but are no longer built, verified, or published. The TypeScript package is
+ESM-only.
 
 ## Compatibility
 
@@ -76,17 +67,8 @@ unavailable:
 | Artifact | SHA-256 |
 | --- | --- |
 | `runprism-otel-sdk-0.2.0.tgz` | `69159de0e46f859be08bbe5e96d6ff3483c25d1b5621341a04a2a8fe219ccd87` |
-| `agent-ops-otel-sdk-0.2.0.tgz` | `7ac6f74315ac6ec817de8a0785e962e2ced35fd4d6e3978f5e0028de887aa9d2` |
 | `runprism_otel_sdk-0.2.0-py3-none-any.whl` | `20bbb791daf95b605a1ea7bfc7d065b34fc9b89f80fb3e6a028e601932adaa4c` |
 | `runprism_otel_sdk-0.2.0.tar.gz` | `120df6ab04c29b0c5e2db5bf5732accd07541c593c1fa77743de772718c74ab8` |
-| `agent_ops_otel_sdk-0.2.0-py3-none-any.whl` | `f86a19fbdfd86ba69c368ac7719fead736396228c5908770380b139319bc0f5b` |
-| `agent_ops_otel_sdk-0.2.0.tar.gz` | `17379dc003dfa25c7d96d0c8d394ccb31876419a1a31b601203133124c3b77e4` |
-
-The legacy npm package was published by GitHub Actions with SLSA provenance:
-
-```text
-https://registry.npmjs.org/-/npm/v1/attestations/agent-ops-otel-sdk@0.2.0
-```
 
 The canonical npm package was bootstrapped locally with web 2FA before its
 Trusted Publisher was configured, so `runprism-otel-sdk@0.2.0` does not have a
@@ -97,8 +79,7 @@ SLSA provenance.
 ## Bootstrap history
 
 Trusted Publishing can only be configured after a registry project exists. The
-legacy `agent-ops-otel-sdk` package was initialized before its stable release
-with:
+legacy `agent-ops-otel-sdk` package history includes:
 
 - `0.0.0-stage`, created while reserving the package name;
 - `0.1.0-rc.0`, the first installable bootstrap version.
@@ -121,11 +102,10 @@ The following GitHub and registry settings are active:
 - required human reviewer before publication;
 - npm Trusted Publisher for `runprism-otel-sdk` under `DraskyChen/Runprism`
   (pending validation by the next canonical npm publication);
-- active npm Trusted Publisher for the legacy `agent-ops-otel-sdk`;
 - workflow `publish-sdk.yml`;
 - environment `sdk-release`;
 - npm direct publish permission;
-- active PyPI Trusted Publisher for both package names with the same repository,
+- active PyPI Trusted Publisher for `runprism-otel-sdk` with the same repository,
   workflow, and environment;
 - device 2FA enabled for the npm account.
 
@@ -169,8 +149,7 @@ are retained while missing artifacts are retried.
 1. Complete the registry bootstrap and permissions listed above for any new
    package name.
 2. Update the SDK version in `packages/sdk-typescript/package.json` and
-   `packages/sdk-python/src/runprism/_version.py` and the compatibility
-   package manifests.
+   `packages/sdk-python/src/runprism/_version.py`.
 3. Run `pnpm sdk:check` and `pnpm sdk:verify`.
 4. Commit to a `codex/*` branch, push, and open a pull request.
 5. Wait for all required branch checks to pass and merge through the protected
@@ -201,13 +180,6 @@ node --input-type=module \
 python -m venv .venv
 .venv/bin/pip install runprism-otel-sdk==0.2.0
 .venv/bin/python -c "import runprism; print(runprism.__version__)"
-
-npm install agent-ops-otel-sdk@0.2.0
-node --input-type=module \
-  -e "import { SDK_VERSION } from 'agent-ops-otel-sdk'; console.log(SDK_VERSION)"
-
-.venv/bin/pip install agent-ops-otel-sdk==0.2.0
-.venv/bin/python -c "import agent_ops; print(agent_ops.__version__)"
 ```
 
 Check registry metadata:
@@ -215,8 +187,6 @@ Check registry metadata:
 ```bash
 npm view runprism-otel-sdk@0.2.0 \
   version license repository.url dist.integrity
-npm view agent-ops-otel-sdk@0.2.0 \
-  version license repository.url dist.integrity dist.attestations.url
 curl -fsSL https://pypi.org/pypi/runprism-otel-sdk/0.2.0/json
 gh release view sdk-v0.2.0 --repo DraskyChen/Runprism
 ```

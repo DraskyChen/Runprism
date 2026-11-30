@@ -173,15 +173,15 @@ try {
 ## SDK
 
 两个 SDK 使用相同的 `0.1` 遥测契约。`0.2.0` 开始使用新包名
-`runprism-otel-sdk`，并同步发布旧的 `agent-ops-otel-sdk@0.2.0`
-纯转发兼容包，用于保留一个迁移窗口。
+`runprism-otel-sdk`。旧的 `agent-ops-otel-sdk@0.2.0` 仍固定保留在 Registry，
+但不再发布或维护。
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
 | --- | --- | --- | --- |
 | TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
 | Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
-npm 包仅支持 ESM。两个包都会在最低支持运行时上做 Smoke Test，并通过
+npm 包仅支持 ESM。两个运行时都会在最低支持版本上做 Smoke Test，并通过
 `sdk-v*` GitHub 标签同步发布。
 
 - [TypeScript SDK 指南](packages/sdk-typescript/README.md)
