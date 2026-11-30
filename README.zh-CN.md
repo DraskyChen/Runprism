@@ -23,11 +23,11 @@
   <a href="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml">
     <img src="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml/badge.svg" alt="CI 状态" />
   </a>
-  <a href="https://www.npmjs.com/package/agent-ops-otel-sdk">
-    <img src="https://img.shields.io/npm/v/agent-ops-otel-sdk.svg?label=npm" alt="npm 版本" />
+  <a href="https://www.npmjs.com/package/runprism-otel-sdk">
+    <img src="https://img.shields.io/npm/v/runprism-otel-sdk.svg?label=npm" alt="npm 版本" />
   </a>
-  <a href="https://pypi.org/project/agent-ops-otel-sdk/">
-    <img src="https://img.shields.io/pypi/v/agent-ops-otel-sdk.svg?label=PyPI" alt="PyPI 版本" />
+  <a href="https://pypi.org/project/runprism-otel-sdk/">
+    <img src="https://img.shields.io/pypi/v/runprism-otel-sdk.svg?label=PyPI" alt="PyPI 版本" />
   </a>
   <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="状态：0.1 alpha" />
   <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="开源" />
@@ -109,7 +109,7 @@ pnpm examples:python
 安装 TypeScript SDK：
 
 ```bash
-npm install agent-ops-otel-sdk@0.1.0
+npm install runprism-otel-sdk@0.2.0
 ```
 
 ```ts
@@ -119,14 +119,14 @@ import {
   withAgentRun,
   withLlmCall,
   withToolCall,
-} from "agent-ops-otel-sdk";
+} from "runprism-otel-sdk";
 
 await configureTracing({
   serviceName: "support-agent",
   serviceVersion: "1.4.0",
   appName: "customer-support",
   environment: "prod",
-  endpoint: "https://agent-ops.example.com/v1/traces",
+  endpoint: "https://runprism.example.com/v1/traces",
   headers: {
     authorization: `Bearer ${process.env.AGENT_OPS_INGEST_TOKEN}`,
   },
@@ -172,13 +172,14 @@ try {
 
 ## SDK
 
-两个 SDK 使用相同的 `0.1` 遥测契约。
-已发布的包标识暂时保留 `agent-ops-otel-sdk`，待 SDK Registry 迁移完成后统一切换为 Runprism。
+两个 SDK 使用相同的 `0.1` 遥测契约。`0.2.0` 开始使用新包名
+`runprism-otel-sdk`，并会同步发布旧的 `agent-ops-otel-sdk@0.2.0`
+纯转发兼容包，用于保留一个迁移窗口。
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 20+ | `npm install agent-ops-otel-sdk@0.1.0` | `agent-ops-otel-sdk` | [npm](https://www.npmjs.com/package/agent-ops-otel-sdk) |
-| Python 3.11+ | `pip install agent-ops-otel-sdk==0.1.0` | `agent_ops` | [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/) |
+| TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
 npm 包仅支持 ESM。两个包都会在最低支持运行时上做 Smoke Test，并通过
 `sdk-v*` GitHub 标签同步发布。
@@ -186,6 +187,7 @@ npm 包仅支持 ESM。两个包都会在最低支持运行时上做 Smoke Test�
 - [TypeScript SDK 指南](packages/sdk-typescript/README.md)
 - [Python SDK 指南](packages/sdk-python/README.md)
 - [SDK 发布与兼容性手册](docs/sdk-release.md)
+- [从 Agent Ops SDK 名称迁移](docs/migrating-to-runprism.md)
 
 ## 功能范围
 
