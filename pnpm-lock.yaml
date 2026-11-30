@@ -353,16 +353,6 @@ importers:
         specifier: 5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  packages/sdk-typescript-compat:
-    dependencies:
-      runprism-otel-sdk:
-        specifier: workspace:^
-        version: link:../sdk-typescript
-    devDependencies:
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
 packages:
 
   '@emnapi/core@2.0.0-beta.2':
