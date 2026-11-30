@@ -28,7 +28,7 @@ health=$(curl -fsS "$BASE_URL/healthz")
 printf '%s' "$health" | grep -q '"status":"ok"'
 printf '%s' "$health" | grep -q '"database":"connected"'
 
-curl -fsS "$BASE_URL/" | grep -q 'Agent Ops'
+curl -fsS "$BASE_URL/" | grep -q 'Runprism'
 
 status=$(curl -sS -o /dev/null -w '%{http_code}' \
   -X POST "$BASE_URL/api/v1/feedback" \

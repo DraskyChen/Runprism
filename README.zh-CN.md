@@ -271,7 +271,7 @@ Feedback 幂等、Review、运维健康、过期内容审计、指标汇总和 D
 ```bash
 CAPACITY_TEST_DATABASE_URL=... pnpm capacity:test
 pnpm backup
-CONFIRM_RESTORE=yes pnpm restore /path/to/agent-ops-snapshot
+CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 ```
 
 恢复会停止应用，并完整替换 PostgreSQL 和对象 Bucket。实测结果与生产要求见

@@ -451,7 +451,7 @@
     "run_status": "set explicitly by application code; quality is represented separately by score",
     "content_policy": "approved production tasks capture full content; restricted tasks use metadata_only",
     "cost": "SDK reports tokens; ingest and workers use an insert-only, effective-time price table",
-    "naming": "llm.call uses official gen_ai.* attributes; Agent Ops extensions use agent.*"
+    "naming": "llm.call uses official gen_ai.* attributes; Runprism extensions use agent.*"
   },
   "conventions": {
     "naming": "lowercase, dot-separated, underscore-delimited words",
