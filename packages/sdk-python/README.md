@@ -39,7 +39,7 @@ configure_tracing(
         environment=Environment.PROD,
         endpoint="https://runprism.example.com/v1/traces",
         headers={
-            "authorization": f"Bearer {os.environ['AGENT_OPS_INGEST_TOKEN']}"
+            "authorization": f"Bearer {os.environ['RUNPRISM_INGEST_TOKEN']}"
         },
     )
 )

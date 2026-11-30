@@ -6,8 +6,8 @@ import {
 } from "../src/infrastructure/auth/oidc-auth.js";
 
 const groups = {
-  adminGroups: ["agent-ops-admins"],
-  reviewerGroups: ["agent-ops-reviewers"],
+  adminGroups: ["runprism-admins", "agent-ops-admins"],
+  reviewerGroups: ["runprism-reviewers", "agent-ops-reviewers"],
 };
 
 describe("OIDC role mapping", () => {
@@ -25,10 +25,11 @@ describe("OIDC role mapping", () => {
   });
 
   it("maps configured groups in descending privilege order", () => {
+    expect(resolveOidcRole(["runprism-reviewers"], groups)).toBe("reviewer");
     expect(resolveOidcRole(["agent-ops-reviewers"], groups)).toBe("reviewer");
     expect(
       resolveOidcRole(
-        ["agent-ops-reviewers", "agent-ops-admins"],
+        ["agent-ops-reviewers", "runprism-admins"],
         groups,
       ),
     ).toBe("admin");

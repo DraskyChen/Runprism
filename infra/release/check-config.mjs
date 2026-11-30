@@ -52,7 +52,6 @@ for (const key of [
   "OIDC_CLIENT_ID",
   "OIDC_CLIENT_SECRET",
   "OIDC_REDIRECT_URI",
-  "AGENT_OPS_INGEST_TOKEN",
 ]) {
   if ((values.get(key) ?? "").trim() === "") {
     fail(`${key} is required`);
@@ -61,7 +60,16 @@ for (const key of [
 
 minimumLength(values, "POSTGRES_PASSWORD", 16);
 minimumLength(values, "S3_SECRET_KEY", 16);
-minimumLength(values, "AGENT_OPS_INGEST_TOKEN", 32);
+const ingestToken =
+  values.get("RUNPRISM_INGEST_TOKEN") ??
+  values.get("AGENT_OPS_INGEST_TOKEN") ??
+  "";
+if (ingestToken.trim() === "") {
+  fail("RUNPRISM_INGEST_TOKEN or AGENT_OPS_INGEST_TOKEN is required");
+}
+if (ingestToken.length < 32) {
+  fail("RUNPRISM_INGEST_TOKEN must be at least 32 characters");
+}
 if (
   values.get("EVALUATION_JUDGE_ENABLED") === "true" &&
   (values.get("DEEPSEEK_API_KEY") ?? "").trim() === ""

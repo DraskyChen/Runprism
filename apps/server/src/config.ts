@@ -56,9 +56,12 @@ export interface ServerConfig {
 export function loadServerConfig(
   environment: NodeJS.ProcessEnv = process.env,
 ): ServerConfig {
-  const port = Number(environment.AGENT_OPS_SERVER_PORT ?? "4318");
+  const port = Number(
+    envValue(environment, "RUNPRISM_SERVER_PORT", "AGENT_OPS_SERVER_PORT") ??
+      "4318",
+  );
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error("AGENT_OPS_SERVER_PORT must be a valid TCP port");
+    throw new Error("RUNPRISM_SERVER_PORT must be a valid TCP port");
   }
 
   const max = Number(environment.DATABASE_POOL_SIZE ?? "10");
@@ -92,33 +95,50 @@ export function loadServerConfig(
   }
 
   const sessionTtlHours = positiveInteger(
-    environment.AGENT_OPS_SESSION_TTL_HOURS ?? "8",
-    "AGENT_OPS_SESSION_TTL_HOURS",
+    envValue(
+      environment,
+      "RUNPRISM_SESSION_TTL_HOURS",
+      "AGENT_OPS_SESSION_TTL_HOURS",
+    ) ?? "8",
+    "RUNPRISM_SESSION_TTL_HOURS",
   );
   const traceMaxLatenessHours = positiveInteger(
     environment.TRACE_MAX_LATENESS_HOURS ?? "24",
     "TRACE_MAX_LATENESS_HOURS",
   );
   const authMode =
-    environment.AGENT_OPS_AUTH_MODE ??
+    envValue(environment, "RUNPRISM_AUTH_MODE", "AGENT_OPS_AUTH_MODE") ??
     (environment.NODE_ENV === "production" ? "oidc" : "dev");
   if (authMode !== "dev" && authMode !== "oidc") {
-    throw new Error("AGENT_OPS_AUTH_MODE must be dev or oidc");
+    throw new Error("RUNPRISM_AUTH_MODE must be dev or oidc");
   }
   if (authMode === "dev" && environment.NODE_ENV === "production") {
-    throw new Error("AGENT_OPS_AUTH_MODE=dev is not allowed in production");
+    throw new Error("RUNPRISM_AUTH_MODE=dev is not allowed in production");
+  }
+  const ingestToken = envValue(
+    environment,
+    "RUNPRISM_INGEST_TOKEN",
+    "AGENT_OPS_INGEST_TOKEN",
+  );
+  if (
+    environment.NODE_ENV === "production" &&
+    (ingestToken === undefined || ingestToken.trim() === "")
+  ) {
+    throw new Error(
+      "RUNPRISM_INGEST_TOKEN is required in production (AGENT_OPS_INGEST_TOKEN is accepted as a legacy fallback)",
+    );
   }
 
   return {
-    host: environment.AGENT_OPS_SERVER_HOST ?? "127.0.0.1",
+    host:
+      envValue(environment, "RUNPRISM_SERVER_HOST", "AGENT_OPS_SERVER_HOST") ??
+      "127.0.0.1",
     port,
     database: {
       connectionString: environment.DATABASE_URL ?? DEFAULT_DATABASE_URL,
       max,
     },
-    ...(environment.AGENT_OPS_INGEST_TOKEN === undefined
-      ? {}
-      : { ingestToken: environment.AGENT_OPS_INGEST_TOKEN }),
+    ...(ingestToken === undefined ? {} : { ingestToken }),
     traceMaxLatenessHours,
     evaluationJudgeEnabled:
       environment.EVALUATION_JUDGE_ENABLED === "true",
@@ -129,13 +149,31 @@ export function loadServerConfig(
             sessionTtlHours,
             dev: {
               subject:
-                environment.AGENT_OPS_DEV_SUBJECT ?? "local-developer",
+                envValue(
+                  environment,
+                  "RUNPRISM_DEV_SUBJECT",
+                  "AGENT_OPS_DEV_SUBJECT",
+                ) ?? "local-developer",
               displayName:
-                environment.AGENT_OPS_DEV_NAME ?? "Local Developer",
+                envValue(
+                  environment,
+                  "RUNPRISM_DEV_NAME",
+                  "AGENT_OPS_DEV_NAME",
+                ) ?? "Local Developer",
               email: optionalText(
-                environment.AGENT_OPS_DEV_EMAIL ?? "developer@example.com",
+                envValue(
+                  environment,
+                  "RUNPRISM_DEV_EMAIL",
+                  "AGENT_OPS_DEV_EMAIL",
+                ) ?? "developer@example.com",
               ),
-              role: parseRole(environment.AGENT_OPS_DEV_ROLE ?? "admin"),
+              role: parseRole(
+                envValue(
+                  environment,
+                  "RUNPRISM_DEV_ROLE",
+                  "AGENT_OPS_DEV_ROLE",
+                ) ?? "admin",
+              ),
             },
           }
         : {
@@ -155,10 +193,12 @@ export function loadServerConfig(
               scopes: environment.OIDC_SCOPES ?? "openid profile email groups",
               roleClaim: environment.OIDC_ROLE_CLAIM ?? "groups",
               adminGroups: groupList(
-                environment.OIDC_ADMIN_GROUPS ?? "agent-ops-admins",
+                environment.OIDC_ADMIN_GROUPS ??
+                  "runprism-admins,agent-ops-admins",
               ),
               reviewerGroups: groupList(
-                environment.OIDC_REVIEWER_GROUPS ?? "agent-ops-reviewers",
+                environment.OIDC_REVIEWER_GROUPS ??
+                  "runprism-reviewers,agent-ops-reviewers",
               ),
             },
           },
@@ -177,7 +217,7 @@ export function loadServerConfig(
 
 function required(value: string | undefined, name: string): string {
   if (value === undefined || value.trim() === "") {
-    throw new Error(`${name} is required when AGENT_OPS_AUTH_MODE=oidc`);
+    throw new Error(`${name} is required when RUNPRISM_AUTH_MODE=oidc`);
   }
   return value.trim();
 }
@@ -189,7 +229,7 @@ function optionalText(value: string): string | null {
 
 function parseRole(value: string): HumanRole {
   if (value !== "viewer" && value !== "reviewer" && value !== "admin") {
-    throw new Error("AGENT_OPS_DEV_ROLE must be viewer, reviewer, or admin");
+    throw new Error("RUNPRISM_DEV_ROLE must be viewer, reviewer, or admin");
   }
   return value;
 }
@@ -207,4 +247,16 @@ function positiveInteger(value: string, name: string): number {
     throw new Error(`${name} must be a positive integer`);
   }
   return parsed;
+}
+
+function envValue(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  legacyName: string,
+): string | undefined {
+  const value = environment[name];
+  if (value !== undefined && value.trim() !== "") {
+    return value;
+  }
+  return environment[legacyName];
 }

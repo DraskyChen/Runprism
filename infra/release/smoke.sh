@@ -10,17 +10,23 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-AGENT_OPS_INGEST_TOKEN=$(awk -F= '
-  $1 == "AGENT_OPS_INGEST_TOKEN" {
+read_env_value() {
+  awk -F= -v key="$1" '
+  $1 == key {
     sub(/^[^=]*=/, "")
     gsub(/^"|"$/, "")
     print
     exit
   }
-' "$ENV_FILE")
+' "$ENV_FILE"
+}
 
-if [ -z "$AGENT_OPS_INGEST_TOKEN" ]; then
-  echo "AGENT_OPS_INGEST_TOKEN is required" >&2
+RUNPRISM_INGEST_TOKEN=$(read_env_value RUNPRISM_INGEST_TOKEN)
+LEGACY_AGENT_OPS_INGEST_TOKEN=$(read_env_value AGENT_OPS_INGEST_TOKEN)
+INGEST_TOKEN=${RUNPRISM_INGEST_TOKEN:-$LEGACY_AGENT_OPS_INGEST_TOKEN}
+
+if [ -z "$INGEST_TOKEN" ]; then
+  echo "RUNPRISM_INGEST_TOKEN or AGENT_OPS_INGEST_TOKEN is required" >&2
   exit 1
 fi
 
@@ -32,7 +38,7 @@ curl -fsS "$BASE_URL/" | grep -q 'Runprism'
 
 status=$(curl -sS -o /dev/null -w '%{http_code}' \
   -X POST "$BASE_URL/api/v1/feedback" \
-  -H "Authorization: Bearer $AGENT_OPS_INGEST_TOKEN" \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
   -H 'Content-Type: application/json' \
   --data '{"traceId":"release-smoke-nonexistent","eventId":"release-smoke","type":"comment"}')
 

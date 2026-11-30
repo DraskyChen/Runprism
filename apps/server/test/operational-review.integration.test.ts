@@ -22,7 +22,9 @@ import { createObjectTextWriter } from "../../worker/src/infrastructure/minio/ob
 import { createMinioContentStore } from "../src/infrastructure/minio/content-store.js";
 import { createPostgresMetricsRollupStore } from "../../worker/src/infrastructure/postgres/metrics-rollup-store.js";
 
-const enabled = process.env.AGENT_OPS_INTEGRATION === "1";
+const enabled =
+  (process.env.RUNPRISM_INTEGRATION ??
+    process.env.AGENT_OPS_INTEGRATION) === "1";
 
 describe.skipIf(!enabled)("operational review integration", () => {
   const traceId = `trace-integration-${randomUUID()}`;
