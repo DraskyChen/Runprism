@@ -16,6 +16,9 @@ try {
   }
 }
 
+const ingestToken =
+  process.env.RUNPRISM_INGEST_TOKEN ?? process.env.AGENT_OPS_INGEST_TOKEN;
+
 export const demoConfig = {
   serviceName: "runprism-examples",
   serviceVersion: "0.1.0",
@@ -25,9 +28,7 @@ export const demoConfig = {
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT ??
     "http://127.0.0.1:4318/v1/traces",
   contentCapture: "full" as const,
-  ...(process.env.AGENT_OPS_INGEST_TOKEN === undefined
-    ? {}
-    : { contentToken: process.env.AGENT_OPS_INGEST_TOKEN }),
+  ...(ingestToken === undefined ? {} : { contentToken: ingestToken }),
 };
 
 export async function configureExamples(): Promise<void> {

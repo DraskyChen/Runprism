@@ -18,7 +18,8 @@ def configure_examples() -> None:
                 "http://127.0.0.1:4318/v1/traces",
             ),
             content_capture=True,
-            content_token=os.getenv("AGENT_OPS_INGEST_TOKEN"),
+            content_token=os.getenv("RUNPRISM_INGEST_TOKEN")
+            or os.getenv("AGENT_OPS_INGEST_TOKEN"),
         )
     )
 

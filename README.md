@@ -91,7 +91,7 @@ pnpm dev
 ```
 
 Open [http://localhost:3000/console](http://localhost:3000/console). Local
-development uses `AGENT_OPS_AUTH_MODE=dev`; production requires OIDC.
+development uses `RUNPRISM_AUTH_MODE=dev`; production requires OIDC.
 
 If Docker uses a non-default context:
 
@@ -131,7 +131,7 @@ await configureTracing({
   environment: "prod",
   endpoint: "https://runprism.example.com/v1/traces",
   headers: {
-    authorization: `Bearer ${process.env.AGENT_OPS_INGEST_TOKEN}`,
+    authorization: `Bearer ${process.env.RUNPRISM_INGEST_TOKEN}`,
   },
 });
 

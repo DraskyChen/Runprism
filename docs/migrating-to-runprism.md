@@ -50,9 +50,14 @@ a deprecation warning.
 - `agent.*` and `gen_ai.*` attribute names
 - captured content payload formats
 - existing server data
+- `AGENT_OPS_INGEST_TOKEN` remains accepted as a legacy server fallback
 
 ## Deprecation window
 
 The compatibility packages will remain through at least one subsequent minor
-release. Server environment variables and deployment identifiers migrate in a
-separate step so existing installations are not broken by the SDK rename.
+release. New server deployments should use `RUNPRISM_INGEST_TOKEN`; the legacy
+`AGENT_OPS_INGEST_TOKEN` remains accepted during the migration window.
+
+The server also prefers `RUNPRISM_SERVER_HOST`, `RUNPRISM_SERVER_PORT`,
+`RUNPRISM_AUTH_MODE`, `RUNPRISM_DEV_*`, and `RUNPRISM_SESSION_TTL_HOURS`.
+Their existing `AGENT_OPS_*` aliases continue to work during this window.

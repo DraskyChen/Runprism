@@ -88,7 +88,7 @@ pnpm dev
 ```
 
 打开 [http://localhost:3000/console](http://localhost:3000/console)。本地开发
-默认使用 `AGENT_OPS_AUTH_MODE=dev`，生产环境必须使用 OIDC。
+默认使用 `RUNPRISM_AUTH_MODE=dev`，生产环境必须使用 OIDC。
 
 如果 Docker 使用非默认 Context：
 
@@ -128,7 +128,7 @@ await configureTracing({
   environment: "prod",
   endpoint: "https://runprism.example.com/v1/traces",
   headers: {
-    authorization: `Bearer ${process.env.AGENT_OPS_INGEST_TOKEN}`,
+    authorization: `Bearer ${process.env.RUNPRISM_INGEST_TOKEN}`,
   },
 });
 
