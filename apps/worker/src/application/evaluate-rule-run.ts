@@ -1,4 +1,4 @@
-import type { EvaluatorDefinition } from "@agent-ops/contracts";
+import type { EvaluatorDefinition } from "@runprism/contracts";
 
 import type {
   JudgeClient,

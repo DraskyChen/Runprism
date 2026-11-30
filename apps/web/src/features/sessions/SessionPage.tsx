@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { SessionDetail, TraceListItem } from "@agent-ops/contracts";
+import type { SessionDetail, TraceListItem } from "@runprism/contracts";
 
 import {
   formatCost,

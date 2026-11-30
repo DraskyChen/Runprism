@@ -14,7 +14,7 @@ import type {
   DatasetDetail,
   DatasetRevisionDetail,
   DatasetSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { Metric } from "../traces/TracePrimitives.js";
 import { fetchContentText } from "../../shared/content.js";

@@ -4,7 +4,7 @@ import type {
   MetricsRepository,
   NormalizedMetricsQuery,
 } from "../../application/metrics.js";
-import type { MetricRollupRow } from "@agent-ops/metrics";
+import type { MetricRollupRow } from "@runprism/metrics";
 
 export function createPostgresMetricsRepository(
   pool: Pool,

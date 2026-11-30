@@ -1,5 +1,5 @@
 {
-  "name": "@agent-ops/server",
+  "name": "@runprism/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agent-ops/contracts": "workspace:*",
-    "@agent-ops/metrics": "workspace:*",
+    "@runprism/contracts": "workspace:*",
+    "@runprism/metrics": "workspace:*",
     "@fastify/cookie": "11.1.5",
     "fastify": "5.12.8",
     "minio": "8.0.7",

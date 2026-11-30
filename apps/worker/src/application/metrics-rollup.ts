@@ -2,7 +2,7 @@ import {
   buildHourlyRollupRows,
   type MetricFact,
   type MetricRollupRow,
-} from "@agent-ops/metrics";
+} from "@runprism/metrics";
 
 export interface MetricsRollupTransaction {
   claimNextBucket(): Promise<Date | null>;

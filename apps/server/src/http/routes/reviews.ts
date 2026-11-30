@@ -1,7 +1,7 @@
 import type {
   ApiErrorResponse,
   ReviewWriteRequest,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 
 import type { HumanAuth } from "../../application/auth.js";

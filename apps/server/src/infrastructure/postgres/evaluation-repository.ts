@@ -7,7 +7,7 @@ import type {
   EvaluationTraceSelector,
   EvaluatorDefinition,
   EvaluatorTemplate,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { Pool, PoolClient } from "pg";
 
 import type { HumanPrincipal } from "../../application/auth.js";

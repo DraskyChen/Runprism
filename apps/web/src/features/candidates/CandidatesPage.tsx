@@ -14,7 +14,7 @@ import type {
   CandidateReason,
   TraceCandidate,
   TraceCandidateListResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   dismissCandidate,

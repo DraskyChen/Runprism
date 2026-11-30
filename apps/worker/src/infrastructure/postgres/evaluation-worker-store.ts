@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { EvaluatorDefinition } from "@agent-ops/contracts";
+import type { EvaluatorDefinition } from "@runprism/contracts";
 import type { Pool } from "pg";
 
 import type {

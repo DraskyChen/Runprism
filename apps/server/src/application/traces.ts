@@ -9,7 +9,7 @@ import type {
   TraceListItem,
   TraceListQuery,
   TraceListResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 export interface TraceCursor {
   startedAt: string;

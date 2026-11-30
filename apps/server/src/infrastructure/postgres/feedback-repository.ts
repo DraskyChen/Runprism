@@ -1,7 +1,7 @@
 import type {
   FeedbackItem,
   FeedbackType,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { Pool } from "pg";
 
 import {

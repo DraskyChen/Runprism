@@ -2,7 +2,7 @@ import type {
   MetricsBreakdownResponse,
   MetricsDimension,
   MetricsOverviewResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { getJson } from "../../shared/http.js";
 import type { DashboardFilters } from "./model.js";

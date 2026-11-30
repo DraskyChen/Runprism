@@ -14,7 +14,7 @@ import {
   type TraceDetail,
   type TraceListItem,
   type TraceSpan,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { Pool } from "pg";
 
 import {

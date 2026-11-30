@@ -1,4 +1,4 @@
-import type { ApiErrorResponse } from "@agent-ops/contracts";
+import type { ApiErrorResponse } from "@runprism/contracts";
 
 export class HttpError extends Error {
   constructor(

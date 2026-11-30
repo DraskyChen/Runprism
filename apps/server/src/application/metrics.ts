@@ -8,7 +8,7 @@ import type {
   MetricsPoint,
   MetricsQuery,
   MetricsSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import {
   aggregateRollupRows,
   bucketDurationMs,
@@ -16,7 +16,7 @@ import {
   groupRowsByMetricBucket,
   metricBucketStart,
   type MetricRollupRow,
-} from "@agent-ops/metrics";
+} from "@runprism/metrics";
 
 export interface NormalizedMetricsQuery {
   startedAfter: Date;

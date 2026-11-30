@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import type { HumanRole } from "@agent-ops/contracts";
+import type { HumanRole } from "@runprism/contracts";
 import * as client from "openid-client";
 
 import type { OidcAuthConfig } from "../../config.js";

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-ops/web",
+  "name": "@runprism/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agent-ops/contracts": "workspace:*",
+    "@runprism/contracts": "workspace:*",
     "lucide-react": "1.77.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

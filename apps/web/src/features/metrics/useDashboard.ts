@@ -2,7 +2,7 @@ import type {
   MetricsBreakdownResponse,
   MetricsDimension,
   MetricsOverviewResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { HttpError } from "../../shared/http.js";

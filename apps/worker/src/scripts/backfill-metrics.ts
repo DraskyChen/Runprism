@@ -1,6 +1,6 @@
 import pg from "pg";
 
-import { metricBucketStart } from "@agent-ops/metrics";
+import { metricBucketStart } from "@runprism/metrics";
 
 import { createPostgresMetricsRollupStore } from "../infrastructure/postgres/metrics-rollup-store.js";
 

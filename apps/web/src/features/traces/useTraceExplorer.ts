@@ -1,4 +1,4 @@
-import type { MeResponse } from "@agent-ops/contracts";
+import type { MeResponse } from "@runprism/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { HttpError } from "../../shared/http.js";

@@ -2,7 +2,7 @@ import type {
   ApiErrorResponse,
   EvaluationCreateRequest,
   EvaluatorTemplateCreateRequest,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 
 import type { HumanAuth } from "../../application/auth.js";

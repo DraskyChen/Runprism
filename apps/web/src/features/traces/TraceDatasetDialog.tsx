@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import type {
   DatasetRevisionDetail,
   DatasetSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   createDatasetRevision,

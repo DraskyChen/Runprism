@@ -168,15 +168,15 @@ importers:
 
   apps/server:
     dependencies:
-      '@agent-ops/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@agent-ops/metrics':
-        specifier: workspace:*
-        version: link:../../packages/metrics
       '@fastify/cookie':
         specifier: 11.1.5
         version: 11.1.5
+      '@runprism/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@runprism/metrics':
+        specifier: workspace:*
+        version: link:../../packages/metrics
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -211,7 +211,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@agent-ops/contracts':
+      '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       lucide-react:
@@ -242,10 +242,10 @@ importers:
 
   apps/worker:
     dependencies:
-      '@agent-ops/contracts':
+      '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@agent-ops/metrics':
+      '@runprism/metrics':
         specifier: workspace:*
         version: link:../../packages/metrics
       minio:
@@ -314,7 +314,7 @@ importers:
 
   packages/metrics:
     dependencies:
-      '@agent-ops/contracts':
+      '@runprism/contracts':
         specifier: workspace:*
         version: link:../contracts
     devDependencies:

@@ -14,7 +14,7 @@ import type {
   SessionListResponse,
   SessionSummary,
   SessionStatusCounts,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   formatCost,

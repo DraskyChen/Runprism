@@ -1,6 +1,6 @@
-import type { HealthResponse } from "@agent-ops/contracts";
+import type { HealthResponse } from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
-import { SCHEMA_VERSION } from "@agent-ops/contracts";
+import { SCHEMA_VERSION } from "@runprism/contracts";
 
 export function registerHealthRoute(
   app: FastifyInstance,

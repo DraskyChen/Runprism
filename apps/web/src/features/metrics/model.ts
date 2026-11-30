@@ -1,4 +1,4 @@
-import type { MetricsDimension } from "@agent-ops/contracts";
+import type { MetricsDimension } from "@runprism/contracts";
 
 export type DashboardTimeRange = "24h" | "7d" | "30d";
 

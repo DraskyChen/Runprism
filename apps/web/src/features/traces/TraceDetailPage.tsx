@@ -17,7 +17,7 @@ import type {
   MeResponse,
   ReviewIssueArea,
   ReviewStatus,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import type {
   InspectorTab,

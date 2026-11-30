@@ -12,7 +12,7 @@ import type {
   DatasetRevisionDiff,
   DatasetRevisionDiffItem,
   DatasetRevisionSummary,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { fetchContentText } from "../../shared/content.js";
 import { fetchDatasetRevisionDiff } from "./api.js";

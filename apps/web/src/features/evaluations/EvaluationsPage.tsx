@@ -24,7 +24,7 @@ import type {
   EvaluationSummary,
   EvaluatorDefinition,
   EvaluatorTemplate,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { fetchDataset, fetchDatasets } from "../datasets/api.js";
 import { fetchContentText } from "../../shared/content.js";

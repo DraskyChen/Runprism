@@ -11,7 +11,7 @@ import type {
   DatasetSummary,
   Environment,
   RunStatus,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import {
   ContentExpiredError,

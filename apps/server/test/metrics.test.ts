@@ -1,4 +1,4 @@
-import type { MetricRollupRow } from "@agent-ops/metrics";
+import type { MetricRollupRow } from "@runprism/metrics";
 import { describe, expect, it } from "vitest";
 
 import {

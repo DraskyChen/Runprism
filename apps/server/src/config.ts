@@ -1,6 +1,6 @@
 import type { PoolConfig } from "pg";
 
-import type { HumanRole } from "@agent-ops/contracts";
+import type { HumanRole } from "@runprism/contracts";
 
 const DEFAULT_DATABASE_URL =
   "postgres://agent_ops:agent_ops_dev@127.0.0.1:5433/agent_ops";

@@ -2,7 +2,7 @@ import type {
   TraceCandidateActionResponse,
   TraceCandidateDismissRequest,
   TraceCandidateListResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import { getJson, postJson } from "../../shared/http.js";
 

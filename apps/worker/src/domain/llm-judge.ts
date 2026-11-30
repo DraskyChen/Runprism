@@ -1,4 +1,4 @@
-import type { LlmJudgeDefinition } from "@agent-ops/contracts";
+import type { LlmJudgeDefinition } from "@runprism/contracts";
 
 export const JUDGE_CATEGORIES = [
   "correct",

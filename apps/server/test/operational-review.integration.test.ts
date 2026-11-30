@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { metricBucketStart } from "@agent-ops/metrics";
-import type { DatasetRevisionDetail } from "@agent-ops/contracts";
+import { metricBucketStart } from "@runprism/metrics";
+import type { DatasetRevisionDetail } from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import {

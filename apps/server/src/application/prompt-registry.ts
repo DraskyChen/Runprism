@@ -5,7 +5,7 @@ import type {
   PromptVersionDetail,
   PromptVersionSummary,
   PromptVersionUpdateRequest,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import type { HumanPrincipal } from "./auth.js";
 

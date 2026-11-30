@@ -1,7 +1,7 @@
 import type {
   ApiErrorResponse,
   FeedbackWriteRequest,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 
 import type { IngestRequestAuthorizer } from "../../application/dependencies.js";

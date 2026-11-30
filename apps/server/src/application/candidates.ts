@@ -3,7 +3,7 @@ import type {
   TraceCandidateActionResponse,
   TraceCandidateDismissRequest,
   TraceCandidateListResponse,
-} from "@agent-ops/contracts";
+} from "@runprism/contracts";
 
 import type { HumanPrincipal } from "./auth.js";
 

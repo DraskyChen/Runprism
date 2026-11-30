@@ -37,10 +37,10 @@ pnpm examples:ts
 只运行一个示例：
 
 ```bash
-pnpm --filter @agent-ops/example-typescript start:refund
-pnpm --filter @agent-ops/example-typescript start:tool-failure
-pnpm --filter @agent-ops/example-typescript start:retrieval
-pnpm --filter @agent-ops/example-typescript start:multi-agent
+pnpm --filter @runprism/example-typescript start:refund
+pnpm --filter @runprism/example-typescript start:tool-failure
+pnpm --filter @runprism/example-typescript start:retrieval
+pnpm --filter @runprism/example-typescript start:multi-agent
 ```
 
 | 示例 | 内容 |
@@ -95,7 +95,7 @@ DEEPSEEK_MODEL=deepseek-flash
 运行 TypeScript：
 
 ```bash
-pnpm --filter @agent-ops/example-typescript start:deepseek
+pnpm --filter @runprism/example-typescript start:deepseek
 ```
 
 运行 Python：

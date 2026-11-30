@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { IngestHealthResponse } from "@agent-ops/contracts";
+import type { IngestHealthResponse } from "@runprism/contracts";
 
 import { Metric } from "../traces/TracePrimitives.js";
 import { fetchIngestHealth } from "./api.js";
