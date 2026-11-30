@@ -28,7 +28,12 @@ export const demoConfig = {
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT ??
     "http://127.0.0.1:4318/v1/traces",
   contentCapture: "full" as const,
-  ...(ingestToken === undefined ? {} : { contentToken: ingestToken }),
+  ...(ingestToken === undefined
+    ? {}
+    : {
+        headers: { authorization: `Bearer ${ingestToken}` },
+        contentToken: ingestToken,
+      }),
 };
 
 export async function configureExamples(): Promise<void> {
