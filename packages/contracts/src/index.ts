@@ -120,7 +120,7 @@ export function assertSupportedSchemaVersion(version: string): void {
   const [actualMajor] = version.split(".");
   if (supportedMajor !== actualMajor) {
     throw new Error(
-      `Unsupported Agent Ops schema major version ${version}; expected ${supportedMajor}.x`,
+      `Unsupported Runprism schema major version ${version}; expected ${supportedMajor}.x`,
     );
   }
 }

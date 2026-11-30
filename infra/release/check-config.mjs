@@ -15,7 +15,7 @@ try {
   fail(`Production environment file not found: ${envFile}`);
 }
 
-if (/replace-with|id\.example\.com|agent-ops\.example\.com/.test(source)) {
+if (/replace-with|id\.example\.com|runprism\.example\.com/.test(source)) {
   fail("Production environment still contains example placeholders.");
 }
 

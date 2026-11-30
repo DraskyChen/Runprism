@@ -10,7 +10,7 @@ import {
   normalizeTaskType,
 } from "../src/index.js";
 
-describe("Agent Ops contracts", () => {
+describe("Runprism contracts", () => {
   it("exports the stable v0.1 identifiers", () => {
     expect(SCHEMA_VERSION).toBe("0.1");
     expect(ATTR.agentSpanType).toBe("agent.span.type");
@@ -29,7 +29,7 @@ describe("Agent Ops contracts", () => {
   it("accepts the current major schema version", () => {
     expect(() => assertSupportedSchemaVersion("0.1")).not.toThrow();
     expect(() => assertSupportedSchemaVersion("1.0")).toThrow(
-      /Unsupported Agent Ops schema/,
+      /Unsupported Runprism schema/,
     );
   });
 });

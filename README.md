@@ -279,7 +279,7 @@ Capacity and recovery commands:
 ```bash
 CAPACITY_TEST_DATABASE_URL=... pnpm capacity:test
 pnpm backup
-CONFIRM_RESTORE=yes pnpm restore /path/to/agent-ops-snapshot
+CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 ```
 
 Restore stops the application and fully replaces PostgreSQL and the object

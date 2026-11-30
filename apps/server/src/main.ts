@@ -21,7 +21,7 @@ const app = buildApp({
 });
 
 const close = async (signal: string): Promise<void> => {
-  app.log.info({ signal }, "Shutting down Agent Ops server");
+  app.log.info({ signal }, "Shutting down Runprism server");
   await app.close();
   await pool.end();
   process.exitCode = 0;

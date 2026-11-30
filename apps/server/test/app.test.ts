@@ -7,7 +7,7 @@ import { createTraceQueryService } from "../src/application/traces.js";
 import { createDevHumanAuth } from "../src/infrastructure/auth/dev-auth.js";
 import { otlpCodec } from "../src/infrastructure/otlp/codec.js";
 
-describe("Agent Ops server", () => {
+describe("Runprism server", () => {
   it("exposes service and contract health without starting a listening socket", async () => {
     const app = buildApp({
       dependencies: testDependencies(),

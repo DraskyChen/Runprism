@@ -9,9 +9,9 @@ from runprism import Environment, TracingConfig, configure_tracing
 def configure_examples() -> None:
     configure_tracing(
         TracingConfig(
-            service_name="agent-ops-python-examples",
+            service_name="runprism-python-examples",
             service_version="0.1.0",
-            app_name="agent-platform-python-examples",
+            app_name="runprism-python-examples",
             environment=Environment.STAGING,
             endpoint=os.getenv(
                 "OTEL_EXPORTER_OTLP_ENDPOINT",

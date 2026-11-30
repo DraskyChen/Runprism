@@ -17,9 +17,9 @@ try {
 }
 
 export const demoConfig = {
-  serviceName: "agent-ops-examples",
+  serviceName: "runprism-examples",
   serviceVersion: "0.1.0",
-  appName: "agent-platform-examples",
+  appName: "runprism-examples",
   environment: "staging" as const,
   endpoint:
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT ??

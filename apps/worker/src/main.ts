@@ -55,7 +55,7 @@ let stopping = false;
 let nextContentCleanupAt = 0;
 
 async function run(): Promise<void> {
-  process.stdout.write("Agent Ops worker connected and waiting for jobs.\n");
+  process.stdout.write("Runprism worker connected and waiting for jobs.\n");
   while (!stopping) {
     try {
       const processed = await worker.processNextJob();
@@ -86,7 +86,7 @@ async function run(): Promise<void> {
     }
   }
   await pool.end();
-  process.stdout.write("Agent Ops worker stopped.\n");
+  process.stdout.write("Runprism worker stopped.\n");
 }
 
 function sleep(milliseconds: number): Promise<void> {
