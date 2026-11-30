@@ -87,32 +87,32 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: agent_ops
-          POSTGRES_USER: agent_ops
-          POSTGRES_PASSWORD: agent_ops_dev
+          POSTGRES_DB: runprism
+          POSTGRES_USER: runprism
+          POSTGRES_PASSWORD: runprism_dev
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U agent_ops -d agent_ops"
+          --health-cmd "pg_isready -U runprism -d runprism"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
       minio:
         image: elestio/minio:latest
         env:
-          MINIO_ROOT_USER: agent_ops
-          MINIO_ROOT_PASSWORD: agent_ops_dev_secret
+          MINIO_ROOT_USER: runprism
+          MINIO_ROOT_PASSWORD: runprism_dev_secret
         command: server /data --console-address ":9001"
         ports:
           - 9000:9000
           - 9001:9001
     env:
-      DATABASE_URL: postgres://agent_ops:agent_ops_dev@127.0.0.1:5432/agent_ops
+      DATABASE_URL: postgres://runprism:runprism_dev@127.0.0.1:5432/runprism
       S3_ENDPOINT: http://127.0.0.1:9000
       S3_REGION: us-east-1
-      S3_BUCKET: agent-ops-content
-      S3_ACCESS_KEY: agent_ops
-      S3_SECRET_KEY: agent_ops_dev_secret
+      S3_BUCKET: runprism-content
+      S3_ACCESS_KEY: runprism
+      S3_SECRET_KEY: runprism_dev_secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
