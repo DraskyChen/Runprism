@@ -1,4 +1,4 @@
-name: agent-ops
+name: ${COMPOSE_PROJECT_NAME:-agent-ops}
 
 services:
   postgres:
@@ -6,16 +6,20 @@ services:
     ports:
       - "5433:5432"
     environment:
-      POSTGRES_DB: agent_ops
-      POSTGRES_USER: agent_ops
-      POSTGRES_PASSWORD: agent_ops_dev
+      POSTGRES_DB: ${POSTGRES_DB:-agent_ops}
+      POSTGRES_USER: ${POSTGRES_USER:-agent_ops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_ops_dev}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agent_ops -d agent_ops"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-agent_ops} -d ${POSTGRES_DB:-agent_ops}",
+        ]
       interval: 3s
       timeout: 3s
       retries: 20
     volumes:
-      - agent_ops_postgres:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql/data
 
   minio:
     image: elestio/minio:latest
@@ -24,12 +28,14 @@ services:
       - "9000:9000"
       - "9001:9001"
     environment:
-      MINIO_ROOT_USER: agent_ops
-      MINIO_ROOT_PASSWORD: agent_ops_dev_secret
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-agent_ops}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-agent_ops_dev_secret}
     volumes:
-      - agent_ops_minio:/data
+      - minio:/data
 
 volumes:
-  agent_ops_postgres:
-  agent_ops_minio:
+  postgres:
+    name: ${POSTGRES_VOLUME_NAME:-agent_ops_postgres}
+  minio:
+    name: ${MINIO_VOLUME_NAME:-agent_ops_minio}
 

@@ -6,15 +6,29 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 COMPOSE_FILE=${COMPOSE_FILE:-"$ROOT/infra/docker-compose/compose.production.yaml"}
 ENV_FILE=${ENV_FILE:-"$ROOT/.env.production"}
 BACKUP_ROOT=${BACKUP_ROOT:-"$ROOT/backups"}
-S3_BUCKET_NAME=${S3_BUCKET:-agent-ops-content}
 
 if [ ! -f "$ENV_FILE" ]; then
   echo "Environment file not found: $ENV_FILE" >&2
   exit 1
 fi
 
+read_env_value() {
+  awk -F= -v key="$1" '
+  $1 == key {
+    sub(/^[^=]*=/, "")
+    gsub(/^"|"$/, "")
+    print
+    exit
+  }
+' "$ENV_FILE"
+}
+
+ENV_S3_BUCKET=$(read_env_value S3_BUCKET)
+S3_BUCKET_NAME=${S3_BUCKET:-${ENV_S3_BUCKET:-agent-ops-content}}
+BACKUP_PREFIX=${RUNPRISM_BACKUP_PREFIX:-runprism}
+DATABASE_DUMP_NAME=${RUNPRISM_DATABASE_DUMP_NAME:-runprism.dump}
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
-snapshot="$BACKUP_ROOT/agent-ops-$timestamp"
+snapshot="$BACKUP_ROOT/$BACKUP_PREFIX-$timestamp"
 mkdir -p "$snapshot/database" "$snapshot/objects"
 
 compose() {
@@ -29,13 +43,13 @@ checksum_file() {
   fi
 }
 
-echo "Backing up PostgreSQL to $snapshot/database/agent_ops.dump"
+echo "Backing up PostgreSQL to $snapshot/database/$DATABASE_DUMP_NAME"
 compose exec -T postgres sh -c \
   'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-  > "$snapshot/database/agent_ops.dump"
+  > "$snapshot/database/$DATABASE_DUMP_NAME"
 
 compose exec -T postgres pg_restore -l \
-  < "$snapshot/database/agent_ops.dump" > /dev/null
+  < "$snapshot/database/$DATABASE_DUMP_NAME" > /dev/null
 
 echo "Mirroring object store bucket $S3_BUCKET_NAME"
 compose run --rm --no-deps \
@@ -55,8 +69,8 @@ database_format=custom
 object_bucket=$S3_BUCKET_NAME
 EOF
 
-checksum_file "$snapshot/database/agent_ops.dump" \
-  > "$snapshot/database/agent_ops.dump.sha256"
+checksum_file "$snapshot/database/$DATABASE_DUMP_NAME" \
+  > "$snapshot/database/$DATABASE_DUMP_NAME.sha256"
 checksum_file "$snapshot/manifest.txt" > "$snapshot/manifest.txt.sha256"
 (
   cd "$snapshot/objects"
