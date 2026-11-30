@@ -4,6 +4,12 @@ import { buildApp } from "../src/app.js";
 import type { ServerDependencies } from "../src/application/dependencies.js";
 import { createOtlpIngestService } from "../src/application/ingest.js";
 import { createTraceQueryService } from "../src/application/traces.js";
+import {
+  HUMAN_SESSION_COOKIE,
+  LEGACY_HUMAN_SESSION_COOKIE,
+  LEGACY_OIDC_STATE_COOKIE,
+  OIDC_STATE_COOKIE,
+} from "../src/http/auth-context.js";
 import { createDevHumanAuth } from "../src/infrastructure/auth/dev-auth.js";
 import { otlpCodec } from "../src/infrastructure/otlp/codec.js";
 
@@ -275,7 +281,144 @@ describe("Runprism server", () => {
     expect(get).not.toHaveBeenCalled();
     await app.close();
   });
+
+  it("accepts the legacy session cookie during migration", async () => {
+    const principal = {
+      subject: "legacy-user",
+      displayName: "Legacy User",
+      email: null,
+      role: "admin" as const,
+    };
+    const authenticate = vi.fn(async (token: string | undefined) =>
+      token === "legacy-session" ? principal : null,
+    );
+    const devAuth = createDevHumanAuth(principal);
+    const app = buildApp({
+      dependencies: testDependencies({
+        humanAuth: {
+          ...devAuth,
+          authenticate,
+        },
+      }),
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/me",
+      headers: {
+        cookie: `${LEGACY_HUMAN_SESSION_COOKIE}=legacy-session`,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(authenticate).toHaveBeenCalledWith("legacy-session");
+    expect(response.json()).toMatchObject({ subject: "legacy-user" });
+    await app.close();
+  });
+
+  it("dual-writes auth cookies and reads the legacy state cookie", async () => {
+    const principal = {
+      subject: "oidc-user",
+      displayName: "OIDC User",
+      email: null,
+      role: "admin" as const,
+    };
+    const beginLogin = vi.fn().mockResolvedValue({
+      authorizationUrl: "https://id.example.test/authorize",
+      stateToken: "oidc-state",
+      maxAgeSeconds: 600,
+    });
+    const completeLogin = vi.fn().mockResolvedValue({
+      sessionToken: "new-session",
+      maxAgeSeconds: 28_800,
+      principal,
+      returnTo: "/console",
+    });
+    const app = buildApp({
+      dependencies: testDependencies({
+        humanAuth: {
+          mode: "oidc",
+          beginLogin,
+          completeLogin,
+          authenticate: async () => principal,
+          logout: async () => undefined,
+        },
+      }),
+    });
+
+    const loginResponse = await app.inject({
+      method: "GET",
+      url: "/auth/login?returnTo=/console",
+    });
+    const loginCookies = setCookieHeaders(loginResponse.headers["set-cookie"]);
+    expect(loginCookies.join("\n")).toContain(
+      `${OIDC_STATE_COOKIE}=oidc-state`,
+    );
+    expect(loginCookies.join("\n")).toContain(
+      `${LEGACY_OIDC_STATE_COOKIE}=oidc-state`,
+    );
+
+    const callbackResponse = await app.inject({
+      method: "GET",
+      url: "/auth/callback?code=code&state=oidc-state",
+      headers: {
+        cookie: `${LEGACY_OIDC_STATE_COOKIE}=oidc-state`,
+      },
+    });
+    expect(completeLogin).toHaveBeenCalledWith(
+      "oidc-state",
+      expect.any(URL),
+    );
+    const callbackCookies = setCookieHeaders(
+      callbackResponse.headers["set-cookie"],
+    );
+    expect(callbackCookies.join("\n")).toContain(
+      `${HUMAN_SESSION_COOKIE}=new-session`,
+    );
+    expect(callbackCookies.join("\n")).toContain(
+      `${LEGACY_HUMAN_SESSION_COOKIE}=new-session`,
+    );
+    await app.close();
+  });
+
+  it("revokes and clears both session cookie generations on logout", async () => {
+    const logout = vi.fn().mockResolvedValue(undefined);
+    const devAuth = createDevHumanAuth({
+      subject: "test-reviewer",
+      displayName: "Test Reviewer",
+      email: null,
+      role: "admin",
+    });
+    const app = buildApp({
+      dependencies: testDependencies({
+        humanAuth: {
+          ...devAuth,
+          logout,
+        },
+      }),
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/logout",
+      headers: {
+        cookie: `${HUMAN_SESSION_COOKIE}=new-session; ${LEGACY_HUMAN_SESSION_COOKIE}=legacy-session`,
+      },
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(logout).toHaveBeenCalledWith("new-session");
+    expect(logout).toHaveBeenCalledWith("legacy-session");
+    const cookies = setCookieHeaders(response.headers["set-cookie"]).join("\n");
+    expect(cookies).toContain(`${HUMAN_SESSION_COOKIE}=`);
+    expect(cookies).toContain(`${LEGACY_HUMAN_SESSION_COOKIE}=`);
+    await app.close();
+  });
 });
+
+function setCookieHeaders(value: string | string[] | undefined): string[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}
 
 function testDependencies(
   overrides: Partial<ServerDependencies> = {},
