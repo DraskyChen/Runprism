@@ -1,4 +1,4 @@
-# Agent Ops Architecture
+# Runprism Architecture
 
 [简体中文](architecture.zh-CN.md)
 
@@ -10,7 +10,7 @@ Code-level module boundaries and executable constraints are documented in
 
 ## 1. Goals
 
-Agent Ops makes one agent run observable as a single trace, including its model
+Runprism makes one agent run observable as a single trace, including its model
 calls, tool calls, retrieval steps, planning steps, and sub-agents.
 
 The first release must answer these operational questions:
@@ -87,7 +87,7 @@ measured query volume requires it.
 SDKs emit traces through an OpenTelemetry exporter using OTLP over HTTP.
 
 ```text
-SDK -> OTel SDK -> OTLP/HTTP exporter -> Agent Ops ingest
+SDK -> OTel SDK -> OTLP/HTTP exporter -> Runprism ingest
 ```
 
 An OpenTelemetry Collector is supported in front of the ingest service for
@@ -144,8 +144,8 @@ spans unnecessarily.
 
 ```text
 Agent application
-  ├─ Agent Ops TS SDK
-  └─ Agent Ops Python SDK
+  ├─ Runprism TS SDK
+  └─ Runprism Python SDK
        |
        +-- OTLP/HTTP --> Ingest API
        |                    ├─ authenticate and limit

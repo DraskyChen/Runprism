@@ -101,7 +101,7 @@ export function SpanContentActions({
             <div className="content-download-body">
               <p>
                 This content was accessed through the audited content endpoint.
-                The downloaded file leaves Agent Ops access controls and should
+                The downloaded file leaves Runprism access controls and should
                 be stored according to the captured data retention policy.
               </p>
               <div className="form-actions">

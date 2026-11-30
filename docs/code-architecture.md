@@ -1,4 +1,4 @@
-# Agent Ops Code Architecture
+# Runprism Code Architecture
 
 [简体中文](code-architecture.zh-CN.md)
 

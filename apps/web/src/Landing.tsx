@@ -5,6 +5,7 @@ import {
   Database,
   ShieldCheck,
 } from "lucide-react";
+import { BrandLogo } from "./BrandLogo.js";
 import {
   healthLabel,
   useServerHealth,
@@ -16,7 +17,7 @@ export function Landing() {
   return (
     <div className="landing-shell">
       <header className="landing-nav">
-        <Brand />
+        <BrandLogo />
         <div className="landing-nav-actions">
           <div className={`health-pill ${health.state}`}>
             <span />
@@ -30,12 +31,16 @@ export function Landing() {
 
       <main className="landing-main">
         <section className="landing-copy">
-          <p className="eyebrow">Agent observability</p>
-          <h1>See the whole run, not just the request.</h1>
+          <p className="eyebrow">Open-source agent observability</p>
+          <h1>
+            See the run.
+            <br />
+            <span className="brand-accent">Prove</span> the change.
+          </h1>
           <p className="landing-lede">
-            Inspect every model call, tool invocation, retrieval step, and
-            sub-agent in one trace. Move from a failed run to the exact step
-            that caused it.
+            Runprism is the open-source workspace for inspecting every model
+            call, tool invocation, retrieval step, and sub-agent—and proving
+            what changed before the next release.
           </p>
           <div className="landing-cta">
             <a className="button primary large" href="/console">
@@ -88,30 +93,16 @@ export function Landing() {
         />
         <Feature
           icon={<Database size={18} />}
-          title="Content-aware"
-          copy="Prompt, response, and tool payloads stay inspectable."
+          title="Evidence-aware"
+          copy="Turn real runs into datasets, evaluations, and regression proof."
         />
         <Feature
           icon={<ShieldCheck size={18} />}
-          title="Private by default"
-          copy="OTel ingestion, internal storage, and explicit capture policy."
+          title="Open by design"
+          copy="OTel-native, self-hosted, inspectable, and yours to extend."
         />
       </footer>
     </div>
-  );
-}
-
-function Brand() {
-  return (
-    <a className="brand" href="/">
-      <span className="brand-mark">
-        <Activity size={18} />
-      </span>
-      <span>
-        <strong>Agent Ops</strong>
-        <small>Observability</small>
-      </span>
-    </a>
   );
 }
 

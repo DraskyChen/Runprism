@@ -1,6 +1,6 @@
-# Agent Ops Python SDK
+# Runprism Python SDK
 
-OpenTelemetry tracing helpers for Python agents that send traces to Agent Ops.
+OpenTelemetry tracing helpers for Python agents that send traces to Runprism.
 
 Current release: [`0.1.0`](https://github.com/DraskyChen/Agent-Ops/releases/tag/sdk-v0.1.0)
 on [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/).
@@ -8,7 +8,7 @@ on [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/).
 ## Requirements
 
 - Python 3.11 or newer
-- An Agent Ops OTLP endpoint and ingest token
+- A Runprism OTLP endpoint and ingest token
 
 ## Install
 
@@ -71,7 +71,7 @@ finally:
 
 To capture complete input and output content, set `content_capture=True` and
 provide `content_token`. Captured content is redacted and uploaded through the
-Agent Ops server before its content ID is attached to the span.
+Runprism server before its content ID is attached to the span.
 
 The package exposes `__version__`, contract constants such as `Attr`, and
 helpers for `agent.run`, `llm.call`, `tool.call`, `retrieval`, and `sub_agent`

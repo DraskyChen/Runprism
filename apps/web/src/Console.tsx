@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { BrandLogo } from "./BrandLogo.js";
 import { CandidatesPage } from "./features/candidates/CandidatesPage.js";
 import {
   healthLabel,
@@ -127,15 +128,7 @@ export function Console() {
   return (
     <div className="console-shell">
       <aside className="sidebar">
-        <a className="brand console-brand" href="/">
-          <span className="brand-mark">
-            <Activity size={18} />
-          </span>
-          <span>
-            <strong>Agent Ops</strong>
-            <small>Observability</small>
-          </span>
-        </a>
+        <BrandLogo className="console-brand" />
 
         <nav className="side-nav" aria-label="Main navigation">
           <NavSection label="Observe">
@@ -248,7 +241,7 @@ export function Console() {
       <main className="console-content">
         <header className="console-topbar">
           <div className="breadcrumb">
-            <span>Agent Platform</span>
+            <span>Runprism</span>
             <span>/</span>
             <strong>
               {page === "dashboards"
@@ -466,7 +459,7 @@ function AuthLoading() {
   return (
     <div className="auth-state">
       <Activity size={22} />
-      <strong>Checking your Agent Ops session…</strong>
+      <strong>Checking your Runprism session…</strong>
       <span>Human identity is separate from SDK ingest credentials.</span>
     </div>
   );

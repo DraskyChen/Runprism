@@ -223,7 +223,7 @@ export function useTraceExplorer(
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof HttpError && error.status === 401) {
-    return "Sign in to access Agent Ops.";
+    return "Sign in to access Runprism.";
   }
   return error instanceof Error ? error.message : fallback;
 }

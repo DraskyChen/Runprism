@@ -1,11 +1,13 @@
 <div align="center">
-  <img src="./.github/assets/readme-hero.png" width="100%" alt="Agent Ops——看清完整 Agent 运行，而不只是一次请求" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/brand/readme-header-dark.svg" />
+    <img src="./.github/assets/brand/readme-header-light.svg" width="100%" alt="Runprism——看清运行，验证改变" />
+  </picture>
 </div>
 
-<h1 align="center">Agent Ops</h1>
+<h1 align="center">面向 AI Agent 的开源可观测与评测平台</h1>
 
 <p align="center">
-  <strong>面向 AI Agent 的私有化可观测与评测平台。</strong><br />
   追踪每次运行，定位失败步骤，沉淀为数据集，<br />
   在下一次发布前验证改动。
 </p>
@@ -27,13 +29,14 @@
   <a href="https://pypi.org/project/agent-ops-otel-sdk/">
     <img src="https://img.shields.io/pypi/v/agent-ops-otel-sdk.svg?label=PyPI" alt="PyPI 版本" />
   </a>
-  <img src="https://img.shields.io/badge/status-0.1%20alpha-f98488" alt="状态：0.1 alpha" />
+  <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="状态：0.1 alpha" />
+  <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="开源" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 许可证" />
   </a>
 </p>
 
-Agent Ops 把一次完整的 Agent 运行呈现为一条 Trace：模型调用、工具调用、
+Runprism 把一次完整的 Agent 运行呈现为一条 Trace：模型调用、工具调用、
 检索、规划和子 Agent 都在同一棵执行树中。你可以从失败或低质量的运行出发，
 定位具体步骤，将其整理为数据集，发起评测，并在发布前比较版本回归。
 
@@ -41,7 +44,7 @@ Agent Ops 把一次完整的 Agent 运行呈现为一条 Trace：模型调用、
 观测  →  审查  →  沉淀数据  →  评测  →  对比  →  改进
 ```
 
-## 为什么选择 Agent Ops
+## 为什么选择 Runprism
 
 **看到完整执行树，而不是彼此割裂的日志。** 从根 Agent 一直追踪到每次
 LLM 调用、Tool 调用、检索和子 Agent，在同一上下文中查看耗时、Token、
@@ -59,7 +62,7 @@ OIDC、角色权限、显式内容查看权限、访问审计和保留策略。
 存储保存完整内容。
 
 <div align="center">
-  <img src="./.github/assets/trace-detail.png" width="100%" alt="Agent Ops Trace 详情：父 Agent、LLM Span、失败工具调用、成本、Token 和输入内容" />
+  <img src="./.github/assets/trace-detail.png" width="100%" alt="Runprism Trace 详情：父 Agent、LLM Span、失败工具调用、成本、Token 和输入内容" />
   <sub>失败的 Tool 调用仍然和父 Agent、成本、Token、输入内容保持关联。</sub>
 </div>
 
@@ -170,6 +173,7 @@ try {
 ## SDK
 
 两个 SDK 使用相同的 `0.1` 遥测契约。
+已发布的包标识暂时保留 `agent-ops-otel-sdk`，待 SDK Registry 迁移完成后统一切换为 Runprism。
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
 | --- | --- | --- | --- |
@@ -201,7 +205,7 @@ flowchart LR
   OTel -->|"OTLP / HTTP"| Ingest["Ingest API"]
   Ingest --> PG[("PostgreSQL")]
   Ingest --> S3[("S3 / MinIO")]
-  Console["Agent Ops 控制台"] --> Query["Query API"]
+  Console["Runprism 控制台"] --> Query["Query API"]
   Query --> PG
   Query --> S3
   Worker["Worker"] --> PG
@@ -231,7 +235,7 @@ pnpm release:up
 
 ## 项目状态
 
-Agent Ops 当前为 **0.1 alpha（预生产）**。从 Trace 到评测的核心纵向链路已经
+Runprism 当前为 **0.1 alpha（预生产）**。从 Trace 到评测的核心纵向链路已经
 实现，并使用真实 PostgreSQL 和 MinIO 依赖完成验证。
 
 当前已具备：
@@ -275,6 +279,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/agent-ops-snapshot
 
 | 主题 | 文档 |
 | --- | --- |
+| 品牌与视觉规范 | [品牌规范](docs/brand.md) |
 | 系统设计 | [架构设计](docs/architecture.zh-CN.md) |
 | 模块边界 | [代码架构](docs/code-architecture.zh-CN.md) |
 | 运行 SDK 示例 | [示例](examples/README.md) |

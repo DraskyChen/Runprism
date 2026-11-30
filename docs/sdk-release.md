@@ -52,7 +52,7 @@ published and is not a compatibility alias.
 | Python | `>=3.11` | Python 3.11, 3.12, and 3.13 |
 | Browser | Not supported | Not tested or packaged |
 | CommonJS | Not supported | ESM package only |
-| Agent Ops telemetry contract | Major version `0` | `0.1` |
+| Runprism telemetry contract | Major version `0` | `0.1` |
 
 ## Published artifacts
 
@@ -129,7 +129,7 @@ success and failure content-capture paths, and uploads the artifact bundle.
 6. Create an annotated tag whose version matches both package manifests:
 
    ```bash
-   git tag -a sdk-vX.Y.Z -m "Agent Ops SDK vX.Y.Z"
+   git tag -a sdk-vX.Y.Z -m "Runprism SDK vX.Y.Z"
    git push origin sdk-vX.Y.Z
    ```
 

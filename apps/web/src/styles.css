@@ -1,40 +1,45 @@
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --page-bg: #f4f5f5;
+  --page-bg: #f4f6f8;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #f7f8f8;
-  --surface-hover: #eef0ef;
-  --text: #171918;
-  --text-secondary: #5f6364;
-  --text-muted: #878b8e;
-  --border: #e2e5e4;
-  --border-strong: #cfd4d1;
-  --brand-action: #f98488;
-  --brand-action-contrast: #14251d;
-  --brand-action-soft: #fdecee;
-  --brand-action-text: #171918;
-  --data-primary: #2b6d50;
-  --data-secondary: #3f6c85;
-  --data-fill: #76d3a0;
-  --accent: var(--brand-action);
-  --accent-contrast: var(--brand-action-contrast);
-  --accent-soft: var(--brand-action-soft);
-  --accent-text: var(--brand-action-text);
-  --brand-ink: #171918;
-  --brand-on: #76d3a0;
-  --success: #2b6d50;
-  --success-soft: #e9f4df;
-  --danger: #b53a47;
+  --surface-muted: #f7f9fb;
+  --surface-hover: #eef3f8;
+  --text: #17191d;
+  --text-secondary: #5f6672;
+  --text-muted: #8b929d;
+  --border: #e3e8ef;
+  --border-strong: #d3dae4;
+  --brand-primary: #2d8cff;
+  --brand-primary-deep: #1a66d6;
+  --brand-primary-light: #65b9f5;
+  --brand-primary-contrast: #ffffff;
+  --brand-primary-soft: #eaf4ff;
+  --brand-primary-text: #1a66d6;
+  --brand-secondary: #ff8a5b;
+  --brand-secondary-contrast: #171918;
+  --brand-secondary-soft: #ffede6;
+  --brand-secondary-text: #171918;
+  --brand-overlap: #8b7cf6;
+  --data-primary: #2d8cff;
+  --data-secondary: #ff8a5b;
+  --data-fill: #65b9f5;
+  --accent: var(--brand-primary-deep);
+  --accent-contrast: #ffffff;
+  --accent-soft: var(--brand-primary-soft);
+  --accent-text: var(--brand-primary-text);
+  --success: #1f9d63;
+  --success-soft: #e9f8f0;
+  --danger: #d92d3a;
   --danger-soft: #fdeef0;
-  --warning: #9a6518;
-  --warning-soft: #fff7e6;
-  --info: #3f6c85;
-  --info-soft: #e7f1f5;
-  --shadow-sm: 0 1px 2px rgb(18 20 19 / 5%);
-  --shadow-md: 0 12px 32px rgb(18 20 19 / 10%);
-  --code-bg: #f4f5f4;
+  --warning: #b87900;
+  --warning-soft: #fff7df;
+  --info: #1a66d6;
+  --info-soft: #eaf2ff;
+  --shadow-sm: 0 1px 2px rgb(23 25 29 / 5%);
+  --shadow-md: 0 12px 32px rgb(23 25 29 / 10%);
+  --code-bg: #f6f8fa;
 }
 
 :root[data-theme="dark"] {
@@ -49,27 +54,32 @@
   --text-muted: #858b88;
   --border: #2a302d;
   --border-strong: #3a413e;
-  --brand-action: #f98488;
-  --brand-action-contrast: #07120d;
-  --brand-action-soft: #351d22;
-  --brand-action-text: #f4f5f4;
-  --data-primary: #76d3a0;
-  --data-secondary: #84bbd8;
-  --data-fill: #76d3a0;
-  --accent: var(--brand-action);
-  --accent-contrast: var(--brand-action-contrast);
-  --accent-soft: var(--brand-action-soft);
-  --accent-text: var(--brand-action-text);
-  --brand-ink: #76d3a0;
-  --brand-on: #0b0d0e;
-  --success: #76d3a0;
+  --brand-primary: #2d8cff;
+  --brand-primary-deep: #65b9f5;
+  --brand-primary-light: #65b9f5;
+  --brand-primary-contrast: #17191d;
+  --brand-primary-soft: #10233a;
+  --brand-primary-text: #65b9f5;
+  --brand-secondary: #ff8a5b;
+  --brand-secondary-contrast: #17191d;
+  --brand-secondary-soft: #3a2219;
+  --brand-secondary-text: #ffb394;
+  --brand-overlap: #8b7cf6;
+  --data-primary: #2d8cff;
+  --data-secondary: #ff8a5b;
+  --data-fill: #65b9f5;
+  --accent: var(--brand-primary-deep);
+  --accent-contrast: #17191d;
+  --accent-soft: var(--brand-primary-soft);
+  --accent-text: var(--brand-primary-text);
+  --success: #42c984;
   --success-soft: #102a20;
-  --danger: #ff6678;
-  --danger-soft: #31171a;
-  --warning: #e0ad5c;
-  --warning-soft: #2b2112;
-  --info: #70a8f1;
-  --info-soft: #142235;
+  --danger: #ff6673;
+  --danger-soft: #35171b;
+  --warning: #f0bd4f;
+  --warning-soft: #30240e;
+  --info: #65b9f5;
+  --info-soft: #10233a;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 24%);
   --shadow-md: 0 14px 40px rgb(0 0 0 / 30%);
   --code-bg: #0f1211;
@@ -209,38 +219,27 @@ pre {
 
 .brand {
   display: inline-flex;
-  gap: 10px;
   align-items: center;
   color: var(--text);
   text-decoration: none;
 }
 
-.brand-mark {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--brand-ink);
-  color: var(--brand-on);
-  place-items: center;
+.brand-logo {
+  display: block;
+  width: auto;
+  height: 31px;
 }
 
-.brand > span:last-child {
-  display: grid;
-  line-height: 1.15;
+.brand-logo-on-dark {
+  display: none;
 }
 
-.brand strong {
-  font-size: 14px;
-  letter-spacing: -0.01em;
+:root[data-theme="dark"] .brand-logo-on-light {
+  display: none;
 }
 
-.brand small {
-  margin-top: 2px;
-  color: var(--text-muted);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+:root[data-theme="dark"] .brand-logo-on-dark {
+  display: block;
 }
 
 /* Landing */
@@ -313,6 +312,10 @@ pre {
   font-weight: 680;
   letter-spacing: -0.065em;
   line-height: 0.98;
+}
+
+.brand-accent {
+  color: var(--brand-secondary);
 }
 
 .landing-lede {
@@ -1427,7 +1430,7 @@ tbody tr:last-child td {
 }
 
 .waterfall-bar.llm {
-  background: var(--accent);
+  background: var(--brand-primary);
 }
 
 .waterfall-bar.tool {
@@ -1492,8 +1495,8 @@ tbody tr:last-child td {
 }
 
 .span-icon.llm {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary-text);
 }
 
 .span-icon.tool {
@@ -2339,9 +2342,9 @@ tbody tr:last-child td {
 }
 
 .breakdown-tabs button.active {
-  border-color: color-mix(in srgb, var(--brand-action) 45%, var(--border));
-  background: var(--brand-action-soft);
-  color: var(--brand-action-text);
+  border-color: color-mix(in srgb, var(--brand-secondary) 45%, var(--border));
+  background: var(--brand-secondary-soft);
+  color: var(--brand-secondary-text);
 }
 
 .breakdown-list {

@@ -1,4 +1,4 @@
-# Agent Ops 架构设计
+# Runprism 架构设计
 
 [English](architecture.md)
 
@@ -9,7 +9,7 @@
 
 ## 1. 目标
 
-Agent Ops 要让一次 Agent 运行成为一条可完整查看的 Trace，包含其中的模型调用、工具调用、检索步骤、规划步骤和子 Agent。
+Runprism 要让一次 Agent 运行成为一条可完整查看的 Trace，包含其中的模型调用、工具调用、检索步骤、规划步骤和子 Agent。
 
 第一阶段必须回答以下运维问题：
 
@@ -84,7 +84,7 @@ PostgreSQL 是以下数据的系统记录源：
 SDK 通过 OpenTelemetry Exporter，使用 OTLP over HTTP 上报 Trace：
 
 ```text
-SDK -> OTel SDK -> OTLP/HTTP Exporter -> Agent Ops Ingest
+SDK -> OTel SDK -> OTLP/HTTP Exporter -> Runprism Ingest
 ```
 
 可以在 Ingest 服务前增加 OpenTelemetry Collector，用于集中批处理、过滤和路由；但第一版单团队部署不强制要求 Collector。
@@ -123,8 +123,8 @@ Ingest 在解码前限制请求体大小、解压后大小、批次大小、单�
 
 ```text
 Agent 应用
-  ├─ Agent Ops TS SDK
-  └─ Agent Ops Python SDK
+  ├─ Runprism TS SDK
+  └─ Runprism Python SDK
        |
        +-- OTLP/HTTP --> Ingest API
        |                    ├─ 校验机器身份和执行限制
