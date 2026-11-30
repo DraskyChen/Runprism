@@ -1,4 +1,4 @@
-import { configureTracing } from "agent-ops-otel-sdk";
+import { configureTracing } from "runprism-otel-sdk";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from time import time_ns
 
-from agent_ops import RunStatus, agent_run, llm_call, shutdown_tracing
+from runprism import RunStatus, agent_run, llm_call, shutdown_tracing
 from dotenv import load_dotenv
 from openai import OpenAI
 from shared import configure_examples

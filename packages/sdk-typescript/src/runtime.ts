@@ -38,7 +38,7 @@ let activeSdk: NodeSDK | undefined;
 
 export async function configureTracing(config: TracingConfig): Promise<void> {
   if (activeSdk !== undefined) {
-    throw new Error("Agent Ops tracing has already been configured");
+    throw new Error("Runprism tracing has already been configured");
   }
 
   const exporter =

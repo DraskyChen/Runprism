@@ -57,8 +57,10 @@ jobs:
           npm init -y
           npm install "$GITHUB_WORKSPACE/artifacts/sdk/npm/"*.tgz
           cp "$GITHUB_WORKSPACE/scripts/sdk-smoke/typescript.mjs" smoke.mjs
+          cp "$GITHUB_WORKSPACE/scripts/sdk-smoke/typescript-legacy.mjs" smoke-legacy.mjs
           node smoke.mjs success
           node smoke.mjs failure
+          node smoke-legacy.mjs
 
   python-smoke:
     needs: verify
@@ -84,6 +86,7 @@ jobs:
           .venv/bin/pip install artifacts/sdk/python/*.whl
           .venv/bin/python scripts/sdk-smoke/python.py success
           .venv/bin/python scripts/sdk-smoke/python.py failure
+          .venv/bin/python scripts/sdk-smoke/python-legacy.py
 
   publish-npm:
     if: startsWith(github.ref, 'refs/tags/sdk-v')
@@ -106,12 +109,14 @@ jobs:
       - name: Publish npm package
         run: |
           VERSION="${GITHUB_REF_NAME#sdk-v}"
-          TARBALL="$(find artifacts/sdk/npm -name 'agent-ops-otel-sdk-*.tgz' -print -quit)"
-          if npm view "agent-ops-otel-sdk@$VERSION" version >/dev/null 2>&1; then
-            echo "agent-ops-otel-sdk@$VERSION is already published."
-            exit 0
-          fi
-          npm publish "$TARBALL" --access public --provenance --ignore-scripts
+          for PACKAGE in runprism-otel-sdk agent-ops-otel-sdk; do
+            TARBALL="$(find artifacts/sdk/npm -name "$PACKAGE-*.tgz" -print -quit)"
+            if npm view "$PACKAGE@$VERSION" version >/dev/null 2>&1; then
+              echo "$PACKAGE@$VERSION is already published."
+            else
+              npm publish "$TARBALL" --access public --provenance --ignore-scripts
+            fi
+          done
 
   publish-pypi:
     if: startsWith(github.ref, 'refs/tags/sdk-v')
@@ -169,6 +174,6 @@ jobs:
               artifacts/sdk/python/*.tar.gz \
               artifacts/sdk/SHA256SUMS \
               --verify-tag \
-              --title "Agent Ops SDK $GITHUB_REF_NAME" \
+              --title "Runprism SDK $GITHUB_REF_NAME" \
               --generate-notes
           fi

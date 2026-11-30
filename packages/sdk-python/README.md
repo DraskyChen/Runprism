@@ -2,8 +2,8 @@
 
 OpenTelemetry tracing helpers for Python agents that send traces to Runprism.
 
-Current release: [`0.1.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.1.0)
-on [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/).
+Target release: [`0.2.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0)
+on [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/).
 
 ## Requirements
 
@@ -13,7 +13,7 @@ on [PyPI](https://pypi.org/project/agent-ops-otel-sdk/0.1.0/).
 ## Install
 
 ```bash
-pip install agent-ops-otel-sdk==0.1.0
+pip install runprism-otel-sdk==0.2.0
 ```
 
 ## Quick start
@@ -21,7 +21,7 @@ pip install agent-ops-otel-sdk==0.1.0
 ```python
 import os
 
-from agent_ops import (
+from runprism import (
     Environment,
     TracingConfig,
     agent_run,
@@ -37,7 +37,7 @@ configure_tracing(
         service_version="1.4.0",
         app_name="customer-support",
         environment=Environment.PROD,
-        endpoint="https://agent-ops.example.com/v1/traces",
+        endpoint="https://runprism.example.com/v1/traces",
         headers={
             "authorization": f"Bearer {os.environ['AGENT_OPS_INGEST_TOKEN']}"
         },

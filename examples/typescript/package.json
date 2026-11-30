@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "agent-ops-otel-sdk": "workspace:*",
+    "runprism-otel-sdk": "workspace:*",
     "openai": "7.62.0"
   },
   "devDependencies": {

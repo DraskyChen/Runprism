@@ -7,40 +7,17 @@ name = "agent-ops-python-examples"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "agent-ops-otel-sdk" },
     { name = "openai" },
     { name = "python-dotenv" },
+    { name = "runprism-otel-sdk" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-ops-otel-sdk", editable = "../../packages/sdk-python" },
     { name = "openai", specifier = ">=2,<3" },
     { name = "python-dotenv", specifier = ">=1.1,<2" },
+    { name = "runprism-otel-sdk", editable = "../../packages/sdk-python" },
 ]
-
-[[package]]
-name = "agent-ops-otel-sdk"
-version = "0.1.0"
-source = { editable = "../../packages/sdk-python" }
-dependencies = [
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
-    { name = "requests" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15" },
-    { name = "opentelemetry-api", specifier = ">=1.38,<2" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.38,<2" },
-    { name = "opentelemetry-sdk", specifier = ">=1.38,<2" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
-    { name = "requests", specifier = ">=2.32,<3" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.11" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "annotated-types"
@@ -728,6 +705,28 @@ sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179a
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
 ]
+
+[[package]]
+name = "runprism-otel-sdk"
+source = { editable = "../../packages/sdk-python" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15" },
+    { name = "opentelemetry-api", specifier = ">=1.38,<2" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.38,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.38,<2" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
+    { name = "requests", specifier = ">=2.32,<3" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.11" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "sniffio"

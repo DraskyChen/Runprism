@@ -1,6 +1,6 @@
 {
-  "name": "agent-ops-otel-sdk",
-  "version": "0.1.0",
+  "name": "runprism-otel-sdk",
+  "version": "0.2.0",
   "description": "OpenTelemetry tracing SDK for Runprism",
   "license": "Apache-2.0",
   "author": "Runprism Contributors",

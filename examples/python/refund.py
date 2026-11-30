@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import time_ns
 
-from agent_ops import RunStatus, agent_run, llm_call, tool_call
+from runprism import RunStatus, agent_run, llm_call, tool_call
 from shared import sleep
 
 
@@ -87,7 +87,7 @@ def run_refund_example() -> None:
 
 
 if __name__ == "__main__":
-    from agent_ops import shutdown_tracing
+    from runprism import shutdown_tracing
     from shared import configure_examples
 
     configure_examples()

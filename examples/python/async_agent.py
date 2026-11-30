@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from time import time_ns
 
-from agent_ops import (
+from runprism import (
     RunStatus,
     async_agent_run,
     async_llm_call,
@@ -46,7 +46,7 @@ async def run_async_example() -> None:
 
 
 if __name__ == "__main__":
-    from agent_ops import shutdown_tracing
+    from runprism import shutdown_tracing
     from shared import configure_examples
 
     configure_examples()

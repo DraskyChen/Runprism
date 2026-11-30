@@ -2,8 +2,8 @@
 
 OpenTelemetry tracing helpers for Node.js agents that send traces to Runprism.
 
-Current release: [`0.1.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.1.0)
-on [npm](https://www.npmjs.com/package/agent-ops-otel-sdk).
+Target release: [`0.2.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0)
+on [npm](https://www.npmjs.com/package/runprism-otel-sdk).
 
 ## Requirements
 
@@ -13,7 +13,7 @@ on [npm](https://www.npmjs.com/package/agent-ops-otel-sdk).
 ## Install
 
 ```bash
-npm install agent-ops-otel-sdk@0.1.0
+npm install runprism-otel-sdk@0.2.0
 ```
 
 The package is ESM-only and does not support browser runtimes.
@@ -27,14 +27,14 @@ import {
   withAgentRun,
   withLlmCall,
   withToolCall,
-} from "agent-ops-otel-sdk";
+} from "runprism-otel-sdk";
 
 await configureTracing({
   serviceName: "support-agent",
   serviceVersion: "1.4.0",
   appName: "customer-support",
   environment: "prod",
-  endpoint: "https://agent-ops.example.com/v1/traces",
+  endpoint: "https://runprism.example.com/v1/traces",
   headers: {
     authorization: `Bearer ${process.env.AGENT_OPS_INGEST_TOKEN}`,
   },

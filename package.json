@@ -34,12 +34,12 @@
     "metrics:backfill": "pnpm --filter @agent-ops/worker metrics:backfill",
     "metrics:load-test": "pnpm --filter @agent-ops/worker metrics:load-test",
     "format:check": "pnpm -r --if-present format:check",
-    "lint:python": "uv run --project packages/sdk-python --extra dev ruff check packages/sdk-python",
+    "lint:python": "uv run --project packages/sdk-python --extra dev ruff check packages/sdk-python && uv run --project packages/sdk-python-compat --extra dev ruff check packages/sdk-python-compat",
     "test": "pnpm -r --if-present test",
     "test:integration": "pnpm --filter @agent-ops/server test:integration",
-    "test:python": "uv run --project packages/sdk-python --extra dev pytest -q",
-    "typecheck": "pnpm contracts:build && pnpm --filter @agent-ops/metrics build && pnpm --filter agent-ops-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
-    "typecheck:python": "uv run --project packages/sdk-python --extra dev mypy packages/sdk-python/src/agent_ops"
+    "test:python": "uv run --project packages/sdk-python --extra dev pytest -q packages/sdk-python/tests && uv run --project packages/sdk-python-compat --extra dev pytest -q packages/sdk-python-compat/tests",
+    "typecheck": "pnpm contracts:build && pnpm --filter @agent-ops/metrics build && pnpm --filter runprism-otel-sdk build && pnpm --filter agent-ops-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
+    "typecheck:python": "uv run --project packages/sdk-python --extra dev mypy packages/sdk-python/src/runprism && uv run --project packages/sdk-python-compat --extra dev mypy packages/sdk-python-compat/src/agent_ops"
   }
 }
 

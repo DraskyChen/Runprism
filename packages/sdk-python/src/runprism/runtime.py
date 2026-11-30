@@ -50,7 +50,7 @@ def configure_tracing(config: TracingConfig) -> None:
 
     with _lock:
         if _provider is not None:
-            raise RuntimeError("Agent Ops tracing has already been configured")
+            raise RuntimeError("Runprism tracing has already been configured")
 
         attributes = {
             "service.name": config.service_name,

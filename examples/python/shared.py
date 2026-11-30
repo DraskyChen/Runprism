@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import time
 
-from agent_ops import Environment, TracingConfig, configure_tracing
+from runprism import Environment, TracingConfig, configure_tracing
 
 
 def configure_examples() -> None:
