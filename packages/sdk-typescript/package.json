@@ -1,17 +1,17 @@
 {
   "name": "agent-ops-otel-sdk",
   "version": "0.1.0",
-  "description": "OpenTelemetry tracing SDK for Agent Ops",
+  "description": "OpenTelemetry tracing SDK for Runprism",
   "license": "Apache-2.0",
-  "author": "Agent Ops Contributors",
-  "homepage": "https://github.com/DraskyChen/Agent-Ops#readme",
+  "author": "Runprism Contributors",
+  "homepage": "https://github.com/DraskyChen/Runprism#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DraskyChen/Agent-Ops.git",
+    "url": "git+https://github.com/DraskyChen/Runprism.git",
     "directory": "packages/sdk-typescript"
   },
   "bugs": {
-    "url": "https://github.com/DraskyChen/Agent-Ops/issues"
+    "url": "https://github.com/DraskyChen/Runprism/issues"
   },
   "keywords": [
     "agent",

@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-ops-otel-sdk"
 dynamic = ["version"]
-description = "Thin OpenTelemetry SDK for Agent Ops"
+description = "Thin OpenTelemetry SDK for Runprism"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [
-  { name = "Agent Ops Contributors" },
+  { name = "Runprism Contributors" },
 ]
 keywords = ["agent", "observability", "opentelemetry", "tracing", "llm"]
 classifiers = [
@@ -31,9 +31,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/DraskyChen/Agent-Ops#readme"
-Repository = "https://github.com/DraskyChen/Agent-Ops"
-Issues = "https://github.com/DraskyChen/Agent-Ops/issues"
+Homepage = "https://github.com/DraskyChen/Runprism#readme"
+Repository = "https://github.com/DraskyChen/Runprism"
+Issues = "https://github.com/DraskyChen/Runprism/issues"
 
 [project.optional-dependencies]
 dev = [

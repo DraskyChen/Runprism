@@ -2,7 +2,7 @@
 
 OpenTelemetry tracing helpers for Node.js agents that send traces to Runprism.
 
-Current release: [`0.1.0`](https://github.com/DraskyChen/Agent-Ops/releases/tag/sdk-v0.1.0)
+Current release: [`0.1.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.1.0)
 on [npm](https://www.npmjs.com/package/agent-ops-otel-sdk).
 
 ## Requirements

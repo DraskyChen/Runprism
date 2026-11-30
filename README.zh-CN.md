@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml">
-    <img src="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml/badge.svg" alt="CI 状态" />
+  <a href="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml">
+    <img src="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml/badge.svg" alt="CI 状态" />
   </a>
   <a href="https://www.npmjs.com/package/agent-ops-otel-sdk">
     <img src="https://img.shields.io/npm/v/agent-ops-otel-sdk.svg?label=npm" alt="npm 版本" />
@@ -75,8 +75,8 @@ OIDC、角色权限、显式内容查看权限、访问审计和保留策略。
 - 仅在开发 Python SDK 时需要 Python 3.11+
 
 ```bash
-git clone https://github.com/DraskyChen/Agent-Ops.git
-cd Agent-Ops
+git clone https://github.com/DraskyChen/Runprism.git
+cd Runprism
 cp .env.example .env
 
 pnpm install

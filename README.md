@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml">
-    <img src="https://github.com/DraskyChen/Agent-Ops/actions/workflows/ci.yml/badge.svg" alt="CI status" />
+  <a href="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml">
+    <img src="https://github.com/DraskyChen/Runprism/actions/workflows/ci.yml/badge.svg" alt="CI status" />
   </a>
   <a href="https://www.npmjs.com/package/agent-ops-otel-sdk">
     <img src="https://img.shields.io/npm/v/agent-ops-otel-sdk.svg?label=npm" alt="npm version" />
@@ -78,8 +78,8 @@ MinIO or any S3-compatible store holds captured content.
 - Python 3.11+ only if you are changing the Python SDK
 
 ```bash
-git clone https://github.com/DraskyChen/Agent-Ops.git
-cd Agent-Ops
+git clone https://github.com/DraskyChen/Runprism.git
+cd Runprism
 cp .env.example .env
 
 pnpm install
