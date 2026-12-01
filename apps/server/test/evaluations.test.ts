@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import { describe, expect, it, vi } from "vitest";
 
 import type { HumanPrincipal } from "../src/application/auth.js";
@@ -219,6 +221,71 @@ describe("evaluation service", () => {
     );
   });
 
+  it("evaluates a deterministic rule against one selected case", async () => {
+    const loadTrialWork = vi.fn().mockResolvedValue({
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      caseId: "refund-case-1",
+      candidateTraceId: "trace-candidate-1",
+      expectedOutputContentRef: "expected-content",
+      candidateOutputContentRef: "candidate-content",
+      latencyMs: 240,
+      costMicros: 80,
+      toolErrorCount: 0,
+    });
+    const get = vi.fn(async (contentId: string) => ({
+      metadata: {
+        contentId,
+        objectKey: `content/${contentId}.txt`,
+        ownerApp: "test",
+        contentKind: "test",
+        mediaType: "text/plain",
+        captureMode: "full" as const,
+        sizeBytes: 20,
+        sha256: "hash",
+        redactionRuleVersion: "v1",
+        encryption: "managed",
+        status: "available" as const,
+        expiresAt: null,
+      },
+      body: Readable.from([
+        Buffer.from(
+          contentId === "expected-content"
+            ? "Refund approved"
+            : "The refund was approved.",
+        ),
+      ]),
+    }));
+    const evaluations = createEvaluationService(
+      repository({ loadTrialWork }),
+      { content: { get } },
+    );
+
+    const result = await evaluations.trial(principal, {
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      caseId: "refund-case-1",
+      candidateTraceId: "trace-candidate-1",
+      evaluator: {
+        name: "contains",
+        version: 1,
+        kind: "contains",
+        config: { value: "approved", ignoreCase: true },
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: "completed",
+      score: 1,
+      pass: true,
+      latencyMs: 240,
+      costMicros: 80,
+    });
+    expect(loadTrialWork).toHaveBeenCalledWith({
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      caseId: "refund-case-1",
+      candidateTraceId: "trace-candidate-1",
+    });
+  });
+
   it("requires an enabled deployment and admin role for LLM Judge", async () => {
     const create = vi.fn().mockResolvedValue(evaluationDetail());
     const repository = { create };
@@ -329,6 +396,7 @@ function repository(
       createdAt: "2026-11-24T10:00:00.000Z",
     }),
     get: async () => null,
+    loadTrialWork: async () => null,
     preflight: async () => ({
       datasetId: "00000000-0000-4000-8000-000000000003",
       datasetName: "Refund regressions",

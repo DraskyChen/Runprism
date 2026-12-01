@@ -96,7 +96,10 @@ export async function createServerDependencies(
     ),
     evaluations: createEvaluationService(
       createPostgresEvaluationRepository(options.pool),
-      { judgeEnabled: options.evaluationJudgeEnabled },
+      {
+        judgeEnabled: options.evaluationJudgeEnabled,
+        content,
+      },
     ),
     feedback: createFeedbackService(
       createPostgresFeedbackRepository(options.pool),

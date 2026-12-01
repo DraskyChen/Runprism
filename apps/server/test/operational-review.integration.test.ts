@@ -622,6 +622,29 @@ describe.skipIf(!enabled)("operational review integration", () => {
         },
       ],
     });
+    const trialResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluations/trial",
+      payload: {
+        datasetRevisionId: revisionBody.revisionId,
+        caseId: "refund-case-integration",
+        candidateTraceId,
+        evaluator: {
+          name: "trial-contains",
+          version: 1,
+          kind: "contains",
+          config: { value: "Refund", ignoreCase: true },
+        },
+      },
+    });
+    expect(trialResponse.statusCode).toBe(200);
+    expect(trialResponse.json()).toMatchObject({
+      status: "completed",
+      score: 1,
+      pass: true,
+      reason: expect.stringContaining("passed"),
+      candidateOutputPreview: "Refund completed",
+    });
     const evaluationResponse = await app.inject({
       method: "POST",
       url: "/api/v1/evaluations",

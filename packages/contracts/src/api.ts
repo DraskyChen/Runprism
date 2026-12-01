@@ -631,6 +631,29 @@ export interface EvaluationPreflight {
   cases: EvaluationPreflightCase[];
 }
 
+export interface EvaluationTrialRequest {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  evaluator: RuleEvaluatorDefinition;
+}
+
+export interface EvaluationTrialResult {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  evaluator: RuleEvaluatorDefinition;
+  status: "completed" | "unscorable";
+  score: number | null;
+  pass: boolean | null;
+  reason: string;
+  expectedOutputPreview: string | null;
+  candidateOutputPreview: string | null;
+  latencyMs: number | null;
+  costMicros: number | null;
+  toolErrorCount: number | null;
+}
+
 export interface EvaluatorTemplate {
   evaluatorId: string;
   evaluator: EvaluatorDefinition;

@@ -7,13 +7,26 @@ import type {
   EvaluationDetail,
   EvaluationSummary,
   EvaluationTraceSelector,
+  EvaluationTrialRequest,
+  EvaluationTrialResult,
   EvaluatorDefinition,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,
   LlmJudgeDefinition,
+  RuleEvaluatorDefinition,
 } from "@runprism/contracts";
+import {
+  evaluateRule,
+  RuleEvaluationUnscorableError,
+} from "@runprism/evaluators";
 
 import type { HumanPrincipal } from "./auth.js";
+import {
+  ContentExpiredError,
+  ContentNotFoundError,
+  ContentStorageError,
+  type ContentService,
+} from "./content.js";
 
 export interface NormalizedEvaluationTraceSelector {
   appName?: string;
@@ -36,6 +49,17 @@ export interface NormalizedEvaluationPreflight {
   traceSelector: NormalizedEvaluationTraceSelector;
 }
 
+export interface EvaluationTrialWork {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  expectedOutputContentRef: string | null;
+  candidateOutputContentRef: string | null;
+  latencyMs: number | null;
+  costMicros: number | null;
+  toolErrorCount: number | null;
+}
+
 export interface EvaluationRepository {
   list(): Promise<EvaluationSummary[]>;
   listEvaluators(): Promise<EvaluatorTemplate[]>;
@@ -45,6 +69,11 @@ export interface EvaluationRepository {
   ): Promise<EvaluatorTemplate>;
   get(evaluationId: string): Promise<EvaluationDetail | null>;
   preflight(input: NormalizedEvaluationPreflight): Promise<EvaluationPreflight>;
+  loadTrialWork(input: {
+    datasetRevisionId: string;
+    caseId: string;
+    candidateTraceId: string;
+  }): Promise<EvaluationTrialWork | null>;
   create(
     principal: HumanPrincipal,
     input: NormalizedEvaluationCreate,
@@ -61,6 +90,10 @@ export interface EvaluationService {
   ): Promise<EvaluatorTemplate>;
   get(evaluationId: string): Promise<EvaluationDetail | null>;
   preflight(input: EvaluationPreflightRequest): Promise<EvaluationPreflight>;
+  trial(
+    principal: HumanPrincipal,
+    input: EvaluationTrialRequest,
+  ): Promise<EvaluationTrialResult>;
   create(
     principal: HumanPrincipal,
     input: EvaluationCreateRequest,
@@ -75,6 +108,7 @@ export interface EvaluationService {
 export interface EvaluationServiceOptions {
   now?: () => Date;
   judgeEnabled?: boolean;
+  content?: Pick<ContentService, "get">;
 }
 
 export class EvaluationValidationError extends Error {
@@ -132,6 +166,7 @@ export function createEvaluationService(
 ): EvaluationService {
   const now = options.now ?? (() => new Date());
   const judgeEnabled = options.judgeEnabled ?? false;
+  const content = options.content;
   return {
     list() {
       return repository.list();
@@ -159,6 +194,80 @@ export function createEvaluationService(
 
     preflight(input) {
       return repository.preflight(normalizeEvaluationPreflight(input, now()));
+    },
+
+    async trial(principal, input) {
+      const normalized = normalizeEvaluationTrial(input);
+      const work = await repository.loadTrialWork({
+        datasetRevisionId: normalized.datasetRevisionId,
+        caseId: normalized.caseId,
+        candidateTraceId: normalized.candidateTraceId,
+      });
+      if (work === null) {
+        throw new EvaluationValidationError(
+          "Dataset case and candidate trace do not match this revision",
+        );
+      }
+      if (content === undefined) {
+        throw new EvaluationValidationError(
+          "Content access is not configured for evaluator trials",
+        );
+      }
+      const [expectedOutput, candidateOutput] = await Promise.all([
+        readOptionalContent(
+          content,
+          principal,
+          work.expectedOutputContentRef,
+        ),
+        readOptionalContent(
+          content,
+          principal,
+          work.candidateOutputContentRef,
+        ),
+      ]);
+      try {
+        const result = evaluateRule(normalized.evaluator, {
+          expectedOutput,
+          candidateOutput,
+          latencyMs: work.latencyMs,
+          costMicros: work.costMicros,
+          toolErrorCount: work.toolErrorCount,
+        });
+        return {
+          datasetRevisionId: normalized.datasetRevisionId,
+          caseId: normalized.caseId,
+          candidateTraceId: normalized.candidateTraceId,
+          evaluator: normalized.evaluator,
+          status: "completed",
+          score: result.score,
+          pass: result.pass,
+          reason: result.reason,
+          expectedOutputPreview: preview(expectedOutput),
+          candidateOutputPreview: preview(candidateOutput),
+          latencyMs: work.latencyMs,
+          costMicros: work.costMicros,
+          toolErrorCount: work.toolErrorCount,
+        };
+      } catch (error) {
+        if (!(error instanceof RuleEvaluationUnscorableError)) {
+          throw error;
+        }
+        return {
+          datasetRevisionId: normalized.datasetRevisionId,
+          caseId: normalized.caseId,
+          candidateTraceId: normalized.candidateTraceId,
+          evaluator: normalized.evaluator,
+          status: "unscorable",
+          score: null,
+          pass: null,
+          reason: error.message,
+          expectedOutputPreview: preview(expectedOutput),
+          candidateOutputPreview: preview(candidateOutput),
+          latencyMs: work.latencyMs,
+          costMicros: work.costMicros,
+          toolErrorCount: work.toolErrorCount,
+        };
+      }
     },
 
     create(principal, input) {
@@ -348,6 +457,36 @@ export function normalizeEvaluationPreflight(
   return {
     datasetRevisionId: input.datasetRevisionId,
     traceSelector: normalizeSelector(input.traceSelector, now),
+  };
+}
+
+function normalizeEvaluationTrial(input: EvaluationTrialRequest): {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  evaluator: RuleEvaluatorDefinition;
+} {
+  if (typeof input !== "object" || input === null) {
+    throw new EvaluationValidationError("Request body must be an object");
+  }
+  if (!UUID_PATTERN.test(input.datasetRevisionId)) {
+    throw new EvaluationValidationError("datasetRevisionId must be a UUID");
+  }
+  const evaluator = normalizeEvaluator(input.evaluator);
+  if (evaluator.kind === "llm_judge") {
+    throw new EvaluationValidationError(
+      "LLM Judge trials require a full evaluation run",
+    );
+  }
+  return {
+    datasetRevisionId: input.datasetRevisionId,
+    caseId: requiredText(input.caseId, "caseId", 128),
+    candidateTraceId: requiredText(
+      input.candidateTraceId,
+      "candidateTraceId",
+      256,
+    ),
+    evaluator,
   };
 }
 
@@ -619,4 +758,38 @@ function optionalEntry<Key extends string, Value>(
   value: Value | undefined,
 ): Partial<Record<Key, Value>> {
   return value === undefined ? {} : ({ [key]: value } as Record<Key, Value>);
+}
+
+async function readOptionalContent(
+  content: Pick<ContentService, "get">,
+  principal: HumanPrincipal,
+  contentId: string | null,
+): Promise<string | null> {
+  if (contentId === null) {
+    return null;
+  }
+  try {
+    const stored = await content.get(contentId, principal.subject);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stored.body) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } catch (error) {
+    if (
+      error instanceof ContentNotFoundError ||
+      error instanceof ContentExpiredError ||
+      error instanceof ContentStorageError
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function preview(value: string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  return value.length <= 4000 ? value : `${value.slice(0, 4000)}…`;
 }

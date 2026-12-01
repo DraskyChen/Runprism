@@ -25,6 +25,7 @@ import type {
   EvaluationStatus,
   EvaluationSummary,
   EvaluationTraceSelector,
+  EvaluationTrialResult,
   EvaluatorDefinition,
   EvaluatorTemplate,
 } from "@runprism/contracts";
@@ -41,6 +42,7 @@ import {
   fetchEvaluationPreflight,
   fetchEvaluatorTemplates,
   fetchEvaluations,
+  runEvaluatorTrial,
 } from "./api.js";
 
 const EVALUATOR_OPTIONS: Array<{
@@ -121,6 +123,11 @@ export function EvaluationsPage({
   const [candidateSelections, setCandidateSelections] = useState<
     Record<string, string>
   >({});
+  const [trialCaseId, setTrialCaseId] = useState("");
+  const [trialResult, setTrialResult] =
+    useState<EvaluationTrialResult | null>(null);
+  const [trialLoading, setTrialLoading] = useState(false);
+  const [trialError, setTrialError] = useState<string | null>(null);
   const [auditCase, setAuditCase] =
     useState<EvaluationDetail["cases"][number] | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -292,6 +299,23 @@ export function EvaluationsPage({
             }
             return next;
           });
+          setTrialCaseId((current) =>
+            result.cases.some(
+              (evaluationCase) =>
+                evaluationCase.caseId === current &&
+                evaluationCase.candidates.length > 0,
+            )
+              ? current
+              : result.cases.find(
+                    (evaluationCase) =>
+                      evaluationCase.candidates.length === 1,
+                  )?.caseId ??
+                  result.cases.find(
+                    (evaluationCase) =>
+                      evaluationCase.candidates.length > 0,
+                  )?.caseId ??
+                  "",
+          );
         })
         .catch((loadError: unknown) => {
           if (generation === preflightGeneration.current) {
@@ -315,6 +339,20 @@ export function EvaluationsPage({
     revisionId,
     serviceVersion,
     timeRange,
+  ]);
+
+  useEffect(() => {
+    setTrialResult(null);
+    setTrialError(null);
+  }, [
+    allowExternalContent,
+    configValue,
+    evaluatorKind,
+    evaluatorName,
+    evaluatorVersion,
+    judgeModel,
+    judgeRubric,
+    trialCaseId,
   ]);
 
   const submit = async (event: React.FormEvent) => {
@@ -397,6 +435,57 @@ export function EvaluationsPage({
     } catch (compareError) {
       setComparison(null);
       setError(message(compareError, "Unable to compare evaluations"));
+    }
+  };
+
+  const runTrial = async () => {
+    const evaluationCase = preflight?.cases.find(
+      (candidate) => candidate.caseId === trialCaseId,
+    );
+    if (evaluationCase === undefined) {
+      setTrialError("Select a case with a matched candidate trace.");
+      return;
+    }
+    const candidateTraceId =
+      candidateSelections[evaluationCase.caseId] ??
+      (evaluationCase.candidates.length === 1
+        ? evaluationCase.candidates[0]?.traceId
+        : undefined);
+    if (candidateTraceId === undefined) {
+      setTrialError("Resolve the candidate trace before running a trial.");
+      return;
+    }
+    try {
+      const evaluator = evaluatorFromForm({
+        name: evaluatorName,
+        version: evaluatorVersion,
+        kind: evaluatorKind,
+        configValue,
+        judgeModel,
+        judgeRubric,
+        allowExternalContent,
+      });
+      if (evaluator.kind === "llm_judge") {
+        setTrialError("Use a full evaluation run to test the LLM Judge.");
+        return;
+      }
+      setTrialLoading(true);
+      setTrialError(null);
+      setTrialResult(
+        await runEvaluatorTrial({
+          datasetRevisionId: revisionId,
+          caseId: evaluationCase.caseId,
+          candidateTraceId,
+          evaluator,
+        }),
+      );
+    } catch (trialFailure) {
+      setTrialResult(null);
+      setTrialError(
+        message(trialFailure, "Unable to test this evaluator"),
+      );
+    } finally {
+      setTrialLoading(false);
     }
   };
 
@@ -520,6 +609,22 @@ export function EvaluationsPage({
             candidate.traceId === candidateSelections[evaluationCase.caseId],
         ),
     ) ?? [];
+  const trialCases =
+    preflight?.cases.filter(
+      (evaluationCase) => evaluationCase.candidates.length > 0,
+    ) ?? [];
+  const selectedTrialCase = trialCases.find(
+    (evaluationCase) => evaluationCase.caseId === trialCaseId,
+  );
+  const selectedTrialTraceId =
+    selectedTrialCase === undefined
+      ? ""
+      : candidateSelections[selectedTrialCase.caseId] ??
+        (selectedTrialCase.candidates.length === 1
+          ? selectedTrialCase.candidates[0]?.traceId ?? ""
+          : "");
+  const trialAvailable =
+    selectedTrialTraceId !== "" && evaluatorKind !== "llm_judge";
 
   return (
     <div className="page">
@@ -931,6 +1036,17 @@ export function EvaluationsPage({
                     [caseId]: traceId,
                   }))
                 }
+              />
+              <EvaluatorTrialPanel
+                cases={trialCases}
+                caseId={trialCaseId}
+                onCase={setTrialCaseId}
+                result={trialResult}
+                loading={trialLoading}
+                error={trialError}
+                available={trialAvailable}
+                onRun={() => void runTrial()}
+                judgeSelected={evaluatorKind === "llm_judge"}
               />
               <button
                 className="button primary compact"
@@ -1851,6 +1967,142 @@ function CandidatePreflight({
           );
         })}
       </div>
+    </section>
+  );
+}
+
+function EvaluatorTrialPanel({
+  cases,
+  caseId,
+  onCase,
+  result,
+  loading,
+  error,
+  available,
+  onRun,
+  judgeSelected,
+}: {
+  cases: EvaluationPreflight["cases"];
+  caseId: string;
+  onCase: (caseId: string) => void;
+  result: EvaluationTrialResult | null;
+  loading: boolean;
+  error: string | null;
+  available: boolean;
+  onRun: () => void;
+  judgeSelected: boolean;
+}) {
+  return (
+    <section className="evaluator-trial">
+      <header>
+        <div>
+          <strong>Evaluator trial</strong>
+          <small>
+            Score one selected case before running the full experiment.
+          </small>
+        </div>
+        <Play size={14} />
+      </header>
+      {judgeSelected ? (
+        <p className="evaluator-trial-note">
+          LLM Judge validation requires a full evaluation run.
+        </p>
+      ) : cases.length === 0 ? (
+        <p className="evaluator-trial-note">
+          Resolve candidate coverage to enable a trial.
+        </p>
+      ) : (
+        <div className="evaluator-trial-controls">
+          <label className="entity-field">
+            <span>Trial case</span>
+            <select
+              value={caseId}
+              onChange={(event) => onCase(event.target.value)}
+            >
+              {cases.map((evaluationCase) => (
+                <option
+                  key={evaluationCase.datasetItemId}
+                  value={evaluationCase.caseId}
+                >
+                  {evaluationCase.caseId}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="button secondary compact"
+            type="button"
+            onClick={onRun}
+            disabled={!available || loading}
+          >
+            <Play size={13} />
+            {loading ? "Testing…" : "Test evaluator"}
+          </button>
+        </div>
+      )}
+      {error === null ? null : (
+        <p className="evaluator-trial-error">
+          <CircleX size={13} />
+          {error}
+        </p>
+      )}
+      {result === null ? null : (
+        <div
+          className={`evaluator-trial-result ${
+            result.status === "unscorable"
+              ? "unscorable"
+              : result.pass
+                ? "passed"
+                : "failed"
+          }`}
+        >
+          <div>
+            {result.pass ? (
+              <CircleCheck size={15} />
+            ) : (
+              <CircleX size={15} />
+            )}
+            <strong>
+              {result.status === "unscorable"
+                ? "Unscorable"
+                : result.pass
+                  ? "Pass"
+                  : "Fail"}
+            </strong>
+            <span>{result.caseId}</span>
+          </div>
+          <p>{result.reason}</p>
+          <div className="evaluator-trial-metrics">
+            <span>
+              Score{" "}
+              {result.score === null ? "—" : result.score.toFixed(2)}
+            </span>
+            <span>
+              Latency {formatMetric(result.latencyMs, "duration")}
+            </span>
+            <span>Cost {formatMetric(result.costMicros, "cost")}</span>
+            <span>
+              Tool errors {result.toolErrorCount ?? "—"}
+            </span>
+          </div>
+          {result.candidateOutputPreview === null &&
+          result.expectedOutputPreview === null ? null : (
+            <details>
+              <summary>Inspect trial inputs</summary>
+              <div className="evaluator-trial-content">
+                <div>
+                  <span>Expected output</span>
+                  <pre>{result.expectedOutputPreview ?? "Not captured"}</pre>
+                </div>
+                <div>
+                  <span>Candidate output</span>
+                  <pre>{result.candidateOutputPreview ?? "Not captured"}</pre>
+                </div>
+              </div>
+            </details>
+          )}
+        </div>
+      )}
     </section>
   );
 }

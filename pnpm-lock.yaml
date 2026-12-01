@@ -174,6 +174,9 @@ importers:
       '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@runprism/evaluators':
+        specifier: workspace:*
+        version: link:../../packages/evaluators
       '@runprism/metrics':
         specifier: workspace:*
         version: link:../../packages/metrics
@@ -245,6 +248,9 @@ importers:
       '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@runprism/evaluators':
+        specifier: workspace:*
+        version: link:../../packages/evaluators
       '@runprism/metrics':
         specifier: workspace:*
         version: link:../../packages/metrics
@@ -305,6 +311,19 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/evaluators:
+    dependencies:
+      '@runprism/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -509,6 +509,9 @@ function testDependencies(
         ambiguousCases: 0,
         cases: [],
       }),
+      trial: async () => {
+        throw new Error("not configured");
+      },
       create: async () => {
         throw new Error("not configured");
       },

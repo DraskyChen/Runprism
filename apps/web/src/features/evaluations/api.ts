@@ -5,6 +5,8 @@ import type {
   EvaluationPreflight,
   EvaluationPreflightRequest,
   EvaluationSummary,
+  EvaluationTrialRequest,
+  EvaluationTrialResult,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,
 } from "@runprism/contracts";
@@ -50,6 +52,15 @@ export async function fetchEvaluationPreflight(
 ): Promise<EvaluationPreflight> {
   return postJson<EvaluationPreflight, EvaluationPreflightRequest>(
     "/api/v1/evaluations/preflight",
+    input,
+  );
+}
+
+export async function runEvaluatorTrial(
+  input: EvaluationTrialRequest,
+): Promise<EvaluationTrialResult> {
+  return postJson<EvaluationTrialResult, EvaluationTrialRequest>(
+    "/api/v1/evaluations/trial",
     input,
   );
 }

@@ -39,6 +39,8 @@ export type {
   EvaluationStatus,
   EvaluationSummary,
   EvaluationTraceSelector,
+  EvaluationTrialRequest,
+  EvaluationTrialResult,
   EvaluatorDefinition,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,

@@ -19,6 +19,7 @@ import {
   EvaluationNotFoundError,
   EvaluationValidationError,
   type EvaluationRepository,
+  type EvaluationTrialWork,
   type NormalizedEvaluationCreate,
   type NormalizedEvaluationPreflight,
 } from "../../application/evaluations.js";
@@ -103,6 +104,42 @@ export function createPostgresEvaluationRepository(
         ).length,
         cases,
       } satisfies EvaluationPreflight;
+    },
+
+    async loadTrialWork(input) {
+      const result = await pool.query<EvaluationTrialRow>(
+        `select
+          i.case_id,
+          i.expected_output_content_ref,
+          t.trace_id,
+          s.output_content_ref as candidate_output_content_ref,
+          t.duration_ms,
+          t.cost_micros,
+          t.tool_error_count
+        from dataset_items i
+        join traces t
+          on t.eval_case_id = i.case_id and t.trace_id = $3
+        join spans s
+          on s.trace_id = t.trace_id and s.span_id = t.root_span_id
+        where i.dataset_revision_id = $1
+          and i.case_id = $2
+          and t.ingest_state = 'sealed_complete'
+        limit 1`,
+        [input.datasetRevisionId, input.caseId, input.candidateTraceId],
+      );
+      const row = result.rows[0];
+      return row === undefined
+        ? null
+        : ({
+            datasetRevisionId: input.datasetRevisionId,
+            caseId: row.case_id,
+            candidateTraceId: row.trace_id,
+            expectedOutputContentRef: row.expected_output_content_ref,
+            candidateOutputContentRef: row.candidate_output_content_ref,
+            latencyMs: nullableNumber(row.duration_ms),
+            costMicros: nullableNumber(row.cost_micros),
+            toolErrorCount: nullableNumber(row.tool_error_count),
+          } satisfies EvaluationTrialWork);
     },
 
     async create(principal, input) {
@@ -527,6 +564,16 @@ interface CandidateTraceRow {
   start_time: Date | null;
 }
 
+interface EvaluationTrialRow {
+  case_id: string;
+  expected_output_content_ref: string | null;
+  trace_id: string;
+  candidate_output_content_ref: string | null;
+  duration_ms: number | string | null;
+  cost_micros: number | string | null;
+  tool_error_count: number | string | null;
+}
+
 interface EvaluationSummaryRow {
   evaluation_id: string;
   dataset_id: string;
@@ -699,6 +746,12 @@ function normalizeEnvironment(value: string | null): Environment | null {
     value === "test"
     ? value
     : null;
+}
+
+function nullableNumber(
+  value: number | string | null,
+): number | null {
+  return value === null ? null : Number(value);
 }
 
 function normalizeCaseStatus(value: string): EvaluationCaseStatus {
