@@ -162,6 +162,46 @@ describe("Runprism server", () => {
     await app.close();
   });
 
+  it("previews evaluation candidate coverage through the workbench API", async () => {
+    const preflight = vi.fn().mockResolvedValue({
+      datasetId: "00000000-0000-4000-8000-000000000003",
+      datasetName: "Refund regressions",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      datasetRevision: 1,
+      totalCases: 1,
+      readyCases: 1,
+      missingCases: 0,
+      ambiguousCases: 0,
+      cases: [],
+    });
+    const app = buildApp({
+      dependencies: testDependencies({
+        evaluations: {
+          ...testDependencies().evaluations,
+          preflight,
+        },
+      }),
+    });
+    const payload = {
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      traceSelector: { promptVersion: "prompt-v3" },
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluations/preflight",
+      payload,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      readyCases: 1,
+      totalCases: 1,
+    });
+    expect(preflight).toHaveBeenCalledWith(payload);
+    await app.close();
+  });
+
   it("prevents metadata-only viewers from creating datasets", async () => {
     const create = vi.fn();
     const app = buildApp({
@@ -455,6 +495,17 @@ function testDependencies(
         createdAt: "2026-11-24T10:00:00.000Z",
       }),
       get: async () => null,
+      preflight: async () => ({
+        datasetId: "00000000-0000-4000-8000-000000000003",
+        datasetName: "Refund regressions",
+        datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+        datasetRevision: 1,
+        totalCases: 0,
+        readyCases: 0,
+        missingCases: 0,
+        ambiguousCases: 0,
+        cases: [],
+      }),
       create: async () => {
         throw new Error("not configured");
       },

@@ -1,7 +1,10 @@
 import type {
+  Environment,
   EvaluationCaseResult,
   EvaluationCaseStatus,
   EvaluationDetail,
+  EvaluationPreflight,
+  EvaluationPreflightCase,
   EvaluationStatus,
   EvaluationSummary,
   EvaluationTraceSelector,
@@ -17,6 +20,7 @@ import {
   EvaluationValidationError,
   type EvaluationRepository,
   type NormalizedEvaluationCreate,
+  type NormalizedEvaluationPreflight,
 } from "../../application/evaluations.js";
 
 export function createPostgresEvaluationRepository(
@@ -55,45 +59,76 @@ export function createPostgresEvaluationRepository(
       return loadEvaluation(pool, evaluationId);
     },
 
+    async preflight(input) {
+      const dataset = await loadDatasetRevision(pool, input.datasetRevisionId);
+      const items = await loadDatasetItems(pool, input.datasetRevisionId);
+      const candidates = await loadCandidateTraces(pool, input, items);
+      const cases = items.map((item) => {
+        const matches = candidates.get(item.case_id) ?? [];
+        const status =
+          matches.length === 0
+            ? "missing"
+            : matches.length === 1
+              ? "ready"
+              : "ambiguous";
+        return {
+          datasetItemId: item.id,
+          caseId: item.case_id,
+          status,
+          candidates: matches.map((candidate) => ({
+            traceId: candidate.trace_id,
+            appName: candidate.app_name,
+            promptVersion: candidate.prompt_version,
+            serviceVersion: candidate.service_version,
+            environment: candidate.environment,
+            startedAt: candidate.start_time?.toISOString() ?? null,
+            outputAvailable: candidate.output_content_ref !== null,
+            selected: status === "ready",
+          })),
+        } satisfies EvaluationPreflightCase;
+      });
+      return {
+        datasetId: dataset.dataset_id,
+        datasetName: dataset.dataset_name,
+        datasetRevisionId: dataset.revision_id,
+        datasetRevision: dataset.revision,
+        totalCases: cases.length,
+        readyCases: cases.filter((evaluationCase) => evaluationCase.status === "ready")
+          .length,
+        missingCases: cases.filter(
+          (evaluationCase) => evaluationCase.status === "missing",
+        ).length,
+        ambiguousCases: cases.filter(
+          (evaluationCase) => evaluationCase.status === "ambiguous",
+        ).length,
+        cases,
+      } satisfies EvaluationPreflight;
+    },
+
     async create(principal, input) {
       const client = await pool.connect();
       let evaluationId: string | undefined;
       try {
         await client.query("begin");
-        const dataset = await client.query<DatasetRevisionRow>(
-          `select
-            r.id as revision_id, r.dataset_id, r.revision, d.name as dataset_name
-          from dataset_revisions r
-          join datasets d on d.id = r.dataset_id
-          where r.id = $1`,
-          [input.datasetRevisionId],
-        );
-        const datasetRow = dataset.rows[0];
-        if (datasetRow === undefined) {
-          throw new EvaluationValidationError("Dataset revision not found");
-        }
-
+        await loadDatasetRevision(client, input.datasetRevisionId);
         const evaluator = await ensureEvaluatorVersion(
           client,
           principal,
           input.evaluator,
         );
-        const items = await client.query<DatasetItemRow>(
-          `select id, case_id
-           from dataset_items
-           where dataset_revision_id = $1
-           order by case_id`,
-          [input.datasetRevisionId],
+        const items = await loadDatasetItems(
+          client,
+          input.datasetRevisionId,
         );
-        if (items.rows.length === 0) {
-          throw new EvaluationValidationError(
-            "Dataset revision has no items",
-          );
-        }
-        const candidateTraceByCaseId = await matchCandidateTraces(
+        const candidateTracesByCaseId = await loadCandidateTraces(
           client,
           input,
-          items.rows.map((item) => item.case_id),
+          items,
+        );
+        const candidateTraceByCaseId = resolveCandidateTraces(
+          items,
+          candidateTracesByCaseId,
+          input.candidateSelections,
         );
 
         const run = await client.query<{ id: string }>(
@@ -109,8 +144,8 @@ export function createPostgresEvaluationRepository(
             JSON.stringify(input.traceSelector),
             principal.subject,
             principal.displayName,
-            items.rows.length,
-            items.rows.filter(
+            items.length,
+            items.filter(
               (item) => !candidateTraceByCaseId.has(item.case_id),
             ).length,
           ],
@@ -120,7 +155,7 @@ export function createPostgresEvaluationRepository(
           throw new Error("Evaluation run insert did not return an id");
         }
 
-        for (const item of items.rows) {
+        for (const item of items) {
           const candidate = candidateTraceByCaseId.get(item.case_id);
           await client.query(
             `insert into evaluation_cases (
@@ -245,12 +280,51 @@ async function ensureEvaluatorVersion(
   }
 }
 
-async function matchCandidateTraces(
-  client: PoolClient,
-  input: NormalizedEvaluationCreate,
-  caseIds: string[],
-): Promise<Map<string, CandidateTraceRow>> {
-  const values: unknown[] = [caseIds, input.traceSelector.startedAfter];
+async function loadDatasetRevision(
+  client: Pool | PoolClient,
+  datasetRevisionId: string,
+): Promise<DatasetRevisionRow> {
+  const dataset = await client.query<DatasetRevisionRow>(
+    `select
+      r.id as revision_id, r.dataset_id, r.revision, d.name as dataset_name
+    from dataset_revisions r
+    join datasets d on d.id = r.dataset_id
+    where r.id = $1`,
+    [datasetRevisionId],
+  );
+  const datasetRow = dataset.rows[0];
+  if (datasetRow === undefined) {
+    throw new EvaluationValidationError("Dataset revision not found");
+  }
+  return datasetRow;
+}
+
+async function loadDatasetItems(
+  client: Pool | PoolClient,
+  datasetRevisionId: string,
+): Promise<DatasetItemRow[]> {
+  const items = await client.query<DatasetItemRow>(
+    `select id, case_id
+     from dataset_items
+     where dataset_revision_id = $1
+     order by case_id`,
+    [datasetRevisionId],
+  );
+  if (items.rows.length === 0) {
+    throw new EvaluationValidationError("Dataset revision has no items");
+  }
+  return items.rows;
+}
+
+async function loadCandidateTraces(
+  client: Pool | PoolClient,
+  input: Pick<NormalizedEvaluationCreate, "traceSelector">,
+  items: DatasetItemRow[],
+): Promise<Map<string, CandidateTraceRow[]>> {
+  const values: unknown[] = [
+    items.map((item) => item.case_id),
+    input.traceSelector.startedAfter,
+  ];
   const conditions = [
     "t.eval_case_id = any($1::text[])",
     "t.ingest_state = 'sealed_complete'",
@@ -274,7 +348,9 @@ async function matchCandidateTraces(
   }
   const result = await client.query<CandidateTraceRow>(
     `select
-      t.trace_id, t.eval_case_id, s.output_content_ref
+      t.trace_id, t.eval_case_id, s.output_content_ref,
+      t.app_name, t.prompt_version, t.service_version, t.environment,
+      t.start_time
     from traces t
     join spans s
       on s.trace_id = t.trace_id and s.span_id = t.root_span_id
@@ -282,19 +358,58 @@ async function matchCandidateTraces(
     order by t.start_time desc, t.trace_id desc`,
     values,
   );
-  const matches = new Map<string, CandidateTraceRow>();
+  const matches = new Map<string, CandidateTraceRow[]>();
   for (const row of result.rows) {
     if (row.eval_case_id === null) {
       continue;
     }
-    if (matches.has(row.eval_case_id)) {
-      throw new EvaluationCaseAmbiguousError(
-        `Multiple candidate traces match eval case ${row.eval_case_id}`,
-      );
-    }
-    matches.set(row.eval_case_id, row);
+    const current = matches.get(row.eval_case_id) ?? [];
+    current.push(row);
+    matches.set(row.eval_case_id, current);
   }
   return matches;
+}
+
+function resolveCandidateTraces(
+  items: DatasetItemRow[],
+  candidatesByCaseId: Map<string, CandidateTraceRow[]>,
+  selections: Map<string, string>,
+): Map<string, CandidateTraceRow> {
+  const caseIds = new Set(items.map((item) => item.case_id));
+  for (const caseId of selections.keys()) {
+    if (!caseIds.has(caseId)) {
+      throw new EvaluationValidationError(
+        `candidateSelections references unknown case ${caseId}`,
+      );
+    }
+  }
+  const resolved = new Map<string, CandidateTraceRow>();
+  for (const item of items) {
+    const matches = candidatesByCaseId.get(item.case_id) ?? [];
+    const selectedTraceId = selections.get(item.case_id);
+    if (selectedTraceId !== undefined) {
+      const selected = matches.find(
+        (candidate) => candidate.trace_id === selectedTraceId,
+      );
+      if (selected === undefined) {
+        throw new EvaluationValidationError(
+          `Selected trace ${selectedTraceId} does not match eval case ${item.case_id} and the current selector`,
+        );
+      }
+      resolved.set(item.case_id, selected);
+      continue;
+    }
+    if (matches.length > 1) {
+      throw new EvaluationCaseAmbiguousError(
+        `Multiple candidate traces match eval case ${item.case_id}`,
+      );
+    }
+    const match = matches[0];
+    if (match !== undefined) {
+      resolved.set(item.case_id, match);
+    }
+  }
+  return resolved;
 }
 
 async function loadEvaluation(
@@ -350,6 +465,8 @@ function summaryQuery(): string {
     e.trace_selector, e.status, e.total_cases,
     e.trace_selector->>'appName' as candidate_app_name,
     e.trace_selector->>'promptVersion' as candidate_prompt_version,
+    e.trace_selector->>'serviceVersion' as candidate_service_version,
+    e.trace_selector->>'environment' as candidate_environment,
     e.scored_cases, e.passed_cases, e.failed_cases, e.missing_cases,
     e.unscorable_cases, e.errored_cases, e.average_score,
     case_metrics.average_cost_micros, case_metrics.p50_latency_ms,
@@ -403,6 +520,11 @@ interface CandidateTraceRow {
   trace_id: string;
   eval_case_id: string | null;
   output_content_ref: string | null;
+  app_name: string | null;
+  prompt_version: string | null;
+  service_version: string | null;
+  environment: Environment | null;
+  start_time: Date | null;
 }
 
 interface EvaluationSummaryRow {
@@ -417,6 +539,8 @@ interface EvaluationSummaryRow {
   evaluator_config: unknown;
   candidate_app_name: string | null;
   candidate_prompt_version: string | null;
+  candidate_service_version: string | null;
+  candidate_environment: string | null;
   trace_selector: unknown;
   status: string;
   total_cases: number;
@@ -471,6 +595,8 @@ function mapEvaluationSummary(row: EvaluationSummaryRow): EvaluationSummary {
     evaluatorKind: row.evaluator_kind,
     candidateAppName: row.candidate_app_name,
     candidatePromptVersion: row.candidate_prompt_version,
+    candidateServiceVersion: row.candidate_service_version,
+    candidateEnvironment: normalizeEnvironment(row.candidate_environment),
     status: normalizeEvaluationStatus(row.status),
     totalCases: row.total_cases,
     scoredCases: row.scored_cases,
@@ -564,6 +690,15 @@ function normalizeEvaluationStatus(value: string): EvaluationStatus {
     value === "cancelled"
     ? value
     : "queued";
+}
+
+function normalizeEnvironment(value: string | null): Environment | null {
+  return value === "prod" ||
+    value === "staging" ||
+    value === "dev" ||
+    value === "test"
+    ? value
+    : null;
 }
 
 function normalizeCaseStatus(value: string): EvaluationCaseStatus {

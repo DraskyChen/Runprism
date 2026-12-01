@@ -20,8 +20,11 @@ import type {
   DatasetSummary,
   EvaluationComparison,
   EvaluationDetail,
+  EvaluationPreflight,
+  EvaluationPreflightRequest,
   EvaluationStatus,
   EvaluationSummary,
+  EvaluationTraceSelector,
   EvaluatorDefinition,
   EvaluatorTemplate,
 } from "@runprism/contracts";
@@ -35,6 +38,7 @@ import {
   createEvaluatorTemplate,
   fetchEvaluation,
   fetchEvaluationComparison,
+  fetchEvaluationPreflight,
   fetchEvaluatorTemplates,
   fetchEvaluations,
 } from "./api.js";
@@ -56,11 +60,15 @@ const EVALUATOR_OPTIONS: Array<{
 export function EvaluationsPage({
   canManage,
   canJudge,
+  initialDatasetId,
+  initialRevisionId,
   onOpenTrace,
   onOpenDatasetItem,
 }: {
   canManage: boolean;
   canJudge: boolean;
+  initialDatasetId?: string;
+  initialRevisionId?: string;
   onOpenTrace: (traceId: string) => void;
   onOpenDatasetItem: (selection: {
     datasetId: string;
@@ -82,8 +90,8 @@ export function EvaluationsPage({
   const [datasetDetail, setDatasetDetail] = useState<DatasetDetail | null>(
     null,
   );
-  const [datasetId, setDatasetId] = useState("");
-  const [revisionId, setRevisionId] = useState("");
+  const [datasetId, setDatasetId] = useState(initialDatasetId ?? "");
+  const [revisionId, setRevisionId] = useState(initialRevisionId ?? "");
   const [evaluatorName, setEvaluatorName] = useState("output-rule");
   const [evaluatorVersion, setEvaluatorVersion] = useState("1");
   const [evaluatorKind, setEvaluatorKind] =
@@ -105,10 +113,21 @@ export function EvaluationsPage({
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preflight, setPreflight] = useState<EvaluationPreflight | null>(null);
+  const [preflightInput, setPreflightInput] =
+    useState<EvaluationPreflightRequest | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [candidateSelections, setCandidateSelections] = useState<
+    Record<string, string>
+  >({});
   const [auditCase, setAuditCase] =
     useState<EvaluationDetail["cases"][number] | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const preferredRevisionRef = useRef<string | null>(null);
+  const preferredRevisionRef = useRef<string | null>(
+    initialRevisionId ?? null,
+  );
+  const preflightGeneration = useRef(0);
 
   const loadEvaluations = async (preferredId?: string) => {
     setLoading(true);
@@ -159,9 +178,13 @@ export function EvaluationsPage({
       fetchDatasets()
         .then((next) => {
           setDatasets(next);
-          if (next[0] !== undefined) {
-            setDatasetId(next[0].datasetId);
-          }
+          setDatasetId(
+            (current) =>
+              current ||
+              initialDatasetId ||
+              next[0]?.datasetId ||
+              "",
+          );
         })
         .catch((loadError: unknown) => {
           setError(message(loadError, "Unable to load datasets"));
@@ -172,7 +195,7 @@ export function EvaluationsPage({
           setError(message(loadError, "Unable to load evaluator templates"));
         }),
     ]);
-  }, []);
+  }, [initialDatasetId]);
 
   useEffect(() => {
     if (selectedId === null) {
@@ -220,10 +243,104 @@ export function EvaluationsPage({
       });
   }, [datasetId]);
 
+  useEffect(() => {
+    if (!canManage || revisionId === "") {
+      setPreflight(null);
+      setPreflightInput(null);
+      setPreflightLoading(false);
+      setPreflightError(null);
+      return;
+    }
+    const generation = ++preflightGeneration.current;
+    setPreflight(null);
+    setPreflightInput(null);
+    setPreflightError(null);
+    setPreflightLoading(true);
+    const input: EvaluationPreflightRequest = {
+      datasetRevisionId: revisionId,
+      traceSelector: traceSelectorFromFilters(
+        {
+          appName,
+          promptVersion,
+          serviceVersion,
+          environment,
+          timeRange,
+        },
+        new Date(),
+      ),
+    };
+    const timer = window.setTimeout(() => {
+      void fetchEvaluationPreflight(input)
+        .then((result) => {
+          if (generation !== preflightGeneration.current) {
+            return;
+          }
+          setPreflight(result);
+          setPreflightInput(input);
+          setCandidateSelections((current) => {
+            const next: Record<string, string> = {};
+            for (const evaluationCase of result.cases) {
+              const selected = current[evaluationCase.caseId];
+              if (
+                selected !== undefined &&
+                evaluationCase.candidates.some(
+                  (candidate) => candidate.traceId === selected,
+                )
+              ) {
+                next[evaluationCase.caseId] = selected;
+              }
+            }
+            return next;
+          });
+        })
+        .catch((loadError: unknown) => {
+          if (generation === preflightGeneration.current) {
+            setPreflightError(
+              message(loadError, "Unable to check candidate coverage"),
+            );
+          }
+        })
+        .finally(() => {
+          if (generation === preflightGeneration.current) {
+            setPreflightLoading(false);
+          }
+        });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    appName,
+    canManage,
+    environment,
+    promptVersion,
+    revisionId,
+    serviceVersion,
+    timeRange,
+  ]);
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (revisionId === "") {
       setError("Create a dataset revision before starting an evaluation.");
+      return;
+    }
+    if (preflight === null || preflightInput === null) {
+      setError("Check candidate coverage before starting an evaluation.");
+      return;
+    }
+    const unresolved = preflight.cases.filter(
+      (evaluationCase) =>
+        evaluationCase.status === "ambiguous" &&
+        !evaluationCase.candidates.some(
+          (candidate) =>
+            candidate.traceId === candidateSelections[evaluationCase.caseId],
+        ),
+    );
+    if (unresolved.length > 0) {
+      setError(
+        `Select a candidate trace for ${unresolved.length} ambiguous case${
+          unresolved.length === 1 ? "" : "s"
+        }.`,
+      );
       return;
     }
     setSubmitting(true);
@@ -237,29 +354,13 @@ export function EvaluationsPage({
         judgeRubric,
         allowExternalContent,
       });
-      const hours = Number(timeRange);
-      const now = new Date();
       const created = await createEvaluation({
         datasetRevisionId: revisionId,
         evaluator,
-        traceSelector: {
-          ...(appName.trim() === "" ? {} : { appName: appName.trim() }),
-          ...(promptVersion.trim() === ""
-            ? {}
-            : { promptVersion: promptVersion.trim() }),
-          ...(serviceVersion.trim() === ""
-            ? {}
-            : { serviceVersion: serviceVersion.trim() }),
-          ...(environment === "all"
-            ? {}
-            : {
-                environment: environment as "prod" | "staging" | "dev" | "test",
-              }),
-          startedAfter: new Date(
-            now.getTime() - hours * 60 * 60 * 1000,
-          ).toISOString(),
-          startedBefore: now.toISOString(),
-        },
+        traceSelector: preflightInput.traceSelector,
+        candidateSelections: Object.entries(candidateSelections).map(
+          ([caseId, traceId]) => ({ caseId, traceId }),
+        ),
       });
       await loadEvaluations(created.evaluationId);
       setSelectedId(created.evaluationId);
@@ -320,21 +421,41 @@ export function EvaluationsPage({
   const saveEvaluatorTemplate = async () => {
     setSavingTemplate(true);
     try {
+      const definition = evaluatorFromForm({
+        name: evaluatorName,
+        version: evaluatorVersion,
+        kind: evaluatorKind,
+        configValue,
+        judgeModel,
+        judgeRubric,
+        allowExternalContent,
+        requireExternalConsent: false,
+      });
+      const sameName = evaluatorTemplates.filter(
+        (template) => template.evaluator.name === definition.name,
+      );
+      const sameVersion = sameName.find(
+        (template) => template.evaluator.version === definition.version,
+      );
+      const evaluator =
+        sameVersion === undefined ||
+        evaluatorDefinitionsEqual(sameVersion.evaluator, definition)
+          ? definition
+          : {
+              ...definition,
+              version:
+                Math.max(
+                  definition.version,
+                  ...sameName.map((template) => template.evaluator.version),
+                ) + 1,
+            };
       const created = await createEvaluatorTemplate({
-        evaluator: evaluatorFromForm({
-          name: evaluatorName,
-          version: evaluatorVersion,
-          kind: evaluatorKind,
-          configValue,
-          judgeModel,
-          judgeRubric,
-          allowExternalContent,
-          requireExternalConsent: false,
-        }),
+        evaluator,
       });
       const next = await fetchEvaluatorTemplates();
       setEvaluatorTemplates(next);
       setSelectedTemplateId(created.evaluatorId);
+      setEvaluatorVersion(String(created.evaluator.version));
       setTemplateNotice(
         `Saved ${created.evaluator.name} v${created.evaluator.version}`,
       );
@@ -390,15 +511,25 @@ export function EvaluationsPage({
     }
   };
 
+  const unresolvedCases =
+    preflight?.cases.filter(
+      (evaluationCase) =>
+        evaluationCase.status === "ambiguous" &&
+        !evaluationCase.candidates.some(
+          (candidate) =>
+            candidate.traceId === candidateSelections[evaluationCase.caseId],
+        ),
+    ) ?? [];
+
   return (
     <div className="page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Quality loop</p>
-          <h1>Evaluations</h1>
+          <p className="eyebrow">Evaluation Workbench</p>
+          <h1>Evaluation Workbench</h1>
           <p>
-            Match candidate traces by case ID and score them with deterministic
-            evaluators.
+            Build a dataset revision, inspect candidate coverage, run an
+            evaluator, and compare observed agent versions.
           </p>
         </div>
         <button
@@ -422,7 +553,7 @@ export function EvaluationsPage({
       <section className="metrics-strip evaluation-kpis">
         <Metric
           icon={<FlaskConical size={16} />}
-          label="Evaluation runs"
+          label="Experiment runs"
           value={evaluations.length.toLocaleString()}
           detail="newest first"
         />
@@ -434,9 +565,11 @@ export function EvaluationsPage({
         />
         <Metric
           icon={<ListChecks size={16} />}
-          label="Coverage"
-          value={coverage(detail)}
-          detail="matched and scored"
+          label="Candidate coverage"
+          value={preflightCoverage(preflight, candidateSelections)}
+          detail={
+            preflightDetail(preflight, candidateSelections)
+          }
         />
       </section>
 
@@ -462,8 +595,7 @@ export function EvaluationsPage({
                     key={evaluation.evaluationId}
                     value={evaluation.evaluationId}
                   >
-                    {evaluation.candidatePromptVersion ?? "Any prompt"} ·{" "}
-                    {evaluation.evaluatorName}
+                    {evaluationVersionLabel(evaluation)} · {evaluation.evaluatorName}
                   </option>
                 ))}
             </select>
@@ -481,8 +613,7 @@ export function EvaluationsPage({
                     key={evaluation.evaluationId}
                     value={evaluation.evaluationId}
                   >
-                    {evaluation.candidatePromptVersion ?? "Any prompt"} ·{" "}
-                    {evaluation.evaluatorName}
+                    {evaluationVersionLabel(evaluation)} · {evaluation.evaluatorName}
                   </option>
                 ))}
             </select>
@@ -497,7 +628,10 @@ export function EvaluationsPage({
           </button>
         </div>
         {comparison === null ? null : (
-          <ComparisonResult comparison={comparison} />
+          <ComparisonResult
+            comparison={comparison}
+            onOpenTrace={onOpenTrace}
+          />
         )}
       </section>
 
@@ -526,7 +660,8 @@ export function EvaluationsPage({
                     <strong>{evaluation.evaluatorName}</strong>
                     <small>
                       {evaluation.datasetName} · {evaluation.passedCases}/
-                      {evaluation.scoredCases} passed
+                      {evaluation.scoredCases} passed ·{" "}
+                      {evaluationVersionLabel(evaluation)}
                     </small>
                   </span>
                   <StatusBadge status={evaluation.status} />
@@ -537,14 +672,19 @@ export function EvaluationsPage({
 
           {canManage ? (
             <form
-              className="entity-form compact-form"
+              className="entity-form compact-form evaluation-builder"
               ref={formRef}
               onSubmit={submit}
             >
               <div className="form-heading">
-                <strong>Run evaluation</strong>
-                <small>Candidate traces must carry a matching case ID</small>
+                <strong>Start experiment</strong>
+                <small>Pin the data, evaluator, and candidate coverage</small>
               </div>
+              <WorkbenchStep
+                number="1"
+                title="Dataset revision"
+                detail="The immutable cases this experiment will score"
+              />
               <Field label="Dataset">
                 <select
                   value={datasetId}
@@ -572,6 +712,11 @@ export function EvaluationsPage({
                   ))}
                 </select>
               </Field>
+              <WorkbenchStep
+                number="2"
+                title="Evaluator"
+                detail="A versioned rule that defines how outputs are scored"
+              />
               <Field label="Saved evaluator">
                 <select
                   value={selectedTemplateId}
@@ -716,13 +861,18 @@ export function EvaluationsPage({
                   >
                     {savingTemplate
                       ? "Saving template…"
-                      : "Save current evaluator"}
+                      : "Save evaluator version"}
                   </button>
                   {templateNotice === null ? null : (
                     <span>{templateNotice}</span>
                   )}
                 </div>
               ) : null}
+              <WorkbenchStep
+                number="3"
+                title="Candidate traces"
+                detail="Observed runs matched by agent.eval.case_id"
+              />
               <div className="entity-form-row">
                 <Field label="Application">
                   <input
@@ -770,18 +920,36 @@ export function EvaluationsPage({
                   </select>
                 </Field>
               </div>
+              <CandidatePreflight
+                preflight={preflight}
+                loading={preflightLoading}
+                error={preflightError}
+                selections={candidateSelections}
+                onSelect={(caseId, traceId) =>
+                  setCandidateSelections((current) => ({
+                    ...current,
+                    [caseId]: traceId,
+                  }))
+                }
+              />
               <button
                 className="button primary compact"
                 type="submit"
                 disabled={
                   submitting ||
-                  revisionId === "" ||
+                  preflight === null ||
+                  preflightLoading ||
+                  unresolvedCases.length > 0 ||
                   (evaluatorKind === "llm_judge" &&
                     (!allowExternalContent || judgeRubric.trim().length < 20))
                 }
               >
                 <Play size={14} />
-                Start evaluation
+                {unresolvedCases.length === 0
+                  ? "Start experiment"
+                  : `Resolve ${unresolvedCases.length} ambiguous case${
+                      unresolvedCases.length === 1 ? "" : "s"
+                    }`}
               </button>
             </form>
           ) : (
@@ -872,7 +1040,7 @@ export function EvaluationsPage({
                     <strong>Case results</strong>
                     <small>
                       {detail.cases.length} dataset cases · candidate{" "}
-                      {detail.traceSelector.promptVersion ?? "any prompt"}
+                      {evaluationVersionLabel(detail)}
                     </small>
                   </div>
                 </div>
@@ -1191,6 +1359,13 @@ function evaluatorConfigValue(evaluator: EvaluatorDefinition): string {
   }
 }
 
+function evaluatorDefinitionsEqual(
+  left: EvaluatorDefinition,
+  right: EvaluatorDefinition,
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function selectorTimeRange(
   startedAfter: string | undefined,
   startedBefore: string | undefined,
@@ -1239,11 +1414,34 @@ function SummaryValue({
 
 function ComparisonResult({
   comparison,
+  onOpenTrace,
 }: {
   comparison: EvaluationComparison;
+  onOpenTrace: (traceId: string) => void;
 }) {
   const baselineRate = passRate(comparison.baseline);
   const candidateRate = passRate(comparison.candidate);
+  const paired = comparison.cases.filter(
+    (evaluationCase) =>
+      evaluationCase.baseline !== null &&
+      evaluationCase.candidate !== null,
+  );
+  const improved = paired.filter(
+    (evaluationCase) => (evaluationCase.scoreDelta ?? 0) > 0,
+  ).length;
+  const regressed = paired.filter(
+    (evaluationCase) => (evaluationCase.scoreDelta ?? 0) < 0,
+  ).length;
+  const newlyPassing = paired.filter(
+    (evaluationCase) =>
+      evaluationCase.baseline?.passed === false &&
+      evaluationCase.candidate?.passed === true,
+  ).length;
+  const newlyFailing = paired.filter(
+    (evaluationCase) =>
+      evaluationCase.baseline?.passed === true &&
+      evaluationCase.candidate?.passed === false,
+  ).length;
   return (
     <div className="comparison-result">
       <div className="comparison-deltas">
@@ -1292,6 +1490,24 @@ function ComparisonResult({
           </small>
         </div>
       </div>
+      <div className="comparison-outcomes">
+        <div>
+          <span>Newly passing</span>
+          <strong>{newlyPassing}</strong>
+        </div>
+        <div>
+          <span>Newly failing</span>
+          <strong>{newlyFailing}</strong>
+        </div>
+        <div>
+          <span>Improved cases</span>
+          <strong>{improved}</strong>
+        </div>
+        <div>
+          <span>Regressed cases</span>
+          <strong>{regressed}</strong>
+        </div>
+      </div>
       <div className="comparison-cases">
         <div className="comparison-case-heading">
           <span>Case</span>
@@ -1304,8 +1520,14 @@ function ComparisonResult({
         {comparison.cases.map((evaluationCase) => (
           <div className="comparison-case-row" key={evaluationCase.caseId}>
             <strong>{evaluationCase.caseId}</strong>
-            <CaseScore result={evaluationCase.baseline} />
-            <CaseScore result={evaluationCase.candidate} />
+            <CaseScore
+              result={evaluationCase.baseline}
+              onOpenTrace={onOpenTrace}
+            />
+            <CaseScore
+              result={evaluationCase.candidate}
+              onOpenTrace={onOpenTrace}
+            />
             <DeltaValue value={evaluationCase.scoreDelta} digits={2} />
             <DeltaValue
               value={evaluationCase.latencyDeltaMs}
@@ -1352,17 +1574,27 @@ function ComparisonDelta({
 
 function CaseScore({
   result,
+  onOpenTrace,
 }: {
   result: EvaluationComparison["cases"][number]["baseline"];
+  onOpenTrace: (traceId: string) => void;
 }) {
-  return (
-    <span>
-      {result === null
-        ? "—"
-        : result.score === null
-          ? result.status
-          : result.score.toFixed(2)}
-    </span>
+  if (result === null) {
+    return <span>—</span>;
+  }
+  const label =
+    result.score === null ? result.status : result.score.toFixed(2);
+  return result.candidateTraceId === null ? (
+    <span>{label}</span>
+  ) : (
+    <button
+      className="comparison-case-trace"
+      type="button"
+      title="Open candidate trace"
+      onClick={() => onOpenTrace(result.candidateTraceId as string)}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -1435,6 +1667,206 @@ function formatMetric(
   return value.toFixed(2);
 }
 
+function evaluationVersionLabel(
+  evaluation: Pick<
+    EvaluationSummary,
+    "candidatePromptVersion" | "candidateServiceVersion"
+  >,
+): string {
+  const versions = [
+    evaluation.candidatePromptVersion === null
+      ? null
+      : `prompt ${evaluation.candidatePromptVersion}`,
+    evaluation.candidateServiceVersion === null
+      ? null
+      : `service ${evaluation.candidateServiceVersion}`,
+  ].filter((value): value is string => value !== null);
+  return versions.length === 0 ? "Any version" : versions.join(" · ");
+}
+
+function WorkbenchStep({
+  number,
+  title,
+  detail,
+}: {
+  number: string;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <div className="workbench-step-heading">
+      <span>{number}</span>
+      <div>
+        <strong>{title}</strong>
+        <small>{detail}</small>
+      </div>
+    </div>
+  );
+}
+
+function CandidatePreflight({
+  preflight,
+  loading,
+  error,
+  selections,
+  onSelect,
+}: {
+  preflight: EvaluationPreflight | null;
+  loading: boolean;
+  error: string | null;
+  selections: Record<string, string>;
+  onSelect: (caseId: string, traceId: string) => void;
+}) {
+  if (loading) {
+    return (
+      <section className="candidate-preflight pending">
+        <RefreshCw className="spin" size={15} />
+        <div>
+          <strong>Checking candidate coverage</strong>
+          <span>Matching sealed traces by eval case ID and selector.</span>
+        </div>
+      </section>
+    );
+  }
+  if (error !== null) {
+    return (
+      <section className="candidate-preflight failed">
+        <CircleX size={15} />
+        <div>
+          <strong>Coverage check failed</strong>
+          <span>{error}</span>
+        </div>
+      </section>
+    );
+  }
+  if (preflight === null) {
+    return (
+      <section className="candidate-preflight empty">
+        <ListChecks size={15} />
+        <div>
+          <strong>Coverage will appear here</strong>
+          <span>Select a dataset revision to start the preflight.</span>
+        </div>
+      </section>
+    );
+  }
+  const resolvedAmbiguous = preflight.cases.filter(
+    (evaluationCase) =>
+      evaluationCase.status === "ambiguous" &&
+      evaluationCase.candidates.some(
+        (candidate) => candidate.traceId === selections[evaluationCase.caseId],
+      ),
+  ).length;
+  const coveragePercent = Math.round(
+    ((preflight.readyCases + resolvedAmbiguous) / preflight.totalCases) * 100,
+  );
+  const coverageReady =
+    preflight.readyCases + resolvedAmbiguous === preflight.totalCases;
+  return (
+    <section className="candidate-preflight">
+      <header>
+        <div>
+          <strong>Coverage preflight</strong>
+          <small>This exact match is pinned when the experiment starts.</small>
+        </div>
+        <span
+          className={coverageReady ? "ready" : "attention"}
+        >
+          {coveragePercent}% covered
+        </span>
+      </header>
+      <div className="preflight-counts">
+        <div>
+          <span>Ready</span>
+          <strong>{preflight.readyCases + resolvedAmbiguous}</strong>
+        </div>
+        <div>
+          <span>Ambiguous</span>
+          <strong>{preflight.ambiguousCases - resolvedAmbiguous}</strong>
+        </div>
+        <div>
+          <span>Missing</span>
+          <strong>{preflight.missingCases}</strong>
+        </div>
+        <div>
+          <span>Total</span>
+          <strong>{preflight.totalCases}</strong>
+        </div>
+      </div>
+      <div className="preflight-case-list">
+        {preflight.cases.map((evaluationCase) => {
+          const selectedTraceId = selections[evaluationCase.caseId];
+          const selectedCandidate = evaluationCase.candidates.find(
+            (candidate) => candidate.traceId === selectedTraceId,
+          );
+          const onlyCandidate =
+            evaluationCase.candidates.length === 1
+              ? evaluationCase.candidates[0]
+              : undefined;
+          const visibleCandidate = selectedCandidate ?? onlyCandidate;
+          return (
+            <article
+              className={`preflight-case ${evaluationCase.status}`}
+              key={evaluationCase.datasetItemId}
+            >
+              <div>
+                <strong>{evaluationCase.caseId}</strong>
+                <small>
+                  {evaluationCase.status === "missing"
+                    ? "No sealed trace matched this case"
+                    : evaluationCase.status === "ambiguous"
+                      ? `${evaluationCase.candidates.length} candidate traces matched`
+                      : "One candidate trace matched"}
+                </small>
+              </div>
+              {evaluationCase.status === "ambiguous" ? (
+                <select
+                  aria-label={`Select candidate trace for ${evaluationCase.caseId}`}
+                  value={selectedTraceId ?? ""}
+                  onChange={(event) =>
+                    onSelect(evaluationCase.caseId, event.target.value)
+                  }
+                >
+                  <option value="">Select candidate</option>
+                  {evaluationCase.candidates.map((candidate) => (
+                    <option key={candidate.traceId} value={candidate.traceId}>
+                      {candidateLabel(candidate)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="preflight-candidate">
+                  {onlyCandidate === undefined
+                    ? "Missing"
+                    : candidateLabel(onlyCandidate)}
+                </span>
+              )}
+              {visibleCandidate !== undefined &&
+              !visibleCandidate.outputAvailable ? (
+                <small className="preflight-warning">
+                  Output content is unavailable; this case may be unscorable.
+                </small>
+              ) : null}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function candidateLabel(
+  candidate: EvaluationPreflight["cases"][number]["candidates"][number],
+): string {
+  const version =
+    candidate.serviceVersion ?? candidate.promptVersion ?? "unversioned";
+  const startedAt =
+    candidate.startedAt === null
+      ? "unknown time"
+      : new Date(candidate.startedAt).toLocaleString();
+  return `${version} · ${candidate.traceId.slice(0, 10)} · ${startedAt}`;
+}
+
 function Field({
   label,
   children,
@@ -1457,11 +1889,80 @@ function percentage(detail: EvaluationDetail | null): string {
   return `${Math.round((detail.passedCases / detail.scoredCases) * 100)}%`;
 }
 
-function coverage(detail: EvaluationDetail | null): string {
-  if (detail === null || detail.totalCases === 0) {
+function preflightCoverage(
+  preflight: EvaluationPreflight | null,
+  selections: Record<string, string>,
+): string {
+  if (preflight === null || preflight.totalCases === 0) {
     return "—";
   }
-  return `${Math.round((detail.scoredCases / detail.totalCases) * 100)}%`;
+  const resolvedAmbiguous = preflight.cases.filter(
+    (evaluationCase) =>
+      evaluationCase.status === "ambiguous" &&
+      evaluationCase.candidates.some(
+        (candidate) => candidate.traceId === selections[evaluationCase.caseId],
+      ),
+  ).length;
+  return `${Math.round(
+    ((preflight.readyCases + resolvedAmbiguous) / preflight.totalCases) * 100,
+  )}%`;
+}
+
+function preflightDetail(
+  preflight: EvaluationPreflight | null,
+  selections: Record<string, string>,
+): string {
+  if (preflight === null) {
+    return "choose a revision";
+  }
+  const resolvedAmbiguous = preflight.cases.filter(
+    (evaluationCase) =>
+      evaluationCase.status === "ambiguous" &&
+      evaluationCase.candidates.some(
+        (candidate) => candidate.traceId === selections[evaluationCase.caseId],
+      ),
+  ).length;
+  const unresolved = preflight.ambiguousCases - resolvedAmbiguous;
+  return unresolved === 0
+    ? `${preflight.readyCases + resolvedAmbiguous} ready · ${preflight.missingCases} missing`
+    : `${preflight.readyCases + resolvedAmbiguous} ready · ${unresolved} unresolved`;
+}
+
+function traceSelectorFromFilters(
+  filters: {
+    appName: string;
+    promptVersion: string;
+    serviceVersion: string;
+    environment: string;
+    timeRange: string;
+  },
+  now: Date,
+): EvaluationTraceSelector {
+  const hours = Number(filters.timeRange);
+  return {
+    ...(filters.appName.trim() === ""
+      ? {}
+      : { appName: filters.appName.trim() }),
+    ...(filters.promptVersion.trim() === ""
+      ? {}
+      : { promptVersion: filters.promptVersion.trim() }),
+    ...(filters.serviceVersion.trim() === ""
+      ? {}
+      : { serviceVersion: filters.serviceVersion.trim() }),
+    ...(filters.environment === "all"
+      ? {}
+      : {
+          environment: filters.environment as
+            | "prod"
+            | "staging"
+            | "dev"
+            | "test",
+        }),
+    startedAfter: new Date(
+      now.getTime() - hours * 60 * 60 * 1000,
+    ).toISOString(),
+    startedBefore: now.toISOString(),
+  };
 }
 
 function message(error: unknown, fallback: string): string {

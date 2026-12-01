@@ -50,6 +50,7 @@ export function TraceDetailPage({
   reviewSubmitting,
   onSubmitReview,
   onOpenDatasets,
+  onOpenEvaluations,
   onOpenSession,
   error,
 }: {
@@ -63,6 +64,10 @@ export function TraceDetailPage({
   reviewSubmitting: boolean;
   onSubmitReview: (input: ReviewInput) => Promise<void>;
   onOpenDatasets: () => void;
+  onOpenEvaluations: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
   onOpenSession: (sessionId: string) => void;
   error: string | null;
 }) {
@@ -379,6 +384,10 @@ export function TraceDetailPage({
           onOpenDatasets={() => {
             setShowDatasetDialog(false);
             onOpenDatasets();
+          }}
+          onOpenEvaluations={(selection) => {
+            setShowDatasetDialog(false);
+            onOpenEvaluations(selection);
           }}
         />
       ) : null}

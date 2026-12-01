@@ -37,10 +37,15 @@ export function CandidatesPage({
   canManage,
   onOpenTrace,
   onOpenDatasets,
+  onOpenEvaluations,
 }: {
   canManage: boolean;
   onOpenTrace: (traceId: string) => void;
   onOpenDatasets: () => void;
+  onOpenEvaluations: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
 }) {
   const [data, setData] = useState<TraceCandidateListResponse | null>(null);
   const [filter, setFilter] = useState<CandidateFilter>("active");
@@ -324,6 +329,7 @@ export function CandidatesPage({
           }}
           onClose={() => setDatasetTrace(null)}
           onOpenDatasets={onOpenDatasets}
+          onOpenEvaluations={onOpenEvaluations}
         />
       )}
     </div>

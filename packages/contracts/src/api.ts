@@ -561,10 +561,56 @@ export interface EvaluationTraceSelector {
   startedBefore?: string;
 }
 
+export interface EvaluationCandidateSelection {
+  caseId: string;
+  traceId: string;
+}
+
 export interface EvaluationCreateRequest {
   datasetRevisionId: string;
   evaluator: EvaluatorDefinition;
   traceSelector: EvaluationTraceSelector;
+  candidateSelections?: EvaluationCandidateSelection[];
+}
+
+export interface EvaluationPreflightRequest {
+  datasetRevisionId: string;
+  traceSelector: EvaluationTraceSelector;
+}
+
+export type EvaluationPreflightCaseStatus =
+  | "ready"
+  | "missing"
+  | "ambiguous";
+
+export interface EvaluationPreflightCandidate {
+  traceId: string;
+  appName: string | null;
+  promptVersion: string | null;
+  serviceVersion: string | null;
+  environment: Environment | null;
+  startedAt: string | null;
+  outputAvailable: boolean;
+  selected: boolean;
+}
+
+export interface EvaluationPreflightCase {
+  datasetItemId: string;
+  caseId: string;
+  status: EvaluationPreflightCaseStatus;
+  candidates: EvaluationPreflightCandidate[];
+}
+
+export interface EvaluationPreflight {
+  datasetId: string;
+  datasetName: string;
+  datasetRevisionId: string;
+  datasetRevision: number;
+  totalCases: number;
+  readyCases: number;
+  missingCases: number;
+  ambiguousCases: number;
+  cases: EvaluationPreflightCase[];
 }
 
 export interface EvaluatorTemplate {
@@ -603,6 +649,8 @@ export interface EvaluationSummary {
   evaluatorKind: EvaluatorDefinition["kind"];
   candidateAppName: string | null;
   candidatePromptVersion: string | null;
+  candidateServiceVersion: string | null;
+  candidateEnvironment: Environment | null;
   status: EvaluationStatus;
   totalCases: number;
   scoredCases: number;

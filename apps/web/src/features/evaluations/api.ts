@@ -2,6 +2,8 @@ import type {
   EvaluationCreateRequest,
   EvaluationComparison,
   EvaluationDetail,
+  EvaluationPreflight,
+  EvaluationPreflightRequest,
   EvaluationSummary,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,
@@ -39,6 +41,15 @@ export async function createEvaluation(
 ): Promise<EvaluationDetail> {
   return postJson<EvaluationDetail, EvaluationCreateRequest>(
     "/api/v1/evaluations",
+    input,
+  );
+}
+
+export async function fetchEvaluationPreflight(
+  input: EvaluationPreflightRequest,
+): Promise<EvaluationPreflight> {
+  return postJson<EvaluationPreflight, EvaluationPreflightRequest>(
+    "/api/v1/evaluations/preflight",
     input,
   );
 }

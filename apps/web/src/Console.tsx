@@ -74,6 +74,10 @@ export function Console() {
   >("sessions");
   const [datasetTarget, setDatasetTarget] =
     useState<DatasetSelection | null>(null);
+  const [evaluationTarget, setEvaluationTarget] = useState<{
+    datasetId: string;
+    revisionId: string;
+  } | null>(null);
   const initialTraceOpened = useRef(false);
   const [theme, setTheme] = useState<Theme>(() =>
     window.localStorage.getItem("runprism-theme") === "dark" ? "dark" : "light",
@@ -175,8 +179,9 @@ export function Console() {
             <NavItem
               active={page === "evaluations"}
               icon={<FlaskConical size={16} />}
-              label="Evaluations"
+              label="Evaluation"
               onClick={() => {
+                setEvaluationTarget(null);
                 setPage("evaluations");
                 explorer.closeTrace();
                 updateConsoleUrl("evaluations");
@@ -249,7 +254,7 @@ export function Console() {
                 : page === "operations"
                   ? "Operations"
                   : page === "evaluations"
-                    ? "Evaluations"
+                    ? "Evaluation Workbench"
                     : page === "candidates"
                       ? "Candidates"
                     : page === "session"
@@ -360,11 +365,23 @@ export function Console() {
               explorer.closeTrace();
               updateConsoleUrl("datasets");
             }}
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("evaluations");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluations");
+            }}
           />
         ) : page === "datasets" ? (
           <DatasetsPage
             canManage={canManage(me.role)}
             initialSelection={datasetTarget}
+            onEvaluateRevision={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("evaluations");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluations");
+            }}
           />
         ) : page === "prompts" ? (
           <PromptsPage
@@ -387,6 +404,8 @@ export function Console() {
           <EvaluationsPage
             canManage={canManage(me.role)}
             canJudge={me.role === "admin"}
+            initialDatasetId={evaluationTarget?.datasetId}
+            initialRevisionId={evaluationTarget?.revisionId}
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
@@ -434,6 +453,12 @@ export function Console() {
               setPage("datasets");
               explorer.closeTrace();
               updateConsoleUrl("datasets");
+            }}
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("evaluations");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluations");
             }}
             onOpenSession={(nextSessionId) => {
               setSessionId(nextSessionId);

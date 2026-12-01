@@ -2,7 +2,6 @@ import {
   CircleCheck,
   CircleX,
   Database,
-  Layers3,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -13,6 +12,7 @@ import type {
 } from "@runprism/contracts";
 
 import {
+  createDataset,
   createDatasetRevision,
   fetchDatasets,
 } from "../datasets/api.js";
@@ -32,13 +32,20 @@ export function TraceDatasetDialog({
   trace,
   onClose,
   onOpenDatasets,
+  onOpenEvaluations,
 }: {
   trace: DatasetTraceTarget;
   onClose: () => void;
   onOpenDatasets: () => void;
+  onOpenEvaluations?: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
 }) {
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [datasetId, setDatasetId] = useState("");
+  const [newDatasetName, setNewDatasetName] = useState("");
+  const [newDatasetDescription, setNewDatasetDescription] = useState("");
   const [caseId, setCaseId] = useState(trace.evalCaseId ?? "");
   const [note, setNote] = useState("");
   const [expectedOutput, setExpectedOutput] = useState("");
@@ -57,7 +64,7 @@ export function TraceDatasetDialog({
           return;
         }
         setDatasets(next);
-        setDatasetId(next[0]?.datasetId ?? "");
+        setDatasetId(next[0]?.datasetId ?? "new");
         setError(null);
       })
       .catch((loadError: unknown) => {
@@ -91,6 +98,7 @@ export function TraceDatasetDialog({
     !loading &&
     !submitting &&
     datasetId !== "" &&
+    (datasetId !== "new" || newDatasetName.trim() !== "") &&
     caseId.trim() !== "" &&
     confirmed;
 
@@ -101,7 +109,18 @@ export function TraceDatasetDialog({
     }
     setSubmitting(true);
     try {
-      const revision = await createDatasetRevision(datasetId, {
+      const targetDatasetId =
+        datasetId === "new"
+          ? (
+              await createDataset({
+                name: newDatasetName.trim(),
+                ...(newDatasetDescription.trim() === ""
+                  ? {}
+                  : { description: newDatasetDescription.trim() }),
+              })
+            ).datasetId
+          : datasetId;
+      const revision = await createDatasetRevision(targetDatasetId, {
         ...(note.trim() === "" ? {} : { note: note.trim() }),
         items: [
           {
@@ -194,19 +213,6 @@ export function TraceDatasetDialog({
 
             {loading ? (
               <p className="empty-copy">Loading datasets…</p>
-            ) : datasets.length === 0 ? (
-              <div className="dataset-dialog-empty">
-                <Layers3 size={20} />
-                <strong>No dataset is available</strong>
-                <span>Create a dataset first, then return to this trace.</span>
-                <button
-                  className="button primary compact"
-                  type="button"
-                  onClick={onOpenDatasets}
-                >
-                  Open Datasets
-                </button>
-              </div>
             ) : (
               <>
                 <label className="entity-field">
@@ -223,8 +229,38 @@ export function TraceDatasetDialog({
                           : `revision ${dataset.latestRevision}`}
                       </option>
                     ))}
+                    <option value="new">+ New dataset</option>
                   </select>
                 </label>
+
+                {datasetId === "new" ? (
+                  <>
+                    <label className="entity-field">
+                      <span>New dataset name</span>
+                      <input
+                        value={newDatasetName}
+                        onChange={(event) =>
+                          setNewDatasetName(event.target.value)
+                        }
+                        placeholder="Refund regressions"
+                        maxLength={120}
+                        required
+                      />
+                    </label>
+                    <label className="entity-field">
+                      <span>Description</span>
+                      <textarea
+                        value={newDatasetDescription}
+                        onChange={(event) =>
+                          setNewDatasetDescription(event.target.value)
+                        }
+                        placeholder="Why these cases matter"
+                        maxLength={2000}
+                        rows={2}
+                      />
+                    </label>
+                  </>
+                ) : null}
 
                 <div className="entity-form-row">
                   <label className="entity-field">
@@ -333,6 +369,20 @@ export function TraceDatasetDialog({
               >
                 Open Datasets
               </button>
+              {onOpenEvaluations === undefined ? null : (
+                <button
+                  className="button primary compact"
+                  type="button"
+                  onClick={() =>
+                    onOpenEvaluations({
+                      datasetId: created.datasetId,
+                      revisionId: created.revisionId,
+                    })
+                  }
+                >
+                  Configure evaluation
+                </button>
+              )}
             </div>
           </div>
         )}

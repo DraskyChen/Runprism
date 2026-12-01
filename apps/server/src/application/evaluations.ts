@@ -1,6 +1,8 @@
 import type {
   Environment,
   EvaluationComparison,
+  EvaluationPreflight,
+  EvaluationPreflightRequest,
   EvaluationCreateRequest,
   EvaluationDetail,
   EvaluationSummary,
@@ -26,6 +28,12 @@ export interface NormalizedEvaluationCreate {
   datasetRevisionId: string;
   evaluator: EvaluatorDefinition;
   traceSelector: NormalizedEvaluationTraceSelector;
+  candidateSelections: Map<string, string>;
+}
+
+export interface NormalizedEvaluationPreflight {
+  datasetRevisionId: string;
+  traceSelector: NormalizedEvaluationTraceSelector;
 }
 
 export interface EvaluationRepository {
@@ -36,6 +44,7 @@ export interface EvaluationRepository {
     evaluator: EvaluatorDefinition,
   ): Promise<EvaluatorTemplate>;
   get(evaluationId: string): Promise<EvaluationDetail | null>;
+  preflight(input: NormalizedEvaluationPreflight): Promise<EvaluationPreflight>;
   create(
     principal: HumanPrincipal,
     input: NormalizedEvaluationCreate,
@@ -51,6 +60,7 @@ export interface EvaluationService {
     input: EvaluatorTemplateCreateRequest,
   ): Promise<EvaluatorTemplate>;
   get(evaluationId: string): Promise<EvaluationDetail | null>;
+  preflight(input: EvaluationPreflightRequest): Promise<EvaluationPreflight>;
   create(
     principal: HumanPrincipal,
     input: EvaluationCreateRequest,
@@ -145,6 +155,10 @@ export function createEvaluationService(
         return Promise.resolve(null);
       }
       return repository.get(evaluationId);
+    },
+
+    preflight(input) {
+      return repository.preflight(normalizeEvaluationPreflight(input, now()));
     },
 
     create(principal, input) {
@@ -315,7 +329,64 @@ export function normalizeEvaluationCreate(
     datasetRevisionId: input.datasetRevisionId,
     evaluator: normalizeEvaluator(input.evaluator),
     traceSelector: normalizeSelector(input.traceSelector, now),
+    candidateSelections: normalizeCandidateSelections(
+      input.candidateSelections,
+    ),
   };
+}
+
+export function normalizeEvaluationPreflight(
+  input: EvaluationPreflightRequest,
+  now: Date,
+): NormalizedEvaluationPreflight {
+  if (typeof input !== "object" || input === null) {
+    throw new EvaluationValidationError("Request body must be an object");
+  }
+  if (!UUID_PATTERN.test(input.datasetRevisionId)) {
+    throw new EvaluationValidationError("datasetRevisionId must be a UUID");
+  }
+  return {
+    datasetRevisionId: input.datasetRevisionId,
+    traceSelector: normalizeSelector(input.traceSelector, now),
+  };
+}
+
+function normalizeCandidateSelections(
+  input: EvaluationCreateRequest["candidateSelections"],
+): Map<string, string> {
+  if (input === undefined) {
+    return new Map();
+  }
+  if (!Array.isArray(input) || input.length > 200) {
+    throw new EvaluationValidationError(
+      "candidateSelections must contain at most 200 entries",
+    );
+  }
+  const selections = new Map<string, string>();
+  for (const [index, selection] of input.entries()) {
+    if (typeof selection !== "object" || selection === null) {
+      throw new EvaluationValidationError(
+        `candidateSelections[${index}] must be an object`,
+      );
+    }
+    const caseId = requiredText(
+      selection.caseId,
+      `candidateSelections[${index}].caseId`,
+      128,
+    );
+    const traceId = requiredText(
+      selection.traceId,
+      `candidateSelections[${index}].traceId`,
+      256,
+    );
+    if (selections.has(caseId)) {
+      throw new EvaluationValidationError(
+        `candidateSelections contains duplicate caseId ${caseId}`,
+      );
+    }
+    selections.set(caseId, traceId);
+  }
+  return selections;
 }
 
 function normalizeEvaluator(

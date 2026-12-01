@@ -54,6 +54,7 @@ describe("evaluation service", () => {
         startedAfter: "2026-11-22T10:00:00.000Z",
         startedBefore: "2026-11-22T12:00:00.000Z",
       },
+      candidateSelections: new Map(),
     });
   });
 
@@ -158,6 +159,62 @@ describe("evaluation service", () => {
           startedAfter: "2026-11-21T13:00:00.000Z",
           startedBefore: "2026-11-22T13:00:00.000Z",
         },
+        candidateSelections: new Map(),
+      }),
+    );
+  });
+
+  it("normalizes explicit candidate selections and delegates preflight", async () => {
+    const preflight = vi.fn().mockResolvedValue({
+      datasetId: "00000000-0000-4000-8000-000000000003",
+      datasetName: "Refund regressions",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      datasetRevision: 1,
+      totalCases: 0,
+      readyCases: 0,
+      missingCases: 0,
+      ambiguousCases: 0,
+      cases: [],
+    });
+    const create = vi.fn().mockResolvedValue(evaluationDetail());
+    const evaluations = createEvaluationService(
+      repository({ create, preflight }),
+      { now: () => new Date("2026-11-22T13:00:00.000Z") },
+    );
+
+    await evaluations.preflight({
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      traceSelector: { promptVersion: " refund-v3 " },
+    });
+    await evaluations.create(principal, {
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      evaluator: {
+        name: "exact",
+        version: 1,
+        kind: "exact",
+        config: {},
+      },
+      traceSelector: {},
+      candidateSelections: [
+        {
+          caseId: " case-1 ",
+          traceId: " trace-1 ",
+        },
+      ],
+    });
+
+    expect(preflight).toHaveBeenCalledWith({
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      traceSelector: {
+        promptVersion: "refund-v3",
+        startedAfter: "2026-11-21T13:00:00.000Z",
+        startedBefore: "2026-11-22T13:00:00.000Z",
+      },
+    });
+    expect(create).toHaveBeenCalledWith(
+      principal,
+      expect.objectContaining({
+        candidateSelections: new Map([["case-1", "trace-1"]]),
       }),
     );
   });
@@ -272,6 +329,17 @@ function repository(
       createdAt: "2026-11-24T10:00:00.000Z",
     }),
     get: async () => null,
+    preflight: async () => ({
+      datasetId: "00000000-0000-4000-8000-000000000003",
+      datasetName: "Refund regressions",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      datasetRevision: 1,
+      totalCases: 0,
+      readyCases: 0,
+      missingCases: 0,
+      ambiguousCases: 0,
+      cases: [],
+    }),
     create: async () => evaluationDetail(),
     cancel: async () => evaluationDetail(),
     ...overrides,
@@ -319,6 +387,8 @@ function baseEvaluationDetail() {
     },
     candidateAppName: "refund-agent" as string | null,
     candidatePromptVersion: "refund-v2" as string | null,
+    candidateServiceVersion: "1.4.0" as string | null,
+    candidateEnvironment: "test" as "prod" | "staging" | "dev" | "test" | null,
     status: "queued" as
       | "queued"
       | "running"

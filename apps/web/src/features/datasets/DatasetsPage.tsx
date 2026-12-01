@@ -3,6 +3,7 @@ import {
   CopyPlus,
   Database,
   FilePlus2,
+  FlaskConical,
   Layers3,
   Plus,
   RefreshCw,
@@ -54,9 +55,14 @@ export interface DatasetSelection {
 export function DatasetsPage({
   canManage,
   initialSelection = null,
+  onEvaluateRevision,
 }: {
   canManage: boolean;
   initialSelection?: DatasetSelection | null;
+  onEvaluateRevision?: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
 }) {
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -466,6 +472,22 @@ export function DatasetsPage({
                     <CopyPlus size={13} />
                     {seedingRevision ? "Preparing…" : "Use as next revision"}
                   </button>
+                  {onEvaluateRevision === undefined ||
+                  selectedRevisionId === null ? null : (
+                    <button
+                      className="button primary compact"
+                      type="button"
+                      onClick={() =>
+                        onEvaluateRevision({
+                          datasetId: detail.datasetId,
+                          revisionId: selectedRevisionId,
+                        })
+                      }
+                    >
+                      <FlaskConical size={13} />
+                      Evaluate revision
+                    </button>
+                  )}
                 </div>
               </div>
 
