@@ -3,12 +3,18 @@ import {
   ChevronDown,
   CircleCheck,
   CircleX,
+  Database,
   Gauge,
   Search,
   Timer,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import type { TraceFilters, TraceView } from "./model.js";
+import {
+  TraceBatchDatasetDialog,
+} from "./TraceBatchDatasetDialog.js";
+import type { DatasetTraceTarget } from "./TraceDatasetDialog.js";
 import {
   formatCost,
   formatDuration,
@@ -29,6 +35,8 @@ export function TraceListPage({
   hasMore,
   onLoadMore,
   error,
+  onOpenDatasets,
+  onOpenEvaluations,
 }: {
   traces: TraceView[];
   filters: TraceFilters;
@@ -42,7 +50,23 @@ export function TraceListPage({
   hasMore: boolean;
   onLoadMore: () => void;
   error: string | null;
+  onOpenDatasets: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
+  onOpenEvaluations?: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
 }) {
+  const [selectedTraceIds, setSelectedTraceIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [showBatchDialog, setShowBatchDialog] = useState(false);
+  useEffect(() => {
+    setSelectedTraceIds(new Set());
+  }, [filters]);
+
   const successes = traces.filter((trace) => trace.status === "success").length;
   const errors = traces.filter(
     (trace) =>
@@ -60,6 +84,50 @@ export function TraceListPage({
     (total, trace) => total + trace.costMicros,
     0,
   );
+  const eligibleTraces = traces.filter(
+    (trace) => trace.ingestState === "sealed_complete",
+  );
+  const selectedTraces = traces.filter((trace) =>
+    selectedTraceIds.has(trace.id),
+  );
+  const allEligibleSelected =
+    eligibleTraces.length > 0 &&
+    eligibleTraces.every((trace) => selectedTraceIds.has(trace.id));
+
+  const toggleTrace = (traceId: string, selected: boolean) => {
+    setSelectedTraceIds((current) => {
+      const next = new Set(current);
+      if (selected) {
+        next.add(traceId);
+      } else {
+        next.delete(traceId);
+      }
+      return next;
+    });
+  };
+
+  const toggleAll = (selected: boolean) => {
+    setSelectedTraceIds((current) => {
+      const next = new Set(current);
+      for (const trace of eligibleTraces) {
+        if (selected) {
+          next.add(trace.id);
+        } else {
+          next.delete(trace.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const batchTraces: DatasetTraceTarget[] = selectedTraces.map((trace) => ({
+    id: trace.id,
+    runName: trace.runName,
+    appName: trace.appName,
+    promptVersion: trace.promptVersion,
+    evalCaseId: trace.evalCaseId,
+    ingestState: trace.ingestState,
+  }));
 
   return (
     <div className="page">
@@ -69,6 +137,17 @@ export function TraceListPage({
           <h1>Traces</h1>
           <p>Inspect every agent run, model call, tool invocation, and failure.</p>
         </div>
+        <button
+          className="button primary compact"
+          type="button"
+          disabled={selectedTraces.length === 0}
+          onClick={() => setShowBatchDialog(true)}
+        >
+          <Database size={14} />
+          {selectedTraces.length === 0
+            ? "Select traces"
+            : `Create dataset revision (${selectedTraces.length})`}
+        </button>
       </div>
 
       <section className="metrics-strip" aria-label="Loaded trace page overview">
@@ -253,6 +332,17 @@ export function TraceListPage({
           <table>
             <thead>
               <tr>
+                <th className="trace-select-cell">
+                  <input
+                    type="checkbox"
+                    checked={allEligibleSelected}
+                    onChange={(event) =>
+                      toggleAll(event.target.checked)
+                    }
+                    aria-label="Select all sealed traces on this page"
+                    disabled={eligibleTraces.length === 0}
+                  />
+                </th>
                 <th>Status</th>
                 <th>Run</th>
                 <th>Review</th>
@@ -266,7 +356,28 @@ export function TraceListPage({
             </thead>
             <tbody>
               {traces.map((trace) => (
-                <tr key={trace.id}>
+                <tr
+                  className={
+                    selectedTraceIds.has(trace.id) ? "selected" : ""
+                  }
+                  key={trace.id}
+                >
+                  <td className="trace-select-cell">
+                    <input
+                      type="checkbox"
+                      checked={selectedTraceIds.has(trace.id)}
+                      onChange={(event) =>
+                        toggleTrace(trace.id, event.target.checked)
+                      }
+                      aria-label={`Select ${trace.runName} for a dataset revision`}
+                      disabled={trace.ingestState !== "sealed_complete"}
+                      title={
+                        trace.ingestState === "sealed_complete"
+                          ? "Select for dataset snapshot"
+                          : "Only sealed traces can become dataset cases"
+                      }
+                    />
+                  </td>
                   <td>
                     <StatusBadge status={trace.status} />
                   </td>
@@ -321,6 +432,15 @@ export function TraceListPage({
           </div>
         ) : null}
       </section>
+
+      {showBatchDialog ? (
+        <TraceBatchDatasetDialog
+          traces={batchTraces}
+          onClose={() => setShowBatchDialog(false)}
+          onOpenDatasets={onOpenDatasets}
+          onOpenEvaluations={onOpenEvaluations}
+        />
+      ) : null}
     </div>
   );
 }

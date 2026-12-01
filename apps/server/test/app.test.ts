@@ -484,6 +484,9 @@ function testDependencies(
       createRevision: async () => {
         throw new Error("not configured");
       },
+      importRevision: async () => {
+        throw new Error("not configured");
+      },
     },
     evaluations: {
       list: async () => [],

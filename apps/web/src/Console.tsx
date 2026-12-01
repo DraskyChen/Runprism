@@ -432,6 +432,21 @@ export function Console() {
             hasMore={explorer.nextCursor !== null}
             onLoadMore={() => void explorer.loadMore()}
             error={explorer.loadError}
+            onOpenDatasets={(selection) => {
+              setDatasetTarget({
+                datasetId: selection.datasetId,
+                revisionId: selection.revisionId,
+              });
+              setPage("datasets");
+              explorer.closeTrace();
+              updateConsoleUrl("datasets");
+            }}
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("evaluations");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluations");
+            }}
           />
         ) : explorer.detailLoading || explorer.selectedTrace === null ? (
           <DetailLoading />

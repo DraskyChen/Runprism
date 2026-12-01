@@ -20,6 +20,8 @@ export type {
   DatasetRevisionChangeKind,
   DatasetRevisionDiff,
   DatasetRevisionDiffItem,
+  DatasetRevisionImportRequest,
+  DatasetRevisionImportTarget,
   DatasetRevisionSummary,
   DatasetSummary,
   EvaluationCaseResult,

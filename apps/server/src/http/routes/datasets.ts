@@ -2,6 +2,7 @@ import type {
   ApiErrorResponse,
   DatasetCreateRequest,
   DatasetRevisionCreateRequest,
+  DatasetRevisionImportRequest,
 } from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 
@@ -63,6 +64,28 @@ export function registerDatasetRoutes(
       try {
         return reply.code(201).send(
           await datasets.create(principal, request.body),
+        );
+      } catch (error) {
+        return sendDatasetError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Body: DatasetRevisionImportRequest }>(
+    "/api/v1/datasets/import",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return reply.code(201).send(
+          await datasets.importRevision(principal, request.body),
         );
       } catch (error) {
         return sendDatasetError(reply, error);

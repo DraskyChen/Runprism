@@ -404,21 +404,15 @@ describe.skipIf(!enabled)("operational review integration", () => {
     );
     expect(audit.rows[0]).toEqual({ decision: "expired" });
 
-    const createdDataset = await app.inject({
+    const importedDataset = await app.inject({
       method: "POST",
-      url: "/api/v1/datasets",
+      url: "/api/v1/datasets/import",
       payload: {
-        name: `integration-dataset-${randomUUID()}`,
-        description: "integration snapshot",
-      },
-    });
-    expect(createdDataset.statusCode).toBe(201);
-    datasetId = (createdDataset.json() as { datasetId: string }).datasetId;
-
-    const revision = await app.inject({
-      method: "POST",
-      url: `/api/v1/datasets/${datasetId}/revisions`,
-      payload: {
+        target: {
+          kind: "new",
+          name: `integration-dataset-${randomUUID()}`,
+          description: "integration snapshot",
+        },
         note: "baseline",
         items: [
           {
@@ -430,8 +424,9 @@ describe.skipIf(!enabled)("operational review integration", () => {
         ],
       },
     });
-    expect(revision.statusCode).toBe(201);
-    const revisionBody = revision.json() as DatasetRevisionDetail;
+    expect(importedDataset.statusCode).toBe(201);
+    const revisionBody = importedDataset.json() as DatasetRevisionDetail;
+    datasetId = revisionBody.datasetId;
     expect(revisionBody).toMatchObject({
       revision: 1,
       itemCount: 1,

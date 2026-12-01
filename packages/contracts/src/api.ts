@@ -492,6 +492,24 @@ export interface DatasetRevisionCreateRequest {
   items: DatasetItemDraft[];
 }
 
+export type DatasetRevisionImportTarget =
+  | {
+      kind: "existing";
+      datasetId: string;
+    }
+  | {
+      kind: "new";
+      name: string;
+      description?: string;
+    };
+
+export interface DatasetRevisionImportRequest {
+  target: DatasetRevisionImportTarget;
+  baseRevisionId?: string;
+  note?: string;
+  items: DatasetItemDraft[];
+}
+
 export type RuleEvaluatorDefinition =
   | {
       name: string;

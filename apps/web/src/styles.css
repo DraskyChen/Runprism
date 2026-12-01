@@ -4030,6 +4030,114 @@ tbody tr:last-child td {
   box-shadow: 0 24px 70px rgb(15 23 42 / 24%);
 }
 
+.batch-dataset-dialog {
+  width: min(1040px, 100%);
+}
+
+.batch-dataset-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.batch-dataset-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.batch-dataset-summary > div + div {
+  border-left: 1px solid var(--border);
+}
+
+.batch-dataset-summary span {
+  color: var(--text-muted);
+  font-size: 8px;
+}
+
+.batch-dataset-summary strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.batch-trace-list {
+  display: grid;
+  max-height: 430px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-muted);
+}
+
+.batch-trace-row {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.batch-trace-row:last-child {
+  border-bottom: 0;
+}
+
+.batch-trace-row.unavailable {
+  background: var(--danger-soft);
+}
+
+.batch-trace-row > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.batch-trace-row > header > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.batch-trace-row > header strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-trace-row > header code,
+.batch-trace-row > header > span {
+  color: var(--text-muted);
+  font-size: 8px;
+}
+
+.field-error {
+  color: var(--danger) !important;
+  font-size: 8px;
+}
+
+.trace-select-cell {
+  width: 38px;
+  padding-right: 0 !important;
+  text-align: center;
+}
+
+.trace-select-cell input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.table-scroll tbody tr.selected {
+  background: var(--accent-soft);
+}
+
 .dataset-dialog-header {
   display: flex;
   align-items: flex-start;
@@ -5246,6 +5354,19 @@ tbody tr:last-child td {
   .preflight-candidate {
     width: 100%;
     max-width: none;
+  }
+
+  .batch-dataset-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .batch-dataset-summary > div + div {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .batch-trace-row > header {
+    flex-direction: column;
   }
 
   .evaluation-case-list article,
