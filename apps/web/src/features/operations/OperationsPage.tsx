@@ -12,8 +12,13 @@ import type { IngestHealthResponse } from "@runprism/contracts";
 
 import { Metric } from "../traces/TracePrimitives.js";
 import { fetchIngestHealth } from "./api.js";
+import { useI18n } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { Card } from "@/components/ui/card";
 
 export function OperationsPage() {
+  const { locale, t } = useI18n();
   const [health, setHealth] = useState<IngestHealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,32 +44,29 @@ export function OperationsPage() {
   }, []);
 
   if (loading && health === null) {
-    return <div className="page detail-loading">Loading operations health…</div>;
+    return (
+      <div className="page detail-loading">{t("operations.loading")}</div>
+    );
   }
 
   return (
-    <div className="page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Operations</p>
-          <h1>Ingest health</h1>
-          <p>Batch acceptance, rejection reasons, aggregation backlog, and content state.</p>
-        </div>
-        <button
-          className="button secondary compact"
+    <div className="page operations-page">
+      <div className="page-actions-only">
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={() => void load()}
           disabled={loading}
         >
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+          {loading
+            ? t("operations.refreshing")
+            : t("common.refresh")}
+        </Button>
       </div>
 
       {error === null ? null : (
-        <div className="data-error" role="alert">
-          <CircleX size={15} />
-          {error}
-        </div>
+        <ErrorAlert message={error} />
       )}
 
       {health === null ? null : (
@@ -72,64 +74,81 @@ export function OperationsPage() {
           <section className="metrics-strip">
             <Metric
               icon={<Activity size={16} />}
-              label="Ingest batches"
+              label={t("operations.batches")}
               value={health.batches.total.toLocaleString()}
-              detail={`last ${health.windowHours} hours`}
+              detail={t("operations.lastHours", {
+                count: health.windowHours,
+              })}
             />
             <Metric
               icon={<Database size={16} />}
-              label="Accepted spans"
+              label={t("operations.acceptedSpans")}
               value={health.batches.acceptedSpans.toLocaleString()}
-              detail={`last ${health.windowHours}h · ${health.batches.rejectedSpans.toLocaleString()} rejected`}
+              detail={t("operations.acceptedDetail", {
+                hours: health.windowHours,
+                rejected: health.batches.rejectedSpans.toLocaleString(),
+              })}
             />
             <Metric
               icon={<Clock3 size={16} />}
-              label="Aggregation backlog"
+              label={t("operations.backlog")}
               value={health.aggregation.pending.toLocaleString()}
-              detail={`global queue · ${health.aggregation.failed} failed`}
+              detail={t("operations.backlogDetail", {
+                failed: health.aggregation.failed,
+              })}
             />
             <Metric
               icon={<HardDrive size={16} />}
-              label="Available content"
+              label={t("operations.availableContent")}
               value={health.content.available.toLocaleString()}
-              detail={`global objects · ${health.content.expired} expired`}
+              detail={t("operations.contentDetail", {
+                expired: health.content.expired,
+              })}
             />
           </section>
 
           <section className="operations-grid">
-            <article className="operations-card">
+            <Card className="operations-card">
               <div className="panel-heading">
                 <div>
-                  <strong>Batch outcomes</strong>
-                  <small>Last {health.windowHours} hours</small>
+                  <strong>{t("operations.batchOutcomes")}</strong>
+                  <small>
+                    {t("operations.lastHoursTitle", {
+                      count: health.windowHours,
+                    })}
+                  </small>
                 </div>
               </div>
               <StatusLine
-                label="Accepted"
+                label={t("operations.accepted")}
                 value={health.batches.accepted}
                 tone="success"
               />
               <StatusLine
-                label="Partial"
+                label={t("operations.partial")}
                 value={health.batches.partial}
                 tone="partial"
               />
               <StatusLine
-                label="Failed"
+                label={t("operations.failed")}
                 value={health.batches.failed}
                 tone="failed"
               />
-            </article>
+            </Card>
 
-            <article className="operations-card">
+            <Card className="operations-card">
               <div className="panel-heading">
                 <div>
-                  <strong>Rejected spans</strong>
-                  <small>Top reasons in the last {health.windowHours} hours</small>
+                  <strong>{t("operations.rejected")}</strong>
+                  <small>
+                    {t("operations.topReasons", {
+                      count: health.windowHours,
+                    })}
+                  </small>
                 </div>
               </div>
               {health.rejectsByReason.length === 0 ? (
-                <p className="empty-copy">No spans were rejected.</p>
+                <p className="empty-copy">{t("operations.noRejected")}</p>
               ) : (
                 <div className="reason-list">
                   {health.rejectsByReason.map((reason) => (
@@ -140,69 +159,72 @@ export function OperationsPage() {
                   ))}
                 </div>
               )}
-            </article>
+            </Card>
 
-            <article className="operations-card">
+            <Card className="operations-card">
               <div className="panel-heading">
                 <div>
-                  <strong>Aggregation</strong>
-                  <small>Global current worker state</small>
+                  <strong>{t("operations.aggregation")}</strong>
+                  <small>{t("operations.workerState")}</small>
                 </div>
               </div>
               <StatusLine
-                label="Pending"
+                label={t("operations.pending")}
                 value={health.aggregation.pending}
                 tone="partial"
               />
               <StatusLine
-                label="Processing"
+                label={t("operations.processing")}
                 value={health.aggregation.processing}
                 tone="success"
               />
               <StatusLine
-                label="Failed"
+                label={t("operations.failed")}
                 value={health.aggregation.failed}
                 tone="failed"
               />
               <p className="operations-note">
-                Oldest pending:{" "}
-                {health.aggregation.oldestPendingAt === null
-                  ? "none"
-                  : new Date(
-                      health.aggregation.oldestPendingAt,
-                    ).toLocaleString()}
+                {t("operations.oldestPending", {
+                  time:
+                    health.aggregation.oldestPendingAt === null
+                      ? t("operations.none")
+                      : new Date(
+                          health.aggregation.oldestPendingAt,
+                        ).toLocaleString(locale),
+                })}
               </p>
-            </article>
+            </Card>
 
-            <article className="operations-card">
+            <Card className="operations-card">
               <div className="panel-heading">
                 <div>
-                  <strong>Content lifecycle</strong>
-                  <small>Global object metadata state</small>
+                  <strong>{t("operations.contentLifecycle")}</strong>
+                  <small>{t("operations.contentState")}</small>
                 </div>
               </div>
               <StatusLine
-                label="Available"
+                label={t("operations.available")}
                 value={health.content.available}
                 tone="success"
               />
               <StatusLine
-                label="Unavailable"
+                label={t("operations.unavailable")}
                 value={health.content.unavailable}
                 tone="partial"
               />
               <StatusLine
-                label="Expired"
+                label={t("operations.expired")}
                 value={health.content.expired}
                 tone="failed"
               />
-            </article>
+            </Card>
           </section>
 
           <section className="operations-footnote">
             <Archive size={15} />
-            Generated {new Date(health.generatedAt).toLocaleString()}. Aggregate
-            health never exposes credentials, object keys, or captured payloads.
+            {t("operations.footnote", {
+              time: new Date(health.generatedAt).toLocaleString(locale),
+            })}
           </section>
         </>
       )}

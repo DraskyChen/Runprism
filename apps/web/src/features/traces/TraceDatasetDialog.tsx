@@ -17,6 +17,20 @@ import {
   fetchDatasets,
 } from "../datasets/api.js";
 import type { TraceView } from "./model.js";
+import { useI18n } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { SelectControl } from "@/components/ui/field";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export type DatasetTraceTarget = Pick<
   TraceView,
@@ -42,6 +56,7 @@ export function TraceDatasetDialog({
     revisionId: string;
   }) => void;
 }) {
+  const { t } = useI18n();
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [datasetId, setDatasetId] = useState("");
   const [newDatasetName, setNewDatasetName] = useState("");
@@ -145,19 +160,17 @@ export function TraceDatasetDialog({
   };
 
   return (
-    <div
-      className="dataset-dialog-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !submitting) {
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !submitting) {
           onClose();
         }
       }}
     >
-      <section
-        className="dataset-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dataset-dialog-title"
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[calc(100vh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[680px]"
       >
         <header className="dataset-dialog-header">
           <div>
@@ -165,96 +178,111 @@ export function TraceDatasetDialog({
               <Database size={17} />
             </span>
             <div>
-              <h2 id="dataset-dialog-title">Add trace to dataset</h2>
-              <p>Create a new immutable revision from this selected trace.</p>
+              <DialogTitle>
+                {t("datasetDialog.addTitle")}
+              </DialogTitle>
+              <DialogDescription>
+                {t("datasetDialog.addHelp")}
+              </DialogDescription>
             </div>
           </div>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Close add-to-dataset dialog"
-            onClick={onClose}
-            disabled={submitting}
-          >
-            <X size={16} />
-          </button>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label={t("datasetDialog.closeAdd")}
+              disabled={submitting}
+            >
+              <X size={16} />
+            </Button>
+          </DialogClose>
         </header>
 
         {created === null ? (
           <form className="dataset-dialog-body" onSubmit={(event) => void submit(event)}>
             <div className="dialog-trace-summary">
               <div>
-                <span>Selected trace</span>
+                <span>{t("datasetDialog.selectedTrace")}</span>
                 <strong>{trace.runName}</strong>
                 <code>{trace.id}</code>
               </div>
               <div>
-                <span>Application</span>
+                <span>{t("common.application")}</span>
                 <strong>{trace.appName}</strong>
                 <small>{trace.promptVersion}</small>
               </div>
               <div>
-                <span>Ingest state</span>
+                <span>{t("datasetDialog.ingestState")}</span>
                 <strong>{trace.ingestState.replaceAll("_", " ")}</strong>
                 <small>
                   {eligible
-                    ? "Eligible for immutable snapshots"
-                    : "Trace must be sealed before it can be added"}
+                    ? t("datasetDialog.eligible")
+                    : t("datasetDialog.sealedRequired")}
                 </small>
               </div>
             </div>
 
             {error === null ? null : (
-              <div className="data-error" role="alert">
-                <CircleX size={15} />
-                {error}
-              </div>
+              <ErrorAlert message={error} />
             )}
 
             {loading ? (
-              <p className="empty-copy">Loading datasets…</p>
+              <p className="empty-copy">
+                {t("datasetDialog.loadingDatasets")}
+              </p>
             ) : (
               <>
-                <label className="entity-field">
-                  <span>Dataset</span>
-                  <select
+                <label className="shadcn-field">
+                  <span>{t("datasetDialog.dataset")}</span>
+                  <SelectControl
                     value={datasetId}
-                    onChange={(event) => setDatasetId(event.target.value)}
+                    ariaLabel={t("datasetDialog.dataset")}
+                    onValueChange={setDatasetId}
                     required
-                  >
-                    {datasets.map((dataset) => (
-                      <option key={dataset.datasetId} value={dataset.datasetId}>
-                        {dataset.name} · {dataset.latestRevision === null
-                          ? "no revisions"
-                          : `revision ${dataset.latestRevision}`}
-                      </option>
-                    ))}
-                    <option value="new">+ New dataset</option>
-                  </select>
+                    options={[
+                      ...datasets.map((dataset) => ({
+                        value: dataset.datasetId,
+                        label: `${dataset.name} · ${
+                          dataset.latestRevision === null
+                          ? t("datasetDialog.noRevisions")
+                          : t("datasetDialog.revision", {
+                              revision: dataset.latestRevision,
+                            })
+                        }`,
+                      })),
+                      {
+                        value: "new",
+                        label: t("datasetDialog.newDataset"),
+                      },
+                    ]}
+                  />
                 </label>
 
                 {datasetId === "new" ? (
                   <>
-                    <label className="entity-field">
-                      <span>New dataset name</span>
-                      <input
+                    <label className="shadcn-field">
+                      <span>{t("datasetDialog.newName")}</span>
+                      <Input
                         value={newDatasetName}
                         onChange={(event) =>
                           setNewDatasetName(event.target.value)
                         }
-                        placeholder="Refund regressions"
+                        placeholder={t("datasetDialog.namePlaceholder")}
                         maxLength={120}
                         required
                       />
                     </label>
-                    <label className="entity-field">
-                      <span>Description</span>
-                      <textarea
+                    <label className="shadcn-field">
+                      <span>{t("datasetDialog.description")}</span>
+                      <Textarea
                         value={newDatasetDescription}
                         onChange={(event) =>
                           setNewDatasetDescription(event.target.value)
                         }
-                        placeholder="Why these cases matter"
+                        placeholder={t(
+                          "datasetDialog.descriptionPlaceholder",
+                        )}
                         maxLength={2000}
                         rows={2}
                       />
@@ -263,84 +291,88 @@ export function TraceDatasetDialog({
                 ) : null}
 
                 <div className="entity-form-row">
-                  <label className="entity-field">
-                    <span>Case ID</span>
-                    <input
+                  <label className="shadcn-field">
+                    <span>{t("datasetDialog.caseId")}</span>
+                    <Input
                       value={caseId}
                       onChange={(event) => setCaseId(event.target.value)}
-                      placeholder="refund-case-001"
+                      placeholder={t("datasetDialog.casePlaceholder")}
                       maxLength={128}
                       required
                     />
                   </label>
-                  <label className="entity-field">
-                    <span>Revision note</span>
-                    <input
+                  <label className="shadcn-field">
+                    <span>{t("datasetDialog.note")}</span>
+                    <Input
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
-                      placeholder="Added from operational review"
+                      placeholder={t("datasetDialog.notePlaceholder")}
                       maxLength={2000}
                     />
                   </label>
                 </div>
 
-                <label className="entity-field">
-                  <span>Expected output</span>
-                  <textarea
+                <label className="shadcn-field">
+                  <span>{t("datasetDialog.expectedOutput")}</span>
+                  <Textarea
                     value={expectedOutput}
                     onChange={(event) => setExpectedOutput(event.target.value)}
-                    placeholder="Optional expected answer for exact and judge evaluations"
+                    placeholder={t(
+                      "datasetDialog.expectedOutputPlaceholder",
+                    )}
                     rows={3}
                   />
                 </label>
 
-                <label className="entity-field">
-                  <span>Expected behavior</span>
-                  <textarea
+                <label className="shadcn-field">
+                  <span>{t("datasetDialog.expectedBehavior")}</span>
+                  <Textarea
                     value={expectedBehavior}
                     onChange={(event) => setExpectedBehavior(event.target.value)}
-                    placeholder="Optional rules the candidate should follow"
+                    placeholder={t(
+                      "datasetDialog.expectedBehaviorPlaceholder",
+                    )}
                     rows={3}
                   />
                 </label>
 
                 <div className="dataset-snapshot-note">
                   <Database size={15} />
-                  <span>
-                    The captured trace input and baseline output will be copied
-                    into a new dataset revision. Existing revisions are never
-                    changed automatically.
-                  </span>
+                  <span>{t("datasetDialog.snapshotNote")}</span>
                 </div>
 
                 <label className="judge-consent">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={confirmed}
-                    onChange={(event) => setConfirmed(event.target.checked)}
+                    onCheckedChange={(checked) =>
+                      setConfirmed(checked === true)
+                    }
                     disabled={!eligible}
                   />
                   <span>
-                    I confirm this trace should be included as evaluation data.
+                    {t("datasetDialog.confirmOne")}
                   </span>
                 </label>
 
                 <div className="form-actions">
-                  <button
-                    className="button secondary compact"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
                     onClick={onClose}
                     disabled={submitting}
                   >
-                    Cancel
-                  </button>
-                  <button
-                    className="button primary compact"
+                    {t("datasetDialog.cancel")}
+                  </Button>
+                  <Button
+                    size="sm"
                     type="submit"
                     disabled={!canSubmit}
                   >
-                    {submitting ? "Adding…" : "Create dataset revision"}
-                  </button>
+                    {submitting
+                      ? t("datasetDialog.adding")
+                      : t("datasetDialog.createRevision")}
+                  </Button>
                 </div>
               </>
             )}
@@ -348,30 +380,38 @@ export function TraceDatasetDialog({
         ) : (
           <div className="dataset-dialog-success" aria-live="polite">
             <CircleCheck size={24} />
-            <strong>Trace added to dataset revision {created.revision}</strong>
+            <strong>
+              {t("datasetDialog.addSuccess", {
+                revision: created.revision,
+              })}
+            </strong>
             <span>
-              The new revision contains {created.itemCount} case
-              {created.itemCount === 1 ? "" : "s"}. The original trace was not
-              modified.
+              {t(
+                created.itemCount === 1
+                  ? "datasetDialog.addSuccessHelp"
+                  : "datasetDialog.addSuccessHelp_plural",
+                { count: created.itemCount },
+              )}
             </span>
             <div className="form-actions">
-              <button
-                className="button secondary compact"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={onClose}
               >
-                Close
-              </button>
-              <button
-                className="button primary compact"
+                {t("datasetDialog.close")}
+              </Button>
+              <Button
+                size="sm"
                 type="button"
                 onClick={onOpenDatasets}
               >
-                Open Datasets
-              </button>
+                {t("datasetDialog.openDatasets")}
+              </Button>
               {onOpenEvaluations === undefined ? null : (
-                <button
-                  className="button primary compact"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() =>
                     onOpenEvaluations({
@@ -380,14 +420,14 @@ export function TraceDatasetDialog({
                     })
                   }
                 >
-                  Configure evaluation
-                </button>
+                  {t("datasetDialog.openEvaluations")}
+                </Button>
               )}
             </div>
           </div>
         )}
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

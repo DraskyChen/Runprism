@@ -17,6 +17,20 @@ import {
   importDatasetRevision,
 } from "../datasets/api.js";
 import type { DatasetTraceTarget } from "./TraceDatasetDialog.js";
+import { useI18n } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { SelectControl } from "@/components/ui/field";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface BatchTraceDraft {
   trace: DatasetTraceTarget;
@@ -42,11 +56,12 @@ export function TraceBatchDatasetDialog({
     revisionId: string;
   }) => void;
 }) {
+  const { t } = useI18n();
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [target, setTarget] = useState("new");
   const [newDatasetName, setNewDatasetName] = useState("");
   const [newDatasetDescription, setNewDatasetDescription] = useState("");
-  const [note, setNote] = useState("Imported from trace list");
+  const [note, setNote] = useState(t("batchDialog.importedNote"));
   const [drafts, setDrafts] = useState<BatchTraceDraft[]>(() =>
     traces.map((trace) => ({
       trace,
@@ -171,19 +186,17 @@ export function TraceBatchDatasetDialog({
   };
 
   return (
-    <div
-      className="dataset-dialog-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !submitting) {
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !submitting) {
           onClose();
         }
       }}
     >
-      <section
-        className="dataset-dialog batch-dataset-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="batch-dataset-dialog-title"
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[calc(100vh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[1040px]"
       >
         <header className="dataset-dialog-header">
           <div>
@@ -191,42 +204,45 @@ export function TraceBatchDatasetDialog({
               <Database size={17} />
             </span>
             <div>
-              <h2 id="batch-dataset-dialog-title">
-                Create dataset revision
-              </h2>
-              <p>
-                Snapshot {traces.length} selected trace
-                {traces.length === 1 ? "" : "s"} into one immutable revision.
-              </p>
+              <DialogTitle>
+                {t("batchDialog.title")}
+              </DialogTitle>
+              <DialogDescription>
+                {t(
+                  traces.length === 1
+                    ? "batchDialog.help"
+                    : "batchDialog.help_plural",
+                  { count: traces.length },
+                )}
+              </DialogDescription>
             </div>
           </div>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Close batch dataset dialog"
-            onClick={onClose}
-            disabled={submitting}
-          >
-            <X size={16} />
-          </button>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label={t("batchDialog.close")}
+              disabled={submitting}
+            >
+              <X size={16} />
+            </Button>
+          </DialogClose>
         </header>
 
         {created === null ? (
           <form className="dataset-dialog-body" onSubmit={(event) => void submit(event)}>
             {error === null ? null : (
-              <div className="data-error" role="alert">
-                <CircleX size={15} />
-                {error}
-              </div>
+              <ErrorAlert message={error} />
             )}
 
             <div className="batch-dataset-summary">
               <div>
-                <span>Selected traces</span>
+                <span>{t("batchDialog.selected")}</span>
                 <strong>{traces.length}</strong>
               </div>
               <div>
-                <span>Ready to snapshot</span>
+                <span>{t("batchDialog.ready")}</span>
                 <strong>
                   {
                     drafts.filter(
@@ -238,67 +254,78 @@ export function TraceBatchDatasetDialog({
                 </strong>
               </div>
               <div>
-                <span>Duplicate Case IDs</span>
+                <span>{t("batchDialog.duplicates")}</span>
                 <strong>{duplicateCaseIds.size}</strong>
               </div>
             </div>
 
             {loading ? (
-              <p className="empty-copy">Loading datasets…</p>
+              <p className="empty-copy">
+                {t("datasetDialog.loadingDatasets")}
+              </p>
             ) : (
               <>
                 <div className="entity-form-row">
-                  <label className="entity-field">
-                    <span>Dataset</span>
-                    <select
+                  <label className="shadcn-field">
+                    <span>{t("datasetDialog.dataset")}</span>
+                    <SelectControl
                       value={target}
-                      onChange={(event) => setTarget(event.target.value)}
+                      ariaLabel={t("datasetDialog.dataset")}
+                      onValueChange={setTarget}
                       required
-                    >
-                      {datasets.map((dataset) => (
-                        <option key={dataset.datasetId} value={dataset.datasetId}>
-                          {dataset.name} ·{" "}
-                          {dataset.latestRevision === null
-                            ? "no revisions"
-                            : `revision ${dataset.latestRevision}`}
-                        </option>
-                      ))}
-                      <option value="new">+ New dataset</option>
-                    </select>
+                      options={[
+                        ...datasets.map((dataset) => ({
+                          value: dataset.datasetId,
+                          label: `${dataset.name} · ${
+                            dataset.latestRevision === null
+                            ? t("datasetDialog.noRevisions")
+                            : t("datasetDialog.revision", {
+                                revision: dataset.latestRevision,
+                              })
+                          }`,
+                        })),
+                        {
+                          value: "new",
+                          label: t("datasetDialog.newDataset"),
+                        },
+                      ]}
+                    />
                   </label>
-                  <label className="entity-field">
-                    <span>Revision note</span>
-                    <input
+                  <label className="shadcn-field">
+                    <span>{t("datasetDialog.note")}</span>
+                    <Input
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
                       maxLength={2000}
-                      placeholder="Why these traces were selected"
+                      placeholder={t("batchDialog.notePlaceholder")}
                     />
                   </label>
                 </div>
 
                 {target === "new" ? (
                   <div className="entity-form-row">
-                    <label className="entity-field">
-                      <span>New dataset name</span>
-                      <input
+                    <label className="shadcn-field">
+                      <span>{t("datasetDialog.newName")}</span>
+                      <Input
                         value={newDatasetName}
                         onChange={(event) =>
                           setNewDatasetName(event.target.value)
                         }
-                        placeholder="Refund regressions"
+                        placeholder={t("datasetDialog.namePlaceholder")}
                         maxLength={120}
                         required
                       />
                     </label>
-                    <label className="entity-field">
-                      <span>Description</span>
-                      <input
+                    <label className="shadcn-field">
+                      <span>{t("datasetDialog.description")}</span>
+                      <Input
                         value={newDatasetDescription}
                         onChange={(event) =>
                           setNewDatasetDescription(event.target.value)
                         }
-                        placeholder="What this dataset protects"
+                        placeholder={t(
+                          "batchDialog.descriptionPlaceholder",
+                        )}
                         maxLength={2000}
                       />
                     </label>
@@ -329,9 +356,9 @@ export function TraceBatchDatasetDialog({
                           </span>
                         </header>
                         <div className="entity-form-row">
-                          <label className="entity-field">
-                            <span>Case ID</span>
-                            <input
+                          <label className="shadcn-field">
+                            <span>{t("datasetDialog.caseId")}</span>
+                            <Input
                               value={draft.caseId}
                               onChange={(event) =>
                                 updateDraft(index, {
@@ -339,7 +366,9 @@ export function TraceBatchDatasetDialog({
                                 })
                               }
                               maxLength={128}
-                              placeholder="refund-case-001"
+                              placeholder={t(
+                                "datasetDialog.casePlaceholder",
+                              )}
                               aria-invalid={
                                 duplicate || draft.caseId.trim() === ""
                               }
@@ -347,17 +376,17 @@ export function TraceBatchDatasetDialog({
                             />
                             {duplicate ? (
                               <small className="field-error">
-                                Duplicate Case ID in this selection
+                                {t("batchDialog.duplicate")}
                               </small>
                             ) : eligibleTrace ? null : (
                               <small className="field-error">
-                                Trace must be sealed before snapshotting
+                                {t("batchDialog.sealedRequired")}
                               </small>
                             )}
                           </label>
-                          <label className="entity-field">
-                            <span>Expected behavior</span>
-                            <input
+                          <label className="shadcn-field">
+                            <span>{t("datasetDialog.expectedBehavior")}</span>
+                            <Input
                               value={draft.expectedBehavior}
                               onChange={(event) =>
                                 updateDraft(index, {
@@ -365,20 +394,24 @@ export function TraceBatchDatasetDialog({
                                 })
                               }
                               maxLength={4000}
-                              placeholder="Optional behavioral expectation"
+                              placeholder={t(
+                                "batchDialog.expectedBehaviorPlaceholder",
+                              )}
                             />
                           </label>
                         </div>
-                        <label className="entity-field">
-                          <span>Expected output</span>
-                          <textarea
+                        <label className="shadcn-field">
+                          <span>{t("datasetDialog.expectedOutput")}</span>
+                          <Textarea
                             value={draft.expectedOutput}
                             onChange={(event) =>
                               updateDraft(index, {
                                 expectedOutput: event.target.value,
                               })
                             }
-                            placeholder="Optional expected answer"
+                            placeholder={t(
+                              "batchDialog.expectedOutputPlaceholder",
+                            )}
                             rows={2}
                           />
                         </label>
@@ -388,40 +421,42 @@ export function TraceBatchDatasetDialog({
                 </div>
 
                 <label className="judge-consent">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={confirmed}
-                    onChange={(event) =>
-                      setConfirmed(event.target.checked)
+                    onCheckedChange={(checked) =>
+                      setConfirmed(checked === true)
                     }
                     disabled={!eligible}
                   />
                   <span>
-                    I confirm these traces and their captured input/output
-                    content should become immutable evaluation data.
+                    {t("batchDialog.confirm")}
                   </span>
                 </label>
 
                 <div className="form-actions">
-                  <button
-                    className="button secondary compact"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
                     onClick={onClose}
                     disabled={submitting}
                   >
-                    Cancel
-                  </button>
-                  <button
-                    className="button primary compact"
+                    {t("datasetDialog.cancel")}
+                  </Button>
+                  <Button
+                    size="sm"
                     type="submit"
                     disabled={!canSubmit}
                   >
                     {submitting
-                      ? "Creating revision…"
-                      : `Snapshot ${traces.length} trace${
-                          traces.length === 1 ? "" : "s"
-                        }`}
-                  </button>
+                      ? t("batchDialog.creating")
+                      : t(
+                          traces.length === 1
+                            ? "batchDialog.snapshot"
+                            : "batchDialog.snapshot_plural",
+                          { count: traces.length },
+                        )}
+                  </Button>
                 </div>
               </>
             )}
@@ -430,16 +465,25 @@ export function TraceBatchDatasetDialog({
           <div className="dataset-dialog-success" aria-live="polite">
             <CircleCheck size={24} />
             <strong>
-              Created dataset revision {created.revision}
+              {t("batchDialog.created", {
+                revision: created.revision,
+              })}
             </strong>
             <span>
-              {created.itemCount} case
-              {created.itemCount === 1 ? "" : "s"} snapshot into{" "}
-              {created.datasetId.slice(0, 8)}. Source traces were not modified.
+              {t(
+                created.itemCount === 1
+                  ? "batchDialog.createdHelp"
+                  : "batchDialog.createdHelp_plural",
+                {
+                  count: created.itemCount,
+                  dataset: created.datasetId.slice(0, 8),
+                },
+              )}
             </span>
             <div className="form-actions">
-              <button
-                className="button secondary compact"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={() =>
                   onOpenDatasets({
@@ -448,11 +492,11 @@ export function TraceBatchDatasetDialog({
                   })
                 }
               >
-                Open dataset
-              </button>
+                {t("batchDialog.openDataset")}
+              </Button>
               {onOpenEvaluations === undefined ? null : (
-                <button
-                  className="button primary compact"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() =>
                     onOpenEvaluations({
@@ -462,14 +506,14 @@ export function TraceBatchDatasetDialog({
                   }
                 >
                   <FlaskConical size={13} />
-                  Configure evaluation
-                </button>
+                  {t("datasetDialog.openEvaluations")}
+                </Button>
               )}
             </div>
           </div>
         )}
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

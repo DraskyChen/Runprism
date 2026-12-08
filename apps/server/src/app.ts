@@ -6,6 +6,7 @@ import cookie from "@fastify/cookie";
 
 import type { ServerDependencies } from "./application/dependencies.js";
 import { registerAuthRoutes } from "./http/routes/auth.js";
+import { registerAutomationRoutes } from "./http/routes/automations.js";
 import { registerHealthRoute } from "./http/routes/health.js";
 import { registerContentRoutes } from "./http/routes/content.js";
 import { registerCandidateRoutes } from "./http/routes/candidates.js";
@@ -62,6 +63,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerEvaluationRoutes(
     app,
     options.dependencies.evaluations,
+    options.dependencies.humanAuth,
+  );
+  registerAutomationRoutes(
+    app,
+    options.dependencies.automations,
     options.dependencies.humanAuth,
   );
   registerFeedbackRoute(

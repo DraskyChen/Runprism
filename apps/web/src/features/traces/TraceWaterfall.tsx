@@ -1,5 +1,6 @@
 import type { TraceSpanView } from "./model.js";
 import { formatDuration, SpanTypeIcon } from "./TracePrimitives.js";
+import { Button } from "@/components/ui/button";
 
 export function TraceWaterfall({
   spans,
@@ -41,7 +42,8 @@ export function TraceWaterfall({
           const left = ((spanStart - start) / total) * 100;
           const width = Math.max(0.35, ((spanEnd - spanStart) / total) * 100);
           return (
-            <button
+            <Button
+              variant="ghost"
               className={`waterfall-row ${
                 selectedSpanId === span.id ? "selected" : ""
               }`}
@@ -67,7 +69,7 @@ export function TraceWaterfall({
                   }}
                 />
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>

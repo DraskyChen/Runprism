@@ -1,5 +1,14 @@
 import type {
   EvaluationCreateRequest,
+  EvaluationAutomation,
+  EvaluationAutomationBackfillRequest,
+  EvaluationAutomationBackfillResponse,
+  EvaluationAutomationCreateRequest,
+  EvaluationAutomationPreviewRequest,
+  EvaluationAutomationPreviewResponse,
+  EvaluationDeepReviewRule,
+  EvaluationDeepReviewRuleCreateRequest,
+  EvaluationExecutionSummary,
   EvaluationComparison,
   EvaluationDetail,
   EvaluationPreflight,
@@ -11,7 +20,7 @@ import type {
   EvaluatorTemplateCreateRequest,
 } from "@runprism/contracts";
 
-import { getJson, postJson } from "../../shared/http.js";
+import { getJson, patchJson, postJson } from "../../shared/http.js";
 
 export async function fetchEvaluations(): Promise<EvaluationSummary[]> {
   return getJson<EvaluationSummary[]>("/api/v1/evaluations");
@@ -19,6 +28,109 @@ export async function fetchEvaluations(): Promise<EvaluationSummary[]> {
 
 export async function fetchEvaluatorTemplates(): Promise<EvaluatorTemplate[]> {
   return getJson<EvaluatorTemplate[]>("/api/v1/evaluators");
+}
+
+export async function fetchEvaluationAutomations(): Promise<
+  EvaluationAutomation[]
+> {
+  return getJson<EvaluationAutomation[]>(
+    "/api/v1/evaluation-automations",
+  );
+}
+
+export async function saveEvaluationAutomation(
+  input: EvaluationAutomationCreateRequest,
+): Promise<EvaluationAutomation> {
+  return postJson<EvaluationAutomation, EvaluationAutomationCreateRequest>(
+    "/api/v1/evaluation-automations",
+    input,
+  );
+}
+
+export async function previewEvaluationAutomation(
+  input: EvaluationAutomationPreviewRequest,
+): Promise<EvaluationAutomationPreviewResponse> {
+  return postJson<
+    EvaluationAutomationPreviewResponse,
+    EvaluationAutomationPreviewRequest
+  >("/api/v1/evaluation-automations/preview", input);
+}
+
+export async function fetchEvaluationExecutions(
+  automationId: string,
+  limit = 20,
+): Promise<EvaluationExecutionSummary[]> {
+  return getJson<EvaluationExecutionSummary[]>(
+    `/api/v1/evaluation-automations/${encodeURIComponent(automationId)}/executions?limit=${limit}`,
+  );
+}
+
+export async function retryEvaluationExecution(
+  executionId: string,
+): Promise<void> {
+  const response = await fetch(
+    `/api/v1/evaluation-executions/${encodeURIComponent(executionId)}/retry`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Unable to retry evaluation execution (${response.status})`);
+  }
+}
+
+export async function updateEvaluationAutomation(
+  automationId: string,
+  enabled: boolean,
+): Promise<EvaluationAutomation> {
+  return patchJson<EvaluationAutomation, { enabled: boolean }>(
+    `/api/v1/evaluation-automations/${encodeURIComponent(automationId)}`,
+    { enabled },
+  );
+}
+
+export async function backfillEvaluationAutomation(
+  automationId: string,
+  input: EvaluationAutomationBackfillRequest,
+): Promise<EvaluationAutomationBackfillResponse> {
+  return postJson<
+    EvaluationAutomationBackfillResponse,
+    EvaluationAutomationBackfillRequest
+  >(
+    `/api/v1/evaluation-automations/${encodeURIComponent(automationId)}/backfill`,
+    input,
+  );
+}
+
+export async function fetchDeepReviewRules(
+  sourceAutomationId: string,
+): Promise<EvaluationDeepReviewRule[]> {
+  return getJson<EvaluationDeepReviewRule[]>(
+    `/api/v1/evaluation-deep-review-rules?sourceAutomationId=${encodeURIComponent(sourceAutomationId)}`,
+  );
+}
+
+export async function createDeepReviewRule(
+  input: EvaluationDeepReviewRuleCreateRequest,
+): Promise<EvaluationDeepReviewRule> {
+  return postJson<
+    EvaluationDeepReviewRule,
+    EvaluationDeepReviewRuleCreateRequest
+  >("/api/v1/evaluation-deep-review-rules", input);
+}
+
+export async function deleteDeepReviewRule(ruleId: string): Promise<void> {
+  const response = await fetch(
+    `/api/v1/evaluation-deep-review-rules/${encodeURIComponent(ruleId)}`,
+    {
+      method: "DELETE",
+      credentials: "same-origin",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Unable to delete deep review rule (${response.status})`);
+  }
 }
 
 export async function createEvaluatorTemplate(

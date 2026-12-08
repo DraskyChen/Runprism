@@ -6,11 +6,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "tsx src/cli.ts",
-    "start:refund": "tsx src/cli.ts refund",
-    "start:tool-failure": "tsx src/cli.ts tool-failure",
-    "start:retrieval": "tsx src/cli.ts retrieval",
-    "start:multi-agent": "tsx src/cli.ts multi-agent",
-    "start:deepseek": "tsx src/cli.ts deepseek",
+    "start:coding-agent": "tsx src/cli.ts coding-agent",
+    "start:support-agent": "tsx src/cli.ts support-agent",
+    "start:capabilities": "tsx src/capabilities-cli.ts",
+    "capability:refund": "tsx src/capabilities-cli.ts refund",
+    "capability:tool-failure": "tsx src/capabilities-cli.ts tool-failure",
+    "capability:retrieval": "tsx src/capabilities-cli.ts retrieval",
+    "capability:multi-agent": "tsx src/capabilities-cli.ts multi-agent",
+    "capability:deepseek": "tsx src/capabilities-cli.ts deepseek",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

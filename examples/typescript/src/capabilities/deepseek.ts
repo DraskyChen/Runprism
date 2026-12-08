@@ -4,6 +4,7 @@ import {
 } from "runprism-otel-sdk";
 import OpenAI from "openai";
 
+// Focused real-provider sample for raw completion telemetry.
 export async function runDeepSeekExample(): Promise<void> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (apiKey === undefined || apiKey === "") {
@@ -29,6 +30,7 @@ export async function runDeepSeekExample(): Promise<void> {
   const answer = await withAgentRun(
     {
       name: "deepseek-observability-agent",
+      userId: "demo-user-observer-01",
       sessionId: `deepseek-example-${Date.now()}`,
       taskType: "support",
       inputSummary: prompt,

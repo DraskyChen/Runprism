@@ -28,11 +28,29 @@ describe("dataset service", () => {
     await datasets.create(principal, {
       name: " Refund regressions ",
       description: " Release gate ",
+      metadata: { stage: "production" },
+      inputSchema: {
+        type: "object",
+        properties: { question: { type: "string" } },
+      },
+      expectedOutputSchema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+      },
     });
 
     expect(create).toHaveBeenCalledWith(principal, {
       name: "Refund regressions",
       description: "Release gate",
+      metadata: { stage: "production" },
+      inputSchema: {
+        type: "object",
+        properties: { question: { type: "string" } },
+      },
+      expectedOutputSchema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+      },
     });
   });
 
@@ -87,6 +105,9 @@ describe("dataset service", () => {
       {
         name: "Batch regressions",
         description: "Imported from traces",
+        metadata: {},
+        inputSchema: null,
+        expectedOutputSchema: null,
       },
       {
         note: "Imported from trace list",
@@ -548,6 +569,9 @@ function datasetSummary() {
     datasetId: "00000000-0000-4000-8000-000000000001",
     name: "Refund regressions",
     description: null,
+    metadata: {},
+    inputSchema: null,
+    expectedOutputSchema: null,
     latestRevision: null,
     itemCount: 0,
     createdBy: "Reviewer One",

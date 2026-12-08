@@ -29,6 +29,26 @@ export interface TracePage {
   nextCursor: string | null;
 }
 
+export interface TraceConversation {
+  trace: TraceView;
+  spans: TraceSpanView[];
+  messages: TraceConversationMessage[];
+  reasoning: TraceReasoningStep[];
+}
+
+export interface TraceConversationMessage {
+  id: string;
+  role: "system" | "user";
+  content: string;
+}
+
+export interface TraceReasoningStep {
+  id: string;
+  spanId: string;
+  text: string;
+  latencyMs: number;
+}
+
 export async function fetchTraces(
   filters: TraceFilters,
   cursor: string | null = null,
@@ -76,8 +96,56 @@ export async function fetchTraceDetail(
   return {
     ...toTraceView(body),
     spans: hydratedSpans,
+    scores: body.scores,
+    evaluationExecutions: body.evaluationExecutions,
     feedback: body.feedback,
     reviews: body.reviews,
+  };
+}
+
+export async function fetchTraceConversation(
+  traceId: string,
+  canViewContent: boolean,
+): Promise<TraceConversation> {
+  const body = await getJson<ApiTraceDetail>(
+    `/api/v1/traces/${encodeURIComponent(traceId)}`,
+  );
+  const parentBySpanId = new Map(
+    body.spans.map((span) => [span.spanId, span.parentSpanId]),
+  );
+  const selectedSpans = body.spans.slice(0, 24);
+  const hydratedSpans = await Promise.all(
+    selectedSpans.map(async (span) => {
+      const [inputContent, outputContent] = await Promise.all([
+        fetchContent(span.inputContentRef, canViewContent),
+        fetchContent(span.outputContentRef, canViewContent),
+      ]);
+      return toSpanView(
+        span,
+        parentBySpanId,
+        inputContent,
+        outputContent,
+      );
+    }),
+  );
+  return buildTraceConversation({
+    ...toTraceView(body),
+    spans: hydratedSpans,
+    scores: body.scores,
+    evaluationExecutions: body.evaluationExecutions,
+    feedback: body.feedback,
+    reviews: body.reviews,
+  });
+}
+
+export function buildTraceConversation(
+  trace: TraceView,
+): TraceConversation {
+  return {
+    trace,
+    spans: trace.spans,
+    messages: extractTraceConversationMessages(trace.spans),
+    reasoning: extractReasoningSteps(trace.spans),
   };
 }
 
@@ -158,6 +226,7 @@ function toTraceView(trace: TraceListItem): TraceView {
   return {
     id: trace.traceId,
     runName: trace.runName,
+    userId: trace.userId ?? "",
     sessionId: trace.sessionId ?? "unknown",
     appName: trace.appName ?? "unknown",
     serviceVersion: trace.serviceVersion ?? "unknown",
@@ -172,11 +241,15 @@ function toTraceView(trace: TraceListItem): TraceView {
     costMicros: trace.costMicros ?? 0,
     inputTokens: trace.inputTokens ?? 0,
     outputTokens: trace.outputTokens ?? 0,
+    inputSummary: trace.inputSummary ?? "",
+    outputSummary: trace.outputSummary ?? "",
     stepCount: trace.stepCount ?? 0,
     toolErrorCount: trace.toolErrorCount ?? 0,
     reviewStatus: trace.reviewStatus,
     startedAt: trace.startedAt ?? new Date(0).toISOString(),
     spans: [],
+    scores: [],
+    evaluationExecutions: [],
     feedback: [],
     reviews: [],
   };
@@ -192,6 +265,7 @@ function toSpanView(
   const spanType = normalizeSpanType(span.spanType);
   return {
     id: span.spanId,
+    parentId: span.parentSpanId,
     name: span.name,
     type: spanType,
     status: normalizeSpanStatus(span.status),
@@ -331,4 +405,222 @@ function stringAttribute(
 ): string | undefined {
   const value = attributes[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function extractTraceConversationMessages(
+  spans: TraceSpanView[],
+): TraceConversationMessage[] {
+  const messages: TraceConversationMessage[] = [];
+  const seen = new Set<string>();
+
+  for (const span of spans) {
+    const parsed = parseJson(span.input);
+    const candidates = extractMessages(parsed);
+
+    for (const candidate of candidates) {
+      const content = messageContent(candidate.content).trim();
+      if (content === "") {
+        continue;
+      }
+
+      const role = normalizeMessageRole(candidate.role);
+      if (role === null) {
+        continue;
+      }
+
+      const key = `${role}:${content}`;
+      if (seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+      messages.push({
+        id: `${span.id}-${role}-${messages.length}`,
+        role,
+        content,
+      });
+    }
+
+    const summary = stringAttribute(
+      span.metadata,
+      "agent.input.summary",
+    );
+    if (summary !== undefined && !seen.has(`user:${summary}`)) {
+      seen.add(`user:${summary}`);
+      messages.push({
+        id: `${span.id}-user-summary`,
+        role: "user",
+        content: summary,
+      });
+    }
+  }
+
+  return messages.filter(
+    (message, index, all) =>
+      all.findIndex(
+        (candidate) =>
+          candidate.role === message.role &&
+          candidate.content === message.content,
+      ) === index,
+  );
+}
+
+function extractMessages(
+  value: unknown,
+): Array<{ role: unknown; content: unknown }> {
+  if (Array.isArray(value)) {
+    return value
+      .filter(isRecord)
+      .map((message) => ({
+        role: message.role,
+        content: message.content,
+      }));
+  }
+
+  if (!isRecord(value)) {
+    return [];
+  }
+
+  for (const key of ["messages", "input", "prompt", "conversation"]) {
+    const nested = extractMessages(value[key]);
+    if (nested.length > 0) {
+      return nested;
+    }
+  }
+
+  const systemPrompt = firstString(value, [
+    "system",
+    "system_prompt",
+    "systemPrompt",
+  ]);
+  const userPrompt = firstString(value, [
+    "request",
+    "user_input",
+    "userInput",
+    "prompt",
+    "query",
+  ]);
+
+  return [
+    ...(systemPrompt === undefined
+      ? []
+      : [{ role: "system", content: systemPrompt }]),
+    ...(userPrompt === undefined
+      ? []
+      : [{ role: "user", content: userPrompt }]),
+  ];
+}
+
+function normalizeMessageRole(
+  role: unknown,
+): TraceConversationMessage["role"] | null {
+  if (typeof role !== "string") {
+    return null;
+  }
+
+  const normalized = role.toLowerCase();
+  return normalized === "system" || normalized === "user"
+    ? normalized
+    : null;
+}
+
+function messageContent(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === "string") {
+          return part;
+        }
+        if (isRecord(part)) {
+          return typeof part.text === "string" ? part.text : "";
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  return value === undefined ? "" : JSON.stringify(value, null, 2);
+}
+
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function firstString(
+  value: Record<string, unknown>,
+  keys: string[],
+): string | undefined {
+  for (const key of keys) {
+    if (typeof value[key] === "string" && value[key].trim() !== "") {
+      return value[key];
+    }
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function extractReasoningSteps(
+  spans: TraceSpanView[],
+): TraceReasoningStep[] {
+  return spans.flatMap((span) => {
+    if (span.type !== "llm") {
+      return [];
+    }
+
+    const text = extractThought(span.output);
+    return text === null
+      ? []
+      : [
+          {
+            id: `${span.id}-reasoning`,
+            spanId: span.id,
+            text,
+            latencyMs: span.latencyMs,
+          },
+        ];
+  });
+}
+
+function extractThought(output: string): string | null {
+  const parsed = parseJson(output);
+  if (isRecord(parsed) && typeof parsed.thought === "string") {
+    return parsed.thought;
+  }
+
+  const patterns = [
+    /thought\s*=\s*'((?:\\.|[^'])*)'/s,
+    /thought\s*=\s*"((?:\\.|[^"])*)"/s,
+    /"thought"\s*:\s*"((?:\\.|[^"])*)"/s,
+    /thought\s*:\s*'((?:\\.|[^'])*)'/s,
+    /thought\s*:\s*"((?:\\.|[^"])*)"/s,
+  ];
+
+  for (const pattern of patterns) {
+    const match = output.match(pattern);
+    if (match?.[1] !== undefined) {
+      return decodeEscapedText(match[1]);
+    }
+  }
+
+  return null;
+}
+
+function decodeEscapedText(value: string): string {
+  return value
+    .replaceAll("\\'", "'")
+    .replaceAll('\\"', '"')
+    .replaceAll("\\n", "\n")
+    .replaceAll("\\\\", "\\");
 }

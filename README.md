@@ -99,13 +99,16 @@ If Docker uses a non-default context:
 DOCKER_CONTEXT=orbstack pnpm infra:up
 ```
 
-Want realistic data immediately? Run the included examples:
+Set `DEEPSEEK_API_KEY` in `.env`, then run the included examples:
 
 ```bash
 pnpm examples:ts
 # or
 pnpm examples:python
 ```
+
+Example agent decisions use the real DeepSeek model; tool calls use repeatable
+local fixtures.
 
 ## Send your first trace
 

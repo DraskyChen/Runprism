@@ -16,6 +16,10 @@ import type {
 
 import { fetchContentText } from "../../shared/content.js";
 import { fetchDatasetRevisionDiff } from "./api.js";
+import { useI18n, type TranslationKey } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { SelectControl } from "@/components/ui/field";
 
 interface ItemContents {
   baseline: ContentSide;
@@ -40,6 +44,7 @@ export function DatasetRevisionDiffPanel({
   datasetId: string;
   revisions: DatasetRevisionSummary[];
 }) {
+  const { t } = useI18n();
   const [baselineId, setBaselineId] = useState(
     revisions[1]?.revisionId ?? "",
   );
@@ -125,8 +130,8 @@ export function DatasetRevisionDiffPanel({
           <div>
             <GitCompareArrows size={16} />
             <div>
-              <strong>Revision diff</strong>
-              <small>Create another revision to compare changes.</small>
+              <strong>{t("datasets.diffTitle")}</strong>
+              <small>{t("datasets.diffEmptyHelp")}</small>
             </div>
           </div>
         </div>
@@ -140,70 +145,81 @@ export function DatasetRevisionDiffPanel({
         <div>
           <GitCompareArrows size={16} />
           <div>
-            <strong>Revision diff</strong>
-            <small>Compare immutable dataset revisions by case and content.</small>
+            <strong>{t("datasets.diffTitle")}</strong>
+            <small>{t("datasets.diffHelp")}</small>
           </div>
         </div>
-        <button
-          className="button secondary compact"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={() => void loadDiff()}
           disabled={loading}
         >
           <RefreshCw size={13} />
-          {loading ? "Comparing…" : "Compare"}
-        </button>
+          {loading ? t("datasets.comparing") : t("datasets.compare")}
+        </Button>
       </div>
       <div className="revision-diff-controls">
         <label>
-          <span>Baseline</span>
-          <select
+          <span>{t("datasets.baseline")}</span>
+          <SelectControl
             value={baselineId}
-            onChange={(event) => setBaselineId(event.target.value)}
-          >
-            {revisions.map((revision) => (
-              <option key={revision.revisionId} value={revision.revisionId}>
-                Revision {revision.revision} · {revision.itemCount} cases
-              </option>
-            ))}
-          </select>
+            ariaLabel={t("datasets.baseline")}
+            onValueChange={setBaselineId}
+            options={revisions.map((revision) => ({
+              value: revision.revisionId,
+              label: t("datasets.revisionSummary", {
+                revision: revision.revision,
+                count: revision.itemCount,
+              }),
+            }))}
+          />
         </label>
         <ArrowRight size={15} />
         <label>
-          <span>Candidate</span>
-          <select
+          <span>{t("datasets.candidate")}</span>
+          <SelectControl
             value={candidateId}
-            onChange={(event) => setCandidateId(event.target.value)}
-          >
-            {revisions.map((revision) => (
-              <option key={revision.revisionId} value={revision.revisionId}>
-                Revision {revision.revision} · {revision.itemCount} cases
-              </option>
-            ))}
-          </select>
+            ariaLabel={t("datasets.candidate")}
+            onValueChange={setCandidateId}
+            options={revisions.map((revision) => ({
+              value: revision.revisionId,
+              label: t("datasets.revisionSummary", {
+                revision: revision.revision,
+                count: revision.itemCount,
+              }),
+            }))}
+          />
         </label>
       </div>
 
       {error === null ? null : (
-        <div className="data-error revision-diff-error" role="alert">
-          <CircleX size={14} />
-          {error}
-        </div>
+        <ErrorAlert message={error} className="revision-diff-error" />
       )}
 
       {diff === null ? null : (
         <>
           <div className="revision-diff-summary">
-            <span className="added">{diff.addedCount} added</span>
-            <span className="removed">{diff.removedCount} removed</span>
-            <span className="changed">{diff.changedCount} changed</span>
-            <span>{diff.unchangedCount} unchanged</span>
+            <span className="added">
+              {t("datasets.added", { count: diff.addedCount })}
+            </span>
+            <span className="removed">
+              {t("datasets.removed", { count: diff.removedCount })}
+            </span>
+            <span className="changed">
+              {t("datasets.changed", { count: diff.changedCount })}
+            </span>
+            <span>
+              {t("datasets.unchanged", { count: diff.unchangedCount })}
+            </span>
           </div>
           <div className="revision-diff-list">
             {diff.items
               .filter((item) => item.status !== "unchanged")
               .map((item) => (
-                <button
+                <Button
+                  variant="ghost"
                   className={`${item.status} ${
                     selectedCase?.caseId === item.caseId ? "selected" : ""
                   }`}
@@ -216,17 +232,19 @@ export function DatasetRevisionDiffPanel({
                     <small>
                       {item.changes.length === 0
                         ? item.status
-                        : item.changes.map(changeLabel).join(" · ")}
+                        : item.changes
+                            .map((change) => changeLabel(change, t))
+                            .join(" · ")}
                     </small>
                   </span>
                   <span className={`revision-change-status ${item.status}`}>
-                    {item.status}
+                    {t(`datasets.status.${item.status}` as TranslationKey)}
                   </span>
-                </button>
+                </Button>
               ))}
             {diff.changedCount + diff.addedCount + diff.removedCount === 0 ? (
               <p className="revision-diff-empty">
-                No case changes between these revisions.
+                {t("datasets.noChanges")}
               </p>
             ) : null}
           </div>
@@ -237,40 +255,40 @@ export function DatasetRevisionDiffPanel({
                   <strong>{selectedCase.caseId}</strong>
                   <small>
                     {contentLoading
-                      ? "Loading captured content…"
-                      : "Baseline and candidate snapshot content"}
+                      ? t("datasets.loadingCaptured")
+                      : t("datasets.snapshotComparison")}
                   </small>
                 </div>
               </div>
               {contents === null ? null : (
                 <>
                   <ContentComparison
-                    label="Input"
+                    label={t("datasets.input")}
                     baseline={contents.baseline.input}
                     candidate={contents.candidate.input}
                   />
                   <ContentComparison
-                    label="Baseline output"
+                    label={t("datasets.baselineOutput")}
                     baseline={contents.baseline.baselineOutput}
                     candidate={contents.candidate.baselineOutput}
                   />
                   <ContentComparison
-                    label="Expected output"
+                    label={t("datasets.expectedOutput")}
                     baseline={contents.baseline.expectedOutput}
                     candidate={contents.candidate.expectedOutput}
                   />
                   {selectedCase.baseline?.expectedBehavior !==
                     selectedCase.candidate?.expectedBehavior && (
                     <div className="expected-behavior-diff">
-                      <span>Expected behavior</span>
+                      <span>{t("datasets.expectedBehavior")}</span>
                       <div>
                         <pre>
                           {selectedCase.baseline?.expectedBehavior ??
-                            "Not specified"}
+                            t("datasets.notSpecified")}
                         </pre>
                         <pre>
                           {selectedCase.candidate?.expectedBehavior ??
-                            "Not specified"}
+                            t("datasets.notSpecified")}
                         </pre>
                       </div>
                     </div>
@@ -294,6 +312,7 @@ function ContentComparison({
   baseline: TextContent;
   candidate: TextContent;
 }) {
+  const { t } = useI18n();
   if (
     baseline.error === null &&
     candidate.error === null &&
@@ -305,8 +324,8 @@ function ContentComparison({
     <div className="revision-content-row">
       <span>{label}</span>
       <div>
-        <pre>{displayText(baseline)}</pre>
-        <pre>{displayText(candidate)}</pre>
+        <pre>{displayText(baseline, t)}</pre>
+        <pre>{displayText(candidate, t)}</pre>
       </div>
     </div>
   );
@@ -342,27 +361,33 @@ async function loadText(contentId: string | null): Promise<TextContent> {
   }
 }
 
-function displayText(content: TextContent): string {
+function displayText(
+  content: TextContent,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   if (content.error !== null) {
     return content.error;
   }
-  return content.text ?? "Not present";
+  return content.text ?? t("datasets.notPresent");
 }
 
-function changeLabel(change: DatasetRevisionChangeKind): string {
+function changeLabel(
+  change: DatasetRevisionChangeKind,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   switch (change) {
     case "case_metadata":
-      return "Case metadata";
+      return t("datasets.change.caseMetadata");
     case "input_content":
-      return "Input";
+      return t("datasets.change.input");
     case "baseline_output":
-      return "Baseline output";
+      return t("datasets.change.baselineOutput");
     case "expected_output":
-      return "Expected output";
+      return t("datasets.change.expectedOutput");
     case "expected_behavior":
-      return "Expected behavior";
+      return t("datasets.change.expectedBehavior");
     case "tags":
-      return "Tags";
+      return t("datasets.change.tags");
   }
 }
 

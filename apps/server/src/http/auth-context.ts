@@ -47,6 +47,7 @@ export function meResponse(principal: HumanPrincipal): MeResponse {
     subject: principal.subject,
     displayName: principal.displayName,
     email: principal.email,
+    avatarUrl: principal.avatarUrl ?? null,
     role: principal.role,
     canViewContent: canViewContent(principal.role),
     canReview: canReview(principal.role),

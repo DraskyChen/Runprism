@@ -27,7 +27,8 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
     async list() {
       const result = await pool.query<DatasetSummaryRow>(
         `select
-          d.id as dataset_id, d.name, d.description,
+          d.id as dataset_id, d.name, d.description, d.metadata,
+          d.input_schema, d.expected_output_schema,
           latest.revision as latest_revision,
           coalesce(latest.item_count, 0)::integer as item_count,
           d.created_by_name, d.created_at, d.updated_at
@@ -50,7 +51,8 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
     async get(datasetId) {
       const datasetResult = await pool.query<DatasetSummaryRow>(
         `select
-          d.id as dataset_id, d.name, d.description,
+          d.id as dataset_id, d.name, d.description, d.metadata,
+          d.input_schema, d.expected_output_schema,
           latest.revision as latest_revision,
           coalesce(latest.item_count, 0)::integer as item_count,
           d.created_by_name, d.created_at, d.updated_at
@@ -168,17 +170,27 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         const result = await pool.query<DatasetSummaryRow>(
           `with inserted as (
             insert into datasets (
-              name, description, created_by_subject, created_by_name
-            ) values ($1, $2, $3, $4)
+              name, description, metadata, input_schema,
+              expected_output_schema, created_by_subject, created_by_name
+            ) values ($1, $2, $3, $4, $5, $6, $7)
             returning *
           )
           select
-            id as dataset_id, name, description, null::integer as latest_revision,
+            id as dataset_id, name, description, metadata,
+            input_schema, expected_output_schema,
+            null::integer as latest_revision,
             0::integer as item_count, created_by_name, created_at, updated_at
           from inserted`,
           [
             input.name,
             input.description,
+            JSON.stringify(input.metadata),
+            input.inputSchema === null
+              ? null
+              : JSON.stringify(input.inputSchema),
+            input.expectedOutputSchema === null
+              ? null
+              : JSON.stringify(input.expectedOutputSchema),
             principal.subject,
             principal.displayName,
           ],
@@ -327,12 +339,20 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         await client.query("begin");
         const createdDataset = await client.query<{ id: string }>(
           `insert into datasets (
-            name, description, created_by_subject, created_by_name
-          ) values ($1, $2, $3, $4)
+            name, description, metadata, input_schema,
+            expected_output_schema, created_by_subject, created_by_name
+          ) values ($1, $2, $3, $4, $5, $6, $7)
           returning id`,
           [
             dataset.name,
             dataset.description,
+            JSON.stringify(dataset.metadata),
+            dataset.inputSchema === null
+              ? null
+              : JSON.stringify(dataset.inputSchema),
+            dataset.expectedOutputSchema === null
+              ? null
+              : JSON.stringify(dataset.expectedOutputSchema),
             principal.subject,
             principal.displayName,
           ],
@@ -459,6 +479,9 @@ interface DatasetSummaryRow {
   dataset_id: string;
   name: string;
   description: string | null;
+  metadata: unknown;
+  input_schema: unknown;
+  expected_output_schema: unknown;
   latest_revision: number | null;
   item_count: number;
   created_by_name: string;
@@ -520,12 +543,31 @@ function mapDatasetSummary(row: DatasetSummaryRow): DatasetSummary {
     datasetId: row.dataset_id,
     name: row.name,
     description: row.description,
+    metadata: normalizeMetadataRow(row.metadata),
+    inputSchema: normalizeNullableObjectRow(row.input_schema),
+    expectedOutputSchema: normalizeNullableObjectRow(
+      row.expected_output_schema,
+    ),
     latestRevision: row.latest_revision,
     itemCount: row.item_count,
     createdBy: row.created_by_name,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+function normalizeMetadataRow(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function normalizeNullableObjectRow(
+  value: unknown,
+): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 function mapRevisionSummary(

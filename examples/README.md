@@ -1,8 +1,20 @@
 # Runprism SDK 示例
 
-这些示例演示一个已有 Agent 如何接入 Runprism SDK。模型和工具调用使用带延迟的本地模拟，不会请求外部模型 API。
+这些示例演示已有 Agent 如何接入 Runprism SDK。主目录只包含 Coding
+和 Support 两类 Agent；`capabilities/` 存放可复用的单项能力夹具。
+所有 Agent 的决策都通过 `DEEPSEEK_API_KEY` 调用真实 DeepSeek 模型。
+搜索、文件、订单和账单等工具仍然使用可重复的本地夹具，方便稳定复现
+Trace；模型、Token 和费用数据来自真实响应。
 
 ## 启动依赖
+
+在仓库根目录的 `.env` 配置：
+
+```dotenv
+DEEPSEEK_API_KEY=your-key
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-flash
+```
 
 ```bash
 pnpm infra:up
@@ -26,32 +38,37 @@ http://127.0.0.1:4318/v1/traces
 
 ## TypeScript
 
-运行全部示例：
+运行全部主 Agent：
 
 ```bash
 pnpm examples:ts
 ```
 
-`pnpm examples:ts` 只运行不需要密钥的模拟示例，不会自动调用 DeepSeek。
-
-只运行一个示例：
+只运行一个 Agent：
 
 ```bash
-pnpm --filter @runprism/example-typescript start:refund
-pnpm --filter @runprism/example-typescript start:tool-failure
-pnpm --filter @runprism/example-typescript start:retrieval
-pnpm --filter @runprism/example-typescript start:multi-agent
+pnpm --filter @runprism/example-typescript start:coding-agent
+pnpm --filter @runprism/example-typescript start:support-agent
 ```
 
-| 示例 | 内容 |
+| Agent | 内容 |
 | --- | --- |
-| `refund` | Agent 运行、两次 LLM 调用、两个成功工具 |
-| `tool-failure` | 工具超时、错误分类、失败后的恢复回复 |
-| `retrieval` | RAG 检索、文档 ID、分数和生成调用 |
-| `multi-agent` | 主 Agent、子 Agent、子 Agent 内的工具和 LLM |
-| `deepseek` | 真实 DeepSeek API、真实 token 和 finish reason |
+| `coding-agent` | 端到端修复失败测试：ReAct、仓库检索、工具失败恢复、测试和子 Agent 审查 |
+| `support-agent` | 端到端客服处理：客户查询、订阅检查、退款政策、失败重试和合规审查 |
 
 入口：[typescript/src/cli.ts](typescript/src/cli.ts)
+
+ReAct 是共享执行循环，不是示例分类。TypeScript 使用
+[react-loop.ts](typescript/src/react-loop.ts)，Python 使用
+[react_loop.py](python/react_loop.py)。
+
+底层能力夹具位于 [typescript/src/capabilities](typescript/src/capabilities)：
+
+```bash
+pnpm examples:ts:capabilities
+pnpm --filter @runprism/example-typescript capability:tool-failure
+pnpm --filter @runprism/example-typescript capability:deepseek
+```
 
 ## Python
 
@@ -61,7 +78,7 @@ pnpm --filter @runprism/example-typescript start:multi-agent
 uv sync --project examples/python
 ```
 
-运行全部示例：
+运行全部主 Agent：
 
 ```bash
 pnpm examples:python
@@ -70,38 +87,33 @@ pnpm examples:python
 也可以直接运行单个文件：
 
 ```bash
-uv run --project examples/python python examples/python/refund.py
-uv run --project examples/python python examples/python/tool_failure.py
-uv run --project examples/python python examples/python/async_agent.py
+uv run --project examples/python python examples/python/coding_agent.py
+uv run --project examples/python python examples/python/support_agent.py
 ```
 
-| 示例 | 内容 |
+| Agent | 内容 |
 | --- | --- |
-| `refund.py` | 同步 Agent、LLM 和成功工具 |
-| `tool_failure.py` | 同步工具异常和失败 Trace |
-| `async_agent.py` | `asyncio` 下的 Agent、工具和 LLM Context 传播 |
-| `deepseek.py` | 真实 DeepSeek API、真实 token 和 finish reason |
+| `coding_agent.py` | 仓库检索、文件读取、patch 重试、测试和审查 |
+| `support_agent.py` | 客户、订阅、退款政策、失败重试和合规审查 |
 
-## DeepSeek
-
-在仓库根目录创建 `.env`，不要提交到 Git：
-
-```dotenv
-DEEPSEEK_API_KEY=your-key
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-flash
-```
-
-运行 TypeScript：
+底层能力夹具位于 [python/capabilities](python/capabilities)：
 
 ```bash
-pnpm --filter @runprism/example-typescript start:deepseek
+pnpm examples:python:capabilities
+```
+
+## DeepSeek 遥测样例
+
+运行 TypeScript 的独立 DeepSeek 完成调用样例：
+
+```bash
+pnpm --filter @runprism/example-typescript capability:deepseek
 ```
 
 运行 Python：
 
 ```bash
-uv run --project examples/python python examples/python/deepseek.py
+uv run --directory examples/python python -m capabilities.deepseek
 ```
 
 DeepSeek 当前官方 OpenAI-compatible 模型名包括 `deepseek-flash` 和

@@ -4,7 +4,7 @@ import {
   CircleX,
   Clock3,
   Gauge,
-  RefreshCw,
+  SlidersHorizontal,
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -27,119 +27,148 @@ import {
   type DashboardFilters,
 } from "./model.js";
 import { useDashboard } from "./useDashboard.js";
+import {
+  useI18n,
+  type Locale,
+  type TranslationKey,
+} from "../../i18n.js";
+import {
+  SelectControl,
+  TextField,
+} from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { Badge } from "@/components/ui/badge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 export function DashboardPage({
   onDrilldown,
 }: {
   onDrilldown: (drilldown: DashboardDrilldown) => void;
 }) {
+  const { locale, t } = useI18n();
   const dashboard = useDashboard();
   const overview = dashboard.overview;
   const summary = overview?.summary;
 
   return (
     <div className="page dashboard-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Analytics</p>
-          <h1>Dashboards</h1>
-          <p>
-            Cost, quality signals, latency, and failures across every agent run.
-          </p>
-        </div>
-        <button
-          className="button secondary compact"
-          type="button"
-          onClick={() => void dashboard.refresh()}
-          disabled={dashboard.loading}
-        >
-          <RefreshCw size={14} />
-          {dashboard.loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
-
       <DashboardFiltersBar
         filters={dashboard.filters}
         setFilter={dashboard.setFilter}
       />
 
       {dashboard.error === null ? null : (
-        <div className="data-error" role="alert">
-          <CircleX size={15} />
-          {dashboard.error}
-        </div>
+        <ErrorAlert message={dashboard.error} />
       )}
 
       {summary === undefined ? (
-        <div className="detail-loading">Loading operational metrics…</div>
+        <div className="detail-loading">{t("dashboard.loading")}</div>
       ) : (
         <>
           <section className="metrics-strip dashboard-kpis">
             <Metric
               icon={<Activity size={16} />}
-              label="Trace volume"
+              label={t("dashboard.traceVolume")}
               value={summary.traceCount.toLocaleString()}
-              detail={`${summary.finalizedTraceCount.toLocaleString()} finalized`}
+              detail={t("dashboard.finalized", {
+                count: summary.finalizedTraceCount.toLocaleString(),
+              })}
             />
             <Metric
               icon={<CircleCheck size={16} />}
-              label="Success rate"
+              label={t("dashboard.successRate")}
               value={formatPercent(summary.successRate)}
-              detail={`${summary.statusCounts.failed} failed · ${summary.statusCounts.timeout} timeout`}
+              detail={t("dashboard.failedTimeout", {
+                failed: summary.statusCounts.failed,
+                timeout: summary.statusCounts.timeout,
+              })}
             />
             <Metric
               icon={<Gauge size={16} />}
-              label="Trace cost"
+              label={t("dashboard.traceCost")}
               value={formatCost(summary.costMicros)}
-              detail={`${summary.inputTokens.toLocaleString()} in · ${summary.outputTokens.toLocaleString()} out`}
+              detail={t("dashboard.tokens", {
+                input: summary.inputTokens.toLocaleString(),
+                output: summary.outputTokens.toLocaleString(),
+              })}
             />
             <Metric
               icon={<Clock3 size={16} />}
-              label="P95 latency"
+              label={t("dashboard.p95")}
               value={
                 summary.p95LatencyMs === null
                   ? "—"
                   : `~${formatDuration(summary.p95LatencyMs)}`
               }
-              detail="estimated · sealed complete"
+              detail={t("dashboard.estimatedSealed")}
             />
             <Metric
               icon={<Wrench size={16} />}
-              label="Tool error rate"
+              label={t("dashboard.toolErrorRate")}
               value={formatPercent(summary.toolErrorRate)}
-              detail="runs with tool calls"
+              detail={t("dashboard.toolCallRuns")}
             />
           </section>
 
-          {overview === null ? null : (
-            <DashboardCharts
-              overview={overview}
+          <div className="dashboard-panel-grid">
+            {overview === null ? null : (
+              <DashboardCharts
+                overview={overview}
+                filters={dashboard.filters}
+                onDrilldown={onDrilldown}
+              />
+            )}
+
+            <BreakdownPanel
+              dimension={dashboard.dimension}
+              setDimension={dashboard.setDimension}
               filters={dashboard.filters}
+              overview={overview}
+              items={dashboard.breakdown?.items ?? []}
               onDrilldown={onDrilldown}
             />
-          )}
-
-          <BreakdownPanel
-            dimension={dashboard.dimension}
-            setDimension={dashboard.setDimension}
-            filters={dashboard.filters}
-            overview={overview}
-            items={dashboard.breakdown?.items ?? []}
-            onDrilldown={onDrilldown}
-          />
+          </div>
 
           <div className="metrics-freshness">
             <span>
-              Data through{" "}
-              {overview?.scope.dataThrough === null ||
-              overview?.scope.dataThrough === undefined
-                ? "no rollups yet"
-                : formatTimestamp(overview.scope.dataThrough)}
+              {t("dashboard.dataThrough", {
+                time:
+                  overview?.scope.dataThrough === null ||
+                  overview?.scope.dataThrough === undefined
+                    ? t("dashboard.noRollups")
+                    : formatTimestamp(overview.scope.dataThrough, locale),
+              })}
             </span>
             <span>
-              Generated {formatTimestamp(overview?.scope.generatedAt)}
+              {t("dashboard.generated", {
+                time: formatTimestamp(overview?.scope.generatedAt, locale),
+              })}
             </span>
-            <span>Percentiles are estimated from latency histograms.</span>
+            <span>{t("dashboard.percentiles")}</span>
           </div>
         </>
       )}
@@ -157,58 +186,99 @@ function DashboardFiltersBar({
     value: DashboardFilters[Key],
   ) => void;
 }) {
+  const { t } = useI18n();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [
+    filters.appName,
+    filters.model,
+    filters.taskType,
+    filters.promptVersion,
+    filters.serviceVersion,
+  ].filter((value) => value.trim() !== "").length;
+
   return (
-    <section className="dashboard-filters">
-      <Select
-        label="Time"
-        value={filters.timeRange}
-        onChange={(value) =>
-          setFilter("timeRange", value as DashboardFilters["timeRange"])
-        }
-        options={[
-          ["24h", "Last 24 hours"],
-          ["7d", "Last 7 days"],
-          ["30d", "Last 30 days"],
-        ]}
-      />
-      <Select
-        label="Environment"
-        value={filters.environment}
-        onChange={(value) => setFilter("environment", value)}
-        options={[
-          ["all", "All environments"],
-          ["prod", "Production"],
-          ["staging", "Staging"],
-          ["dev", "Development"],
-          ["test", "Test"],
-        ]}
-      />
-      <TextFilter
-        label="Application"
-        value={filters.appName}
-        onChange={(value) => setFilter("appName", value)}
-      />
-      <TextFilter
-        label="Model"
-        value={filters.model}
-        onChange={(value) => setFilter("model", value)}
-      />
-      <TextFilter
-        label="Task"
-        value={filters.taskType}
-        onChange={(value) => setFilter("taskType", value)}
-      />
-      <TextFilter
-        label="Prompt"
-        value={filters.promptVersion}
-        onChange={(value) => setFilter("promptVersion", value)}
-      />
-      <TextFilter
-        label="Service version"
-        value={filters.serviceVersion}
-        onChange={(value) => setFilter("serviceVersion", value)}
-      />
-    </section>
+    <Collapsible
+      className="dashboard-filter-shell"
+      open={filtersOpen}
+      onOpenChange={setFiltersOpen}
+    >
+      <section className="dashboard-filter-bar">
+        <label className="dashboard-filter-field">
+          <span>{t("common.time")}</span>
+          <SelectControl
+            className="dashboard-filter-select"
+            value={filters.timeRange}
+            onValueChange={(value) =>
+              setFilter(
+                "timeRange",
+                value as DashboardFilters["timeRange"],
+              )
+            }
+            options={[
+              { value: "24h", label: t("dashboard.last24") },
+              { value: "7d", label: t("dashboard.last7") },
+              { value: "30d", label: t("dashboard.last30") },
+            ]}
+          />
+        </label>
+        <label className="dashboard-filter-field">
+          <span>{t("common.environment")}</span>
+          <SelectControl
+            className="dashboard-filter-select"
+            value={filters.environment}
+            onValueChange={(value) => setFilter("environment", value)}
+            options={[
+              { value: "all", label: t("common.allEnvironments") },
+              { value: "prod", label: t("common.production") },
+              { value: "staging", label: t("common.staging") },
+              { value: "dev", label: t("common.development") },
+              { value: "test", label: t("common.test") },
+            ]}
+          />
+        </label>
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="dashboard-filter-more"
+            type="button"
+          >
+            <SlidersHorizontal size={14} />
+            {t("dashboard.filters")}
+            {activeFilterCount === 0 ? null : (
+              <Badge variant="secondary">{activeFilterCount}</Badge>
+            )}
+          </Button>
+        </CollapsibleTrigger>
+      </section>
+      <CollapsibleContent className="dashboard-filter-panel">
+        <TextField
+          label={t("common.application")}
+          value={filters.appName}
+          onChange={(value) => setFilter("appName", value)}
+        />
+        <TextField
+          label={t("common.model")}
+          value={filters.model}
+          onChange={(value) => setFilter("model", value)}
+        />
+        <TextField
+          label={t("common.task")}
+          value={filters.taskType}
+          onChange={(value) => setFilter("taskType", value)}
+        />
+        <TextField
+          label={t("common.prompt")}
+          value={filters.promptVersion}
+          onChange={(value) => setFilter("promptVersion", value)}
+        />
+        <TextField
+          label={t("common.serviceVersion")}
+          value={filters.serviceVersion}
+          onChange={(value) => setFilter("serviceVersion", value)}
+        />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -221,17 +291,21 @@ function DashboardCharts({
   filters: DashboardFilters;
   onDrilldown: (drilldown: DashboardDrilldown) => void;
 }) {
+  const { locale, t } = useI18n();
   const series = overview.series;
   return (
     <section className="dashboard-chart-grid">
-      <article className="dashboard-chart status-volume">
+      <Card className="dashboard-chart status-volume">
         <ChartHeading
-          title="Trace volume"
-          detail={`${overview.scope.granularity.replace("_", " ")} buckets`}
+          title={t("dashboard.traceVolume")}
+          detail={t("dashboard.buckets", {
+            granularity: granularityLabel(overview.scope.granularity, t),
+          })}
         />
         <StatusVolumeChart
           series={series}
           granularity={overview.scope.granularity}
+          locale={locale}
           onSelect={(point, status) =>
             onDrilldown(
               drilldownForRange(filters, point.bucketStart, point.bucketEnd, {
@@ -240,28 +314,26 @@ function DashboardCharts({
             )
           }
         />
-        <Legend
-          items={[
-            ["success", "Success"],
-            ["failed", "Failed"],
-            ["other", "Other"],
-          ]}
-        />
-      </article>
+      </Card>
 
-      <article className="dashboard-chart">
-        <ChartHeading title="Cost" detail="trace projection total" />
-        <LineChart
+      <Card className="dashboard-chart">
+        <ChartHeading
+          title={t("dashboard.cost")}
+          detail={t("dashboard.traceProjection")}
+        />
+        <MetricLineChart
           series={[
             {
-              label: "Cost",
-              color: "var(--data-primary)",
+              key: "cost",
+              label: t("dashboard.cost"),
+              color: "var(--dashboard-chart-cost)",
               values: series.map((point) => point.costMicros),
               format: formatCost,
             },
           ]}
           labels={series.map((point) => point.bucketStart)}
           granularity={overview.scope.granularity}
+          locale={locale}
           yAxisLabel="USD"
           onSelect={(index) => {
             const point = series[index];
@@ -272,28 +344,34 @@ function DashboardCharts({
             }
           }}
         />
-      </article>
+      </Card>
 
-      <article className="dashboard-chart">
-        <ChartHeading title="Latency" detail="estimated P50 / P95" />
-        <LineChart
+      <Card className="dashboard-chart">
+        <ChartHeading
+          title={t("dashboard.latency")}
+          detail={t("dashboard.estimatedP50P95")}
+        />
+        <MetricLineChart
           series={[
             {
+              key: "p50",
               label: "P50",
-              color: "var(--success)",
+              color: "var(--dashboard-chart-p50)",
               values: series.map((point) => point.p50LatencyMs),
               format: formatDuration,
             },
             {
+              key: "p95",
               label: "P95",
-              color: "var(--warning, #bd7b00)",
+              color: "var(--dashboard-chart-p95)",
               values: series.map((point) => point.p95LatencyMs),
               format: formatDuration,
             },
           ]}
           labels={series.map((point) => point.bucketStart)}
           granularity={overview.scope.granularity}
-          yAxisLabel="Latency"
+          locale={locale}
+          yAxisLabel={t("dashboard.latency")}
           onSelect={(index) => {
             const point = series[index];
             if (point !== undefined) {
@@ -303,28 +381,27 @@ function DashboardCharts({
             }
           }}
         />
-        <Legend
-          items={[
-            ["success", "P50"],
-            ["warning", "P95"],
-          ]}
-        />
-      </article>
+      </Card>
 
-      <article className="dashboard-chart">
-        <ChartHeading title="Tool error rate" detail="runs with tool calls" />
-        <LineChart
+      <Card className="dashboard-chart">
+        <ChartHeading
+          title={t("dashboard.toolErrorRate")}
+          detail={t("dashboard.toolCallRuns")}
+        />
+        <MetricLineChart
           series={[
             {
-              label: "Tool errors",
-              color: "var(--danger)",
+              key: "toolErrorRate",
+              label: t("dashboard.toolErrors"),
+              color: "var(--dashboard-chart-failed)",
               values: series.map((point) => point.toolErrorRate),
               format: formatPercent,
             },
           ]}
           labels={series.map((point) => point.bucketStart)}
           granularity={overview.scope.granularity}
-          yAxisLabel="Error rate"
+          locale={locale}
+          yAxisLabel={t("dashboard.errorRate")}
           maxValue={1}
           onSelect={(index) => {
             const point = series[index];
@@ -337,7 +414,7 @@ function DashboardCharts({
             }
           }}
         />
-      </article>
+      </Card>
     </section>
   );
 }
@@ -364,32 +441,49 @@ function BreakdownPanel({
   }>;
   onDrilldown: (drilldown: DashboardDrilldown) => void;
 }) {
+  const { t } = useI18n();
   return (
-    <section className="dashboard-breakdown">
+    <Card className="dashboard-breakdown">
       <div className="panel-heading">
         <div>
-          <strong>Distribution</strong>
-          <small>Top values by trace volume</small>
+          <strong>{t("dashboard.distribution")}</strong>
+          <small>{t("dashboard.topValues")}</small>
         </div>
-        <div className="breakdown-tabs">
+        <ToggleGroup
+          className="breakdown-tabs"
+          type="single"
+          size="sm"
+          variant="outline"
+          value={dimension}
+          onValueChange={(value) => {
+            if (
+              value === "app" ||
+              value === "model" ||
+              value === "taskType" ||
+              value === "promptVersion" ||
+              value === "serviceVersion"
+            ) {
+              setDimension(value);
+            }
+          }}
+        >
           {DASHBOARD_DIMENSIONS.map((item) => (
-            <button
-              className={dimension === item.dimension ? "active" : ""}
+            <ToggleGroupItem
               key={item.dimension}
-              type="button"
-              onClick={() => setDimension(item.dimension)}
+              value={item.dimension}
             >
-              {item.label}
-            </button>
+              {dimensionLabel(item.dimension, t)}
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
       {items.length === 0 ? (
-        <p className="empty-copy">No rollup data for this range and filter.</p>
+        <p className="empty-copy">{t("dashboard.noRollupData")}</p>
       ) : (
         <div className="breakdown-list">
           {items.map((item) => (
-            <button
+            <Button
+              variant="ghost"
               key={item.value}
               type="button"
               onClick={() => {
@@ -409,10 +503,13 @@ function BreakdownPanel({
               <span className="breakdown-label">
                 <strong>{item.value}</strong>
                 <small>
-                  {formatPercent(item.toolErrorRate)} tool errors ·{" "}
-                  {item.p95LatencyMs === null
-                    ? "—"
-                    : `${formatDuration(item.p95LatencyMs)} P95`}
+                  {t("dashboard.toolErrorDetail", {
+                    rate: formatPercent(item.toolErrorRate),
+                    p95:
+                      item.p95LatencyMs === null
+                        ? "—"
+                        : formatDuration(item.p95LatencyMs),
+                  })}
                 </small>
               </span>
               <span className="breakdown-value">
@@ -422,151 +519,152 @@ function BreakdownPanel({
               <span className="breakdown-track">
                 <span style={{ width: `${item.traceShare * 100}%` }} />
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
 function StatusVolumeChart({
   series,
   granularity,
+  locale,
   onSelect,
 }: {
   series: MetricsPoint[];
   granularity: MetricsOverviewResponse["scope"]["granularity"];
+  locale: Locale;
   onSelect: (point: MetricsPoint, status?: string) => void;
 }) {
-  const max = Math.max(1, ...series.map((point) => point.traceCount));
-  const ticks = [1, 0.75, 0.5, 0.25, 0];
+  const { t } = useI18n();
+  const chartConfig = {
+    success: {
+      label: t("common.success"),
+      color: "var(--dashboard-chart-success)",
+    },
+    failed: {
+      label: t("common.failed"),
+      color: "var(--dashboard-chart-failed)",
+    },
+    other: {
+      label: t("common.other"),
+      color: "var(--dashboard-chart-other)",
+    },
+  } satisfies ChartConfig;
+  const chartData = series.map((point) => {
+    const failed =
+      point.statusCounts.failed + point.statusCounts.timeout;
+    const success = point.statusCounts.success;
+    return {
+      bucketStart: point.bucketStart,
+      success,
+      failed,
+      other: Math.max(0, point.traceCount - failed - success),
+    };
+  });
   const xTicks = sampleIndexes(series.length);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const hoveredPoint =
-    hoveredIndex === null ? undefined : series[hoveredIndex];
+  const selectPoint = (index: number, status?: string) => {
+    const point = series[index];
+    if (point !== undefined) {
+      onSelect(point, status);
+    }
+  };
+
+  if (series.length === 0) {
+    return <div className="chart-empty">{t("dashboard.noData")}</div>;
+  }
+
   return (
-    <div className="status-volume-frame">
-      <div className="chart-y-axis" aria-hidden="true">
-        {ticks.map((tick) => (
-          <span key={tick}>{Math.round(max * tick)}</span>
-        ))}
-      </div>
-      <div className="status-volume-plot">
-        <div className="chart-horizontal-grid" aria-hidden="true">
-          {ticks.map((tick) => (
-            <span key={tick} />
-          ))}
-        </div>
-        <div className="status-volume-chart">
-          {series.map((point, index) => {
-            const failed =
-              point.statusCounts.failed + point.statusCounts.timeout;
-            const success = point.statusCounts.success;
-            const other = Math.max(0, point.traceCount - failed - success);
-            return (
-              <button
-                key={point.bucketStart}
-                type="button"
-                title={`${formatTimestamp(point.bucketStart)}: ${point.traceCount} traces`}
-                className={hoveredIndex === index ? "hovered" : ""}
-                style={{
-                  height: `${Math.max(2, (point.traceCount / max) * 100)}%`,
-                }}
-                onClick={() => onSelect(point)}
-                onMouseEnter={() => setHoveredIndex(index)}
-                onMouseLeave={() => setHoveredIndex(null)}
-                onFocus={() => setHoveredIndex(index)}
-                onBlur={() => setHoveredIndex(null)}
-              >
-                <span
-                  className="failed"
-                  style={{ flexGrow: failed }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelect(point, "failed");
-                  }}
-                />
-                <span
-                  className="success"
-                  style={{ flexGrow: success }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelect(point, "success");
-                  }}
-                />
-                <span className="other" style={{ flexGrow: other }} />
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="chart-x-axis">
-        {xTicks.map((index) => {
-          const point = series[index];
-          return (
-            <span key={index}>
-              {point === undefined
-                ? ""
-                : formatBucketLabel(point.bucketStart, granularity)}
-            </span>
-          );
-        })}
-      </div>
-      <span className="chart-axis-title">Trace count</span>
-      <span className="chart-time-title">Time</span>
-      {hoveredPoint === undefined || hoveredIndex === null ? null : (
-        <div
-          className="chart-tooltip status-tooltip"
-          role="tooltip"
-          style={{
-            left: `${Math.min(
-              78,
-              Math.max(22, ((hoveredIndex + 0.5) / series.length) * 100),
-            )}%`,
-          }}
-        >
-          <strong>{formatTimestamp(hoveredPoint.bucketStart)}</strong>
-          <TooltipValue
-            color="var(--text)"
-            label="Total"
-            value={hoveredPoint.traceCount.toLocaleString()}
-          />
-          <TooltipValue
-            color="var(--data-fill)"
-            label="Success"
-            value={hoveredPoint.statusCounts.success.toLocaleString()}
-          />
-          <TooltipValue
-            color="var(--danger)"
-            label="Failed"
-            value={hoveredPoint.statusCounts.failed.toLocaleString()}
-          />
-          <TooltipValue
-            color="var(--warning, #bd7b00)"
-            label="Partial / other"
-            value={(
-              hoveredPoint.statusCounts.partial +
-              hoveredPoint.statusCounts.cancelled +
-              hoveredPoint.statusCounts.timeout +
-              hoveredPoint.statusCounts.unknown
-            ).toLocaleString()}
-          />
-        </div>
-      )}
-    </div>
+    <ChartContainer
+      config={chartConfig}
+      className="aspect-auto h-[216px] w-full"
+    >
+      <BarChart
+        accessibilityLayer
+        data={chartData}
+        margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
+      >
+        <CartesianGrid vertical={false} strokeDasharray="3 5" />
+        <XAxis
+          dataKey="bucketStart"
+          ticks={xTicks
+            .map((index) => series[index]?.bucketStart)
+            .filter((value): value is string => value !== undefined)}
+          tickFormatter={(value) =>
+            formatBucketLabel(String(value), granularity, locale)
+          }
+          tickLine={false}
+          axisLine={false}
+          tickMargin={8}
+          interval={0}
+          padding={{ left: 10, right: 10 }}
+        />
+        <YAxis
+          width={42}
+          allowDecimals={false}
+          tickCount={5}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={4}
+        />
+        <ChartTooltip
+          cursor={{ fill: "var(--surface-hover)" }}
+          content={
+            <ChartTooltipContent
+              indicator="dot"
+              labelFormatter={(value) =>
+                formatTimestamp(String(value), locale)
+              }
+            />
+          }
+        />
+        <ChartLegend
+          content={
+            <ChartLegendContent className="pt-1 text-caption" />
+          }
+        />
+        <Bar
+          dataKey="success"
+          stackId="status"
+          fill="var(--color-success)"
+          maxBarSize={24}
+          radius={[2, 2, 0, 0]}
+          onClick={(_entry, index) => selectPoint(index, "success")}
+        />
+        <Bar
+          dataKey="failed"
+          stackId="status"
+          fill="var(--color-failed)"
+          maxBarSize={24}
+          radius={[2, 2, 0, 0]}
+          onClick={(_entry, index) => selectPoint(index, "failed")}
+        />
+        <Bar
+          dataKey="other"
+          stackId="status"
+          fill="var(--color-other)"
+          maxBarSize={24}
+          radius={[2, 2, 0, 0]}
+          onClick={(_entry, index) => selectPoint(index)}
+        />
+      </BarChart>
+    </ChartContainer>
   );
 }
 
-function LineChart({
+function MetricLineChart({
   series,
   labels,
   granularity,
+  locale,
   yAxisLabel,
   maxValue,
   onSelect,
 }: {
   series: Array<{
+    key: string;
     label: string;
     color: string;
     values: Array<number | null>;
@@ -574,227 +672,145 @@ function LineChart({
   }>;
   labels: string[];
   granularity: MetricsOverviewResponse["scope"]["granularity"];
+  locale: Locale;
   yAxisLabel: string;
   maxValue?: number;
   onSelect: (index: number) => void;
 }) {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const { t } = useI18n();
   const values = series.flatMap((item) =>
     item.values.filter((value): value is number => value !== null),
   );
-  const max = maxValue ?? Math.max(1, ...values);
   const count = Math.max(1, labels.length || series[0]?.values.length || 1);
-  const width = 680;
-  const height = 220;
-  const plotLeft = 70;
-  const plotRight = 648;
-  const plotTop = 14;
-  const plotBottom = 174;
-  const x = (index: number) =>
-    plotLeft +
-    (index / Math.max(1, count - 1)) * (plotRight - plotLeft);
-  const y = (value: number) =>
-    plotBottom -
-    (value / max) * (plotBottom - plotTop);
-  const ticks = [1, 0.75, 0.5, 0.25, 0];
   const xTicks = sampleIndexes(count);
   const formatter = series[0]?.format ?? ((value) => String(value));
   const active = values.length > 0;
+  const chartConfig: ChartConfig = Object.fromEntries(
+    series.map((item) => [
+      item.key,
+      { label: item.label, color: item.color },
+    ]),
+  );
+  const chartData = labels.map((bucketStart, index) => ({
+    bucketStart,
+    ...Object.fromEntries(
+      series.map((item) => [item.key, item.values[index] ?? null]),
+    ),
+  }));
 
   if (!active) {
-    return <div className="chart-empty">No data in this range</div>;
+    return <div className="chart-empty">{t("dashboard.noData")}</div>;
   }
 
   return (
-    <div className="line-chart-frame">
-      <svg
-        className="metric-line-chart"
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={series.map((item) => item.label).join(", ")}
-        onMouseLeave={() => setHoveredIndex(null)}
+    <ChartContainer
+      config={chartConfig}
+      className="aspect-auto h-[220px] w-full"
+      aria-label={`${yAxisLabel} · ${t("common.time")}`}
+    >
+      <LineChart
+        accessibilityLayer
+        data={chartData}
+        margin={{ top: 10, right: 6, left: 0, bottom: 0 }}
+        onClick={(state) => {
+          const activeIndex =
+            state.activeTooltipIndex ?? state.activeIndex;
+          const index =
+            activeIndex === null || activeIndex === undefined
+              ? Number.NaN
+              : typeof activeIndex === "number"
+              ? activeIndex
+              : Number(activeIndex);
+          if (
+            Number.isInteger(index) &&
+            chartData[index] !== undefined
+          ) {
+            onSelect(index);
+          }
+        }}
       >
-      {ticks.map((tick) => {
-        const yPosition = y(max * tick);
-        return (
-          <g key={tick}>
-            <line
-              x1={plotLeft}
-              x2={plotRight}
-              y1={yPosition}
-              y2={yPosition}
-              className="chart-grid-line"
-            />
-            <text
-              x={plotLeft - 10}
-              y={yPosition + 3}
-              textAnchor="end"
-              className="chart-axis-label"
-            >
-              {formatter(max * tick)}
-            </text>
-          </g>
-        );
-      })}
-      <line
-        x1={plotLeft}
-        x2={plotLeft}
-        y1={plotTop}
-        y2={plotBottom}
-        className="chart-axis-line"
-      />
-      <line
-        x1={plotLeft}
-        x2={plotRight}
-        y1={plotBottom}
-        y2={plotBottom}
-        className="chart-axis-line"
-      />
-      {Array.from({ length: count }, (_, index) => {
-        const spacing = (plotRight - plotLeft) / Math.max(1, count - 1);
-        const bandStart =
-          index === 0 ? plotLeft : x(index) - spacing / 2;
-        const bandEnd =
-          index === count - 1 ? plotRight : x(index) + spacing / 2;
-        return (
-          <rect
-            key={`hover-${index}`}
-            x={bandStart}
-            y={plotTop}
-            width={Math.max(1, bandEnd - bandStart)}
-            height={plotBottom - plotTop}
-            fill="transparent"
-            className="chart-hover-band"
-            onMouseEnter={() => setHoveredIndex(index)}
-            onFocus={() => setHoveredIndex(index)}
-            onClick={() => onSelect(index)}
-          />
-        );
-      })}
-      {hoveredIndex === null ? null : (
-        <line
-          x1={x(hoveredIndex)}
-          x2={x(hoveredIndex)}
-          y1={plotTop}
-          y2={plotBottom}
-          className="chart-hover-line"
+        <CartesianGrid vertical={false} strokeDasharray="3 5" />
+        <XAxis
+          dataKey="bucketStart"
+          ticks={xTicks
+            .map((index) => labels[index])
+            .filter((value): value is string => value !== undefined)}
+          tickFormatter={(value) =>
+            formatBucketLabel(String(value), granularity, locale)
+          }
+          tickLine={false}
+          axisLine={false}
+          tickMargin={8}
+          interval={0}
+          padding={{ left: 10, right: 10 }}
         />
-      )}
-      {series.map((item) => {
-        const points = item.values
-          .map((value, index) =>
-            value === null ? null : `${x(index)},${y(value)}`,
-          )
-          .filter((point): point is string => point !== null)
-          .join(" ");
-        return (
-          <g key={item.label}>
-            <polyline
-              points={points}
-              fill="none"
-              stroke={item.color}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            {item.values.map((value, index) =>
-              value === null ? null : (
-                <g
-                  key={`${item.label}-${index}`}
-                  role="button"
-                  tabIndex={0}
-                  className="chart-point"
-                  onClick={() => onSelect(index)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      onSelect(index);
-                    }
-                  }}
-                >
-                  <circle cx={x(index)} cy={y(value)} r="7" opacity="0" />
-                  <circle
-                    cx={x(index)}
-                    cy={y(value)}
-                    r={hoveredIndex === index ? "4.5" : "3"}
-                    fill={item.color}
-                    stroke={
-                      hoveredIndex === index ? "var(--surface)" : "none"
-                    }
-                    strokeWidth="1.5"
-                  />
-                </g>
-              ),
-            )}
-          </g>
-        );
-      })}
-      {xTicks.map((index) => {
-        const label = labels[index];
-        return (
-          <text
-            key={index}
-            x={x(index)}
-            y={plotBottom + 18}
-            textAnchor={
-              index === 0
-                ? "start"
-                : index === count - 1
-                  ? "end"
-                  : "middle"
-            }
-            className="chart-axis-label"
-          >
-            {label === undefined
-              ? ""
-              : formatBucketLabel(label, granularity)}
-          </text>
-        );
-      })}
-      <text
-        x="15"
-        y={(plotTop + plotBottom) / 2}
-        transform={`rotate(-90 15 ${(plotTop + plotBottom) / 2})`}
-        textAnchor="middle"
-        className="chart-axis-title"
-      >
-        {yAxisLabel}
-      </text>
-      <text
-        x={plotRight}
-        y="214"
-        textAnchor="end"
-        className="chart-axis-title"
-      >
-        Time
-      </text>
-      </svg>
-      {hoveredIndex === null ? null : (
-        <div
-          className="chart-tooltip line-tooltip"
-          role="tooltip"
-          style={{
-            left: `${Math.min(76, Math.max(24, (x(hoveredIndex) / width) * 100))}%`,
+        <YAxis
+          width={64}
+          domain={
+            maxValue === undefined ? [0, "auto"] : [0, maxValue]
+          }
+          tickFormatter={(value) => formatter(Number(value))}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={4}
+        />
+        <ChartTooltip
+          cursor={{
+            stroke: "var(--border-strong)",
+            strokeDasharray: "3 3",
           }}
-        >
-          <strong>
-            {formatBucketLabel(labels[hoveredIndex] ?? "", granularity)}
-          </strong>
-          {series.map((item) => (
-            <TooltipValue
-              key={item.label}
-              color={item.color}
-              label={item.label}
-              value={
-                item.values[hoveredIndex] === null ||
-                item.values[hoveredIndex] === undefined
-                  ? "—"
-                  : item.format(item.values[hoveredIndex])
+          content={
+            <ChartTooltipContent
+              indicator="line"
+              labelFormatter={(value) =>
+                formatTimestamp(String(value), locale)
               }
+              formatter={(value, name) => {
+                const item = series.find(
+                  (candidate) => candidate.key === String(name),
+                );
+                const numericValue =
+                  typeof value === "number" ? value : Number(value);
+                return (
+                  <TooltipValue
+                    color={item?.color ?? "var(--text-muted)"}
+                    label={item?.label ?? String(name)}
+                    value={
+                      item === undefined || !Number.isFinite(numericValue)
+                        ? "—"
+                        : item.format(numericValue)
+                    }
+                  />
+                );
+              }}
             />
-          ))}
-        </div>
-      )}
-    </div>
+          }
+        />
+        {series.map((item) => (
+          <Line
+            key={item.key}
+            dataKey={item.key}
+            type="monotone"
+            stroke={`var(--color-${item.key})`}
+            strokeWidth={2.5}
+            dot={false}
+            activeDot={{
+              r: 4,
+              stroke: "var(--surface)",
+              strokeWidth: 1.5,
+            }}
+            connectNulls
+          />
+        ))}
+        {series.length === 1 ? null : (
+          <ChartLegend
+            content={
+              <ChartLegendContent className="pt-1 text-caption" />
+            }
+          />
+        )}
+      </LineChart>
+    </ChartContainer>
   );
 }
 
@@ -822,61 +838,6 @@ function ChartHeading({ title, detail }: { title: string; detail: string }) {
       <strong>{title}</strong>
       <small>{detail}</small>
     </div>
-  );
-}
-
-function Legend({ items }: { items: Array<[string, string]> }) {
-  return (
-    <div className="chart-legend">
-      {items.map(([tone, label]) => (
-        <span key={tone}>
-          <i className={tone} />
-          {label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function Select({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<[string, string]>;
-}) {
-  return (
-    <label className="select-field">
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map(([optionValue, optionLabel]) => (
-          <option key={optionValue} value={optionValue}>
-            {optionLabel}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function TextFilter({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="text-filter">
-      <span>{label}</span>
-      <input value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
   );
 }
 
@@ -931,11 +892,14 @@ function formatPercent(value: number | null): string {
   return value === null ? "—" : `${Math.round(value * 1000) / 10}%`;
 }
 
-function formatTimestamp(value: string | undefined): string {
+function formatTimestamp(
+  value: string | undefined,
+  locale: Locale,
+): string {
   if (value === undefined) {
     return "—";
   }
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
@@ -948,19 +912,45 @@ function formatTimestamp(value: string | undefined): string {
 function formatBucketLabel(
   value: string,
   granularity: MetricsOverviewResponse["scope"]["granularity"],
+  locale: Locale,
 ): string {
-  return new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "2-digit",
+  return new Intl.DateTimeFormat(locale, {
     ...(granularity === "day"
-      ? {}
-      : {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
+      ? { month: "short", day: "2-digit" }
+      : { hour: "2-digit", minute: "2-digit", hour12: false }),
     timeZone: "Asia/Shanghai",
   }).format(new Date(value));
+}
+
+function granularityLabel(
+  granularity: MetricsOverviewResponse["scope"]["granularity"],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  switch (granularity) {
+    case "day":
+      return t("dashboard.daily");
+    case "hour":
+      return t("dashboard.hourly");
+    default:
+      return t("dashboard.minutely");
+  }
+}
+
+function dimensionLabel(
+  dimension: MetricsDimension,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const key: TranslationKey =
+    dimension === "app"
+      ? "dimension.application"
+      : dimension === "model"
+        ? "dimension.model"
+        : dimension === "taskType"
+          ? "dimension.task"
+          : dimension === "promptVersion"
+            ? "dimension.prompt"
+            : "dimension.service";
+  return t(key);
 }
 
 function sampleIndexes(length: number): number[] {

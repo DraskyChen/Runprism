@@ -42,6 +42,9 @@ export interface DatasetTraceSnapshot {
 export interface NormalizedDatasetCreate {
   name: string;
   description: string | null;
+  metadata: Record<string, unknown>;
+  inputSchema: Record<string, unknown> | null;
+  expectedOutputSchema: Record<string, unknown> | null;
 }
 
 export interface NormalizedDatasetItem {
@@ -909,7 +912,17 @@ function normalizeDatasetCreate(
   }
   const name = requiredText(input.name, "name", 120);
   const description = optionalText(input.description, "description", 2000);
-  return { name, description };
+  const metadata = normalizeMetadata(input.metadata);
+  return {
+    name,
+    description,
+    metadata,
+    inputSchema: normalizeOptionalObject(input.inputSchema, "inputSchema"),
+    expectedOutputSchema: normalizeOptionalObject(
+      input.expectedOutputSchema,
+      "expectedOutputSchema",
+    ),
+  };
 }
 
 function normalizeRevisionInput(
@@ -993,10 +1006,61 @@ function normalizeImportInput(
         ...(input.target.description === undefined
           ? {}
           : { description: input.target.description }),
+        ...(input.target.metadata === undefined
+          ? {}
+          : { metadata: input.target.metadata }),
+        ...(input.target.inputSchema === undefined
+          ? {}
+          : { inputSchema: input.target.inputSchema }),
+        ...(input.target.expectedOutputSchema === undefined
+          ? {}
+          : {
+              expectedOutputSchema: input.target.expectedOutputSchema,
+            }),
       }),
     },
     revision,
   };
+}
+
+function normalizeMetadata(value: unknown): Record<string, unknown> {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new DatasetValidationError("metadata must be a JSON object");
+  }
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    throw new DatasetValidationError("metadata must be JSON-serializable");
+  }
+  if (Buffer.byteLength(encoded, "utf8") > 16_384) {
+    throw new DatasetValidationError(
+      "metadata must be at most 16384 bytes",
+    );
+  }
+  return value as Record<string, unknown>;
+}
+
+function normalizeOptionalObject(
+  value: unknown,
+  field: string,
+): Record<string, unknown> | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new DatasetValidationError(`${field} must be a JSON object`);
+  }
+  const encoded = JSON.stringify(value);
+  if (Buffer.byteLength(encoded, "utf8") > 32_768) {
+    throw new DatasetValidationError(
+      `${field} must be at most 32768 bytes`,
+    );
+  }
+  return value as Record<string, unknown>;
 }
 
 function normalizeRevisionItem(

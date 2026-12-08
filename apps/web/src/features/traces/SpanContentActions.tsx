@@ -2,6 +2,15 @@ import { Check, Clipboard, Download, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 
 import type { TraceSpanView } from "./model.js";
+import { useI18n } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export function SpanContentActions({
   traceId,
@@ -16,6 +25,7 @@ export function SpanContentActions({
   content: string;
   downloadable: boolean;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [confirmDownload, setConfirmDownload] = useState(false);
 
@@ -53,29 +63,37 @@ export function SpanContentActions({
   return (
     <>
       <div className="span-content-actions">
-        <button type="button" onClick={() => void copy()}>
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          onClick={() => void copy()}
+        >
           {copied ? <Check size={12} /> : <Clipboard size={12} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <button type="button" onClick={() => setConfirmDownload(true)}>
+          {copied ? t("content.copied") : t("content.copy")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          onClick={() => setConfirmDownload(true)}
+        >
           <Download size={12} />
-          Download
-        </button>
+          {t("content.download")}
+        </Button>
       </div>
       {confirmDownload ? (
-        <div
-          className="dataset-dialog-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
               setConfirmDownload(false);
             }
           }}
         >
-          <section
-            className="dataset-dialog content-download-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="content-download-title"
+          <DialogContent
+            showCloseButton={false}
+            className="max-h-[calc(100vh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[640px]"
           >
             <header className="dataset-dialog-header">
               <div>
@@ -83,47 +101,55 @@ export function SpanContentActions({
                   <ShieldCheck size={17} />
                 </span>
                 <div>
-                  <h2 id="content-download-title">Download captured content</h2>
-                  <p>
-                    {span.name} · {tab} · {content.length.toLocaleString()} chars
-                  </p>
+                  <DialogTitle>
+                    {t("content.downloadTitle")}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {span.name} ·{" "}
+                    {tab === "input"
+                      ? t("traceDetail.input")
+                      : t("traceDetail.output")}{" "}
+                    ·{" "}
+                    {t("content.chars", {
+                      count: content.length.toLocaleString(),
+                    })}
+                  </DialogDescription>
                 </div>
               </div>
-              <button
-                className="icon-button"
-                type="button"
-                aria-label="Close download confirmation"
-                onClick={() => setConfirmDownload(false)}
-              >
-                <X size={16} />
-              </button>
+              <DialogClose asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("content.close")}
+                >
+                  <X size={16} />
+                </Button>
+              </DialogClose>
             </header>
             <div className="content-download-body">
-              <p>
-                This content was accessed through the audited content endpoint.
-                The downloaded file leaves Runprism access controls and should
-                be stored according to the captured data retention policy.
-              </p>
+              <p>{t("content.auditWarning")}</p>
               <div className="form-actions">
-                <button
-                  className="button secondary compact"
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
                   onClick={() => setConfirmDownload(false)}
                 >
-                  Cancel
-                </button>
-                <button
-                  className="button primary compact"
+                  {t("content.cancel")}
+                </Button>
+                <Button
+                  size="sm"
                   type="button"
                   onClick={download}
                 >
                   <Download size={13} />
-                  Download file
-                </button>
+                  {t("content.downloadFile")}
+                </Button>
               </div>
             </div>
-          </section>
-        </div>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </>
   );

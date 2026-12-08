@@ -1,23 +1,23 @@
 import {
-  CircleX,
+  ArrowLeft,
+  ChevronRight,
   CopyPlus,
   Database,
-  FilePlus2,
   FlaskConical,
-  Layers3,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type {
   DatasetDetail,
+  DatasetItem,
   DatasetRevisionDetail,
   DatasetSummary,
 } from "@runprism/contracts";
 
-import { Metric } from "../traces/TracePrimitives.js";
 import { fetchContentText } from "../../shared/content.js";
 import { DatasetItemPreview } from "./DatasetItemPreview.js";
 import { DatasetRevisionDiffPanel } from "./DatasetRevisionDiffPanel.js";
@@ -28,6 +28,41 @@ import {
   fetchDatasetRevision,
   fetchDatasets,
 } from "./api.js";
+import { useI18n, type TranslationKey } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { SelectControl } from "@/components/ui/field";
+import { TooltipHint } from "@/components/ui/tooltip";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  TablePagination,
+  useTablePagination,
+} from "@/components/ui/table-pagination";
 
 interface RevisionDraft {
   sourceRevisionItemId?: string;
@@ -64,6 +99,7 @@ export function DatasetsPage({
     revisionId: string;
   }) => void;
 }) {
+  const { locale, t } = useI18n();
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSelection?.datasetId ?? null,
@@ -79,6 +115,15 @@ export function DatasetsPage({
   );
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [metadataJson, setMetadataJson] = useState("{}");
+  const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [inputSchemaEnabled, setInputSchemaEnabled] = useState(false);
+  const [inputSchemaJson, setInputSchemaJson] = useState("{}");
+  const [inputSchemaError, setInputSchemaError] = useState<string | null>(null);
+  const [expectedSchemaEnabled, setExpectedSchemaEnabled] = useState(false);
+  const [expectedSchemaJson, setExpectedSchemaJson] = useState("{}");
+  const [expectedSchemaError, setExpectedSchemaError] =
+    useState<string | null>(null);
   const [note, setNote] = useState("");
   const [revisionBaseId, setRevisionBaseId] = useState<string | null>(null);
   const [items, setItems] = useState<RevisionDraft[]>([{ ...EMPTY_ITEM }]);
@@ -87,6 +132,13 @@ export function DatasetsPage({
   const [submitting, setSubmitting] = useState(false);
   const [seedingRevision, setSeedingRevision] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [datasetSearch, setDatasetSearch] = useState("");
+  const [showCreateDataset, setShowCreateDataset] = useState(false);
+  const [showRevisionForm, setShowRevisionForm] = useState(false);
+  const [caseSearch, setCaseSearch] = useState("");
+  const [selectedDatasetIds, setSelectedDatasetIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const loadList = async (preferredId?: string) => {
     setLoading(true);
@@ -98,7 +150,7 @@ export function DatasetsPage({
         (selectedId !== null &&
         next.some((dataset) => dataset.datasetId === selectedId)
           ? selectedId
-          : next[0]?.datasetId ?? null);
+          : null);
       setSelectedId(nextSelected);
       setError(null);
     } catch (loadError) {
@@ -115,9 +167,10 @@ export function DatasetsPage({
       setRevision(nextRevision);
       setSelectedRevisionId(nextRevision.revisionId);
       setSelectedItemId((current) =>
+        current !== null &&
         nextRevision.items.some((item) => item.itemId === current)
           ? current
-          : nextRevision.items[0]?.itemId ?? null,
+          : null,
       );
       setError(null);
     } catch (loadError) {
@@ -165,6 +218,10 @@ export function DatasetsPage({
   }, []);
 
   useEffect(() => {
+    setSelectedDatasetIds(new Set());
+  }, [datasetSearch]);
+
+  useEffect(() => {
     if (selectedId !== null) {
       void loadDetail(selectedId);
     } else {
@@ -175,14 +232,47 @@ export function DatasetsPage({
 
   const submitDataset = async (event: React.FormEvent) => {
     event.preventDefault();
+    const metadata = parseMetadata(metadataJson);
+    if (metadata === null) {
+      setMetadataError(t("datasets.metadataInvalid"));
+      return;
+    }
+    const inputSchema = inputSchemaEnabled
+      ? parseJsonObject(inputSchemaJson)
+      : null;
+    if (inputSchemaEnabled && inputSchema === null) {
+      setInputSchemaError(t("datasets.schemaInvalid"));
+      return;
+    }
+    const expectedOutputSchema = expectedSchemaEnabled
+      ? parseJsonObject(expectedSchemaJson)
+      : null;
+    if (expectedSchemaEnabled && expectedOutputSchema === null) {
+      setExpectedSchemaError(t("datasets.schemaInvalid"));
+      return;
+    }
+    setMetadataError(null);
+    setInputSchemaError(null);
+    setExpectedSchemaError(null);
     setSubmitting(true);
     try {
       const created = await createDataset({
         name,
         description,
+        metadata,
+        ...(inputSchema === null ? {} : { inputSchema }),
+        ...(expectedOutputSchema === null
+          ? {}
+          : { expectedOutputSchema }),
       });
       setName("");
       setDescription("");
+      setMetadataJson("{}");
+      setInputSchemaEnabled(false);
+      setInputSchemaJson("{}");
+      setExpectedSchemaEnabled(false);
+      setExpectedSchemaJson("{}");
+      setShowCreateDataset(false);
       await loadList(created.datasetId);
     } catch (submitError) {
       setError(message(submitError, "Unable to create dataset"));
@@ -222,6 +312,7 @@ export function DatasetsPage({
       setNote("");
       setRevisionBaseId(null);
       setItems([{ ...EMPTY_ITEM }]);
+      setShowRevisionForm(false);
       await loadList(selectedId);
       await loadDetail(selectedId, created.revisionId);
     } catch (submitError) {
@@ -260,7 +351,8 @@ export function DatasetsPage({
       );
       setItems(drafts);
       setRevisionBaseId(revision.revisionId);
-      setNote(`Derived from revision ${revision.revision}`);
+      setNote(t("datasets.derivedNote", { revision: revision.revision }));
+      setShowRevisionForm(true);
       setError(null);
     } catch (seedError) {
       setError(
@@ -273,408 +365,866 @@ export function DatasetsPage({
 
   const selectedItem =
     revision?.items.find((item) => item.itemId === selectedItemId) ?? null;
+  const filteredDatasets = datasets.filter((dataset) =>
+    matchesDatasetSearch(dataset, datasetSearch),
+  );
+  const selectedDatasets = filteredDatasets.filter((dataset) =>
+    selectedDatasetIds.has(dataset.datasetId),
+  );
+  const allDatasetsSelected =
+    filteredDatasets.length > 0 &&
+    filteredDatasets.every((dataset) =>
+      selectedDatasetIds.has(dataset.datasetId),
+    );
+  const filteredCaseItems = (revision?.items ?? []).filter((item) =>
+    matchesCaseSearch(item, caseSearch),
+  );
+  const datasetPagination = useTablePagination(filteredDatasets.length, {
+    resetKey: datasetSearch,
+  });
+  const casePagination = useTablePagination(filteredCaseItems.length, {
+    resetKey: `${selectedRevisionId}:${caseSearch}`,
+  });
+  const pageDatasets = filteredDatasets.slice(
+    datasetPagination.startIndex,
+    datasetPagination.endIndex,
+  );
+  const pageCaseItems = filteredCaseItems.slice(
+    casePagination.startIndex,
+    casePagination.endIndex,
+  );
+
+  const toggleDataset = (datasetId: string, selected: boolean) => {
+    setSelectedDatasetIds((current) => {
+      const next = new Set(current);
+      if (selected) {
+        next.add(datasetId);
+      } else {
+        next.delete(datasetId);
+      }
+      return next;
+    });
+  };
+
+  const toggleAllDatasets = (selected: boolean) => {
+    setSelectedDatasetIds(
+      selected
+        ? new Set(
+            filteredDatasets.map((dataset) => dataset.datasetId),
+          )
+        : new Set(),
+    );
+  };
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Evaluation data</p>
-          <h1>Datasets</h1>
-          <p>
-            Pin sealed traces into immutable revisions with durable content
-            snapshots.
-          </p>
+      {selectedId === null ? (
+        <div className="page-actions-only">
+          <div className="page-heading-actions">
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => void loadList()}
+              disabled={loading}
+            >
+              <RefreshCw size={14} />
+              {loading ? t("datasets.refresh") : t("common.refresh")}
+            </Button>
+            {canManage ? (
+              <Button
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setName("");
+                  setDescription("");
+                  setMetadataJson("{}");
+                  setMetadataError(null);
+                  setInputSchemaEnabled(false);
+                  setInputSchemaJson("{}");
+                  setInputSchemaError(null);
+                  setExpectedSchemaEnabled(false);
+                  setExpectedSchemaJson("{}");
+                  setExpectedSchemaError(null);
+                  setShowCreateDataset(true);
+                }}
+              >
+                <Plus size={14} />
+                {t("datasets.new")}
+              </Button>
+            ) : null}
+          </div>
         </div>
-        <button
-          className="button secondary compact"
-          type="button"
-          onClick={() => void loadList()}
-          disabled={loading}
-        >
-          <RefreshCw size={14} />
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
+      ) : null}
 
       {error === null ? null : (
-        <div className="data-error" role="alert">
-          <CircleX size={15} />
-          {error}
+        <ErrorAlert message={error} />
+      )}
+
+      {selectedId === null ? (
+        <section className="entity-directory-shell dataset-directory">
+          <div className="entity-directory-toolbar">
+            <label className="search-field">
+              <Search size={15} />
+              <Input
+                className="h-full border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                type="search"
+                value={datasetSearch}
+                onChange={(event) => setDatasetSearch(event.target.value)}
+                placeholder={t("datasets.searchPlaceholder")}
+                aria-label={t("datasets.searchPlaceholder")}
+              />
+            </label>
+            <span>
+              {selectedDatasets.length > 0
+                ? `${t("datasets.selectedCount", {
+                    count: selectedDatasets.length,
+                  })} · ${t("datasets.resultCount", {
+                    count: filteredDatasets.length,
+                  })}`
+                : t("datasets.resultCount", {
+                    count: filteredDatasets.length,
+                  })}
+            </span>
+          </div>
+          {loading && datasets.length === 0 ? (
+            <div className="detail-loading">{t("common.loading")}</div>
+          ) : filteredDatasets.length === 0 ? (
+            <Empty className="rounded-none border-0">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Database />
+                </EmptyMedia>
+                <EmptyTitle>{t("datasets.none")}</EmptyTitle>
+                <EmptyDescription>
+                  {t("datasets.stableInputs")}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <>
+            <Table className="console-table dataset-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="dataset-select-cell">
+                    <Checkbox
+                      checked={allDatasetsSelected}
+                      onCheckedChange={(checked) =>
+                        toggleAllDatasets(checked === true)
+                      }
+                      aria-label={t("datasets.selectAll")}
+                      disabled={filteredDatasets.length === 0}
+                    />
+                  </TableHead>
+                  <TableHead>{t("datasets.name")}</TableHead>
+                  <TableHead>{t("datasets.descriptionLabel")}</TableHead>
+                  <TableHead>{t("datasets.latestRevision")}</TableHead>
+                  <TableHead>{t("datasets.selectedCases")}</TableHead>
+                  <TableHead>{t("datasets.createdBy")}</TableHead>
+                  <TableHead>{t("datasets.updatedAt")}</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pageDatasets.map((dataset) => (
+                  <TableRow
+                    className={
+                      selectedDatasetIds.has(dataset.datasetId)
+                        ? "selected"
+                        : ""
+                    }
+                    key={dataset.datasetId}
+                  >
+                    <TableCell className="dataset-select-cell">
+                      <Checkbox
+                        checked={selectedDatasetIds.has(dataset.datasetId)}
+                        onCheckedChange={(checked) =>
+                          toggleDataset(
+                            dataset.datasetId,
+                            checked === true,
+                          )
+                        }
+                        aria-label={t("datasets.selectOne", {
+                          name: dataset.name,
+                        })}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="link"
+                        className="dataset-table-name"
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(dataset.datasetId);
+                          setSelectedItemId(null);
+                          setItems([{ ...EMPTY_ITEM }]);
+                          setRevisionBaseId(null);
+                          setNote("");
+                          setShowRevisionForm(false);
+                        }}
+                      >
+                        <strong>{dataset.name}</strong>
+                      </Button>
+                    </TableCell>
+                    <TableCell className="dataset-table-description">
+                      {dataset.description ?? t("datasets.noDescription")}
+                    </TableCell>
+                    <TableCell>
+                      {dataset.latestRevision === null
+                        ? t("datasets.noRevision")
+                        : t("datasets.revision", {
+                            revision: dataset.latestRevision,
+                          })}
+                    </TableCell>
+                    <TableCell>{dataset.itemCount}</TableCell>
+                    <TableCell>{dataset.createdBy}</TableCell>
+                    <TableCell>
+                      {new Date(dataset.updatedAt).toLocaleDateString(locale)}
+                    </TableCell>
+                    <TableCell>
+                      <TooltipHint content={t("datasets.open")}>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          type="button"
+                          aria-label={t("datasets.open")}
+                          onClick={() => {
+                            setSelectedId(dataset.datasetId);
+                            setSelectedItemId(null);
+                            setShowRevisionForm(false);
+                          }}
+                        >
+                          <ChevronRight size={14} />
+                        </Button>
+                      </TooltipHint>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <TablePagination
+              pageIndex={datasetPagination.pageIndex}
+              pageCount={datasetPagination.pageCount}
+              pageSize={datasetPagination.pageSize}
+              totalItems={filteredDatasets.length}
+              onPageChange={datasetPagination.setPageIndex}
+              onPageSizeChange={datasetPagination.setPageSize}
+            />
+            </>
+          )}
+        </section>
+      ) : detail === null ? (
+        <div className="detail-loading">{t("common.loading")}</div>
+      ) : selectedItem !== null ? (
+        <div className="dataset-case-detail-page">
+          <div className="dataset-detail-topbar">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              onClick={() => setSelectedItemId(null)}
+            >
+              <ArrowLeft size={14} />
+              {t("datasets.backToCases")}
+            </Button>
+            <span>{detail.name}</span>
+          </div>
+          <DatasetItemPreview item={selectedItem} />
+        </div>
+      ) : (
+        <div className="dataset-detail-page">
+          <div className="dataset-workbench-header">
+            <div className="dataset-workbench-title">
+              <TooltipHint content={t("datasets.back")}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("datasets.back")}
+                  onClick={() => {
+                    setSelectedId(null);
+                    setDetail(null);
+                    setRevision(null);
+                    setSelectedRevisionId(null);
+                    setSelectedItemId(null);
+                    setShowRevisionForm(false);
+                  }}
+                >
+                  <ArrowLeft size={15} />
+                </Button>
+              </TooltipHint>
+              <Database size={18} />
+              <div>
+                <h1>{detail.name}</h1>
+                <p>{detail.description ?? t("datasets.noDescription")}</p>
+              </div>
+            </div>
+            <div className="dataset-workbench-actions">
+              <SelectControl
+                className="dataset-revision-select"
+                value={selectedRevisionId ?? ""}
+                ariaLabel={t("datasets.revisionHistory")}
+                onValueChange={(revisionId) => {
+                  if (revisionId !== "") {
+                    setSelectedItemId(null);
+                    if (
+                      items.some(
+                        (item) => item.sourceRevisionItemId !== undefined,
+                      )
+                    ) {
+                      setItems([{ ...EMPTY_ITEM }]);
+                      setRevisionBaseId(null);
+                      setNote("");
+                    }
+                    void loadRevision(detail.datasetId, revisionId);
+                  }
+                }}
+                disabled={detail.revisions.length === 0 || revisionLoading}
+                options={detail.revisions.map((candidate) => ({
+                  value: candidate.revisionId,
+                  label: t("datasets.revisionSummary", {
+                    revision: candidate.revision,
+                    count: candidate.itemCount,
+                  }),
+                }))}
+              />
+              {revision === null ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => void seedFromRevision()}
+                  disabled={
+                    revision.items.length === 0 ||
+                    revisionLoading ||
+                    seedingRevision
+                  }
+                >
+                  <CopyPlus size={13} />
+                  {seedingRevision
+                    ? t("datasets.preparing")
+                    : t("datasets.useNext")}
+                </Button>
+              )}
+              {canManage ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setShowRevisionForm((current) => !current)}
+                >
+                  <Plus size={14} />
+                  {showRevisionForm
+                    ? t("datasets.hideRevisionForm")
+                    : t("datasets.createRevision")}
+                </Button>
+              ) : null}
+              {onEvaluateRevision === undefined ||
+              selectedRevisionId === null ? null : (
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    onEvaluateRevision({
+                      datasetId: detail.datasetId,
+                      revisionId: selectedRevisionId,
+                    })
+                  }
+                >
+                  <FlaskConical size={13} />
+                  {t("datasets.evaluateRevision")}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="dataset-workbench-tabs">
+            <span className="active">{t("datasets.itemsTab")}</span>
+            <span>
+              {revision === null
+                ? t("datasets.noRevision")
+                : t("datasets.revisionSummary", {
+                    revision: revision.revision,
+                    count: revision.items.length,
+                  })}
+            </span>
+          </div>
+
+          {detail.revisions.length < 2 ? null : (
+            <DatasetRevisionDiffPanel
+              datasetId={detail.datasetId}
+              revisions={detail.revisions}
+            />
+          )}
+
+          {canManage && showRevisionForm ? (
+            <form
+              className="entity-form revision-form dataset-revision-form"
+              onSubmit={submitRevision}
+            >
+              <div className="form-heading">
+                <strong>{t("datasets.createRevision")}</strong>
+                <small>
+                  {revisionBaseId === null
+                    ? t("datasets.sealedRequirement")
+                    : t("datasets.derivedRequirement")}
+                </small>
+              </div>
+              <Field label={t("datasets.note")}>
+                <Input
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder={t("datasets.notePlaceholder")}
+                />
+              </Field>
+              <div className="revision-items">
+                {items.map((item, index) => (
+                  <div className="revision-item" key={index}>
+                    <div className="revision-item-heading">
+                      <strong>
+                        {t("datasets.case", { count: index + 1 })}
+                      </strong>
+                      {items.length > 1 ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          type="button"
+                          aria-label={t("datasets.removeCase", {
+                            count: index + 1,
+                          })}
+                          onClick={() =>
+                            setItems((current) =>
+                              current.filter(
+                                (_entry, itemIndex) => itemIndex !== index,
+                              ),
+                            )
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="revision-item-grid">
+                      <Field label={t("datasets.traceId")}>
+                        <Input
+                          value={item.traceId}
+                          onChange={(event) =>
+                            updateItem(index, {
+                              traceId: event.target.value,
+                            })
+                          }
+                          required={item.sourceRevisionItemId === undefined}
+                          disabled={item.sourceRevisionItemId !== undefined}
+                        />
+                      </Field>
+                      <Field label={t("datasets.caseId")}>
+                        <Input
+                          value={item.caseId}
+                          onChange={(event) =>
+                            updateItem(index, {
+                              caseId: event.target.value,
+                            })
+                          }
+                          placeholder={t("datasets.casePlaceholder")}
+                        />
+                      </Field>
+                      <Field label={t("datasets.expectedOutput")}>
+                        <Textarea
+                          value={item.expectedOutput}
+                          onChange={(event) =>
+                            updateItem(index, {
+                              expectedOutput: event.target.value,
+                            })
+                          }
+                          rows={2}
+                        />
+                      </Field>
+                      <Field label={t("datasets.expectedBehavior")}>
+                        <Textarea
+                          value={item.expectedBehavior}
+                          onChange={(event) =>
+                            updateItem(index, {
+                              expectedBehavior: event.target.value,
+                            })
+                          }
+                          rows={2}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="form-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    setItems((current) => [...current, { ...EMPTY_ITEM }])
+                  }
+                >
+                  <Plus size={14} />
+                  {t("datasets.addCase")}
+                </Button>
+                <Button
+                  size="sm"
+                  type="submit"
+                  disabled={
+                    submitting ||
+                    items.some((item) => item.traceId.trim() === "")
+                  }
+                >
+                  {t("datasets.createVersion")}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          <section className="entity-directory-shell dataset-items-shell">
+            {revision === null ? (
+              <div className="entity-empty">
+                <Database size={22} />
+                <strong>{t("datasets.noRevision")}</strong>
+                <span>{t("datasets.addSealed")}</span>
+              </div>
+            ) : (
+              <>
+                <div className="entity-directory-toolbar dataset-case-toolbar">
+                  <label className="search-field">
+                    <Search size={15} />
+                    <Input
+                      className="h-full border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                      type="search"
+                      value={caseSearch}
+                      onChange={(event) => setCaseSearch(event.target.value)}
+                      placeholder={t("datasets.searchCases")}
+                      aria-label={t("datasets.searchCases")}
+                    />
+                  </label>
+                  <span>
+                    {t("datasets.filteredCases", {
+                      filtered: filteredCaseItems.length,
+                      total: revision.items.length,
+                    })}
+                  </span>
+                </div>
+                {filteredCaseItems.length === 0 ? (
+                  <div className="entity-empty">
+                    <Search size={22} />
+                    <strong>{t("datasets.noMatchingCases")}</strong>
+                    <span>{t("datasets.noMatchingCasesHelp")}</span>
+                  </div>
+                ) : (
+                  <>
+                  <Table className="console-table dataset-items-table">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("datasets.caseId")}</TableHead>
+                        <TableHead>{t("datasets.source")}</TableHead>
+                        <TableHead>{t("datasets.status")}</TableHead>
+                        <TableHead>{t("datasets.createdAt")}</TableHead>
+                        <TableHead>{t("datasets.input")}</TableHead>
+                        <TableHead>{t("datasets.expectedOutput")}</TableHead>
+                        <TableHead>{t("datasets.metadataColumn")}</TableHead>
+                        <TableHead />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pageCaseItems.map((item) => (
+                        <DatasetCaseRow
+                          item={item}
+                          key={item.itemId}
+                          locale={locale}
+                          onSelect={() => setSelectedItemId(item.itemId)}
+                        />
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <TablePagination
+                    pageIndex={casePagination.pageIndex}
+                    pageCount={casePagination.pageCount}
+                    pageSize={casePagination.pageSize}
+                    totalItems={filteredCaseItems.length}
+                    onPageChange={casePagination.setPageIndex}
+                    onPageSizeChange={casePagination.setPageSize}
+                  />
+                  </>
+                )}
+              </>
+            )}
+          </section>
+
         </div>
       )}
 
-      <section className="metrics-strip evaluation-kpis">
-        <Metric
-          icon={<Database size={16} />}
-          label="Datasets"
-          value={datasets.length.toLocaleString()}
-          detail="versioned test collections"
-        />
-        <Metric
-          icon={<Layers3 size={16} />}
-          label="Revisions"
-          value={(detail?.revisions.length ?? 0).toLocaleString()}
-          detail="selected dataset"
-        />
-        <Metric
-          icon={<FilePlus2 size={16} />}
-          label="Selected cases"
-          value={(revision?.items.length ?? 0).toLocaleString()}
-          detail={
-            revision === null
-              ? "no revision selected"
-              : `revision ${revision.revision}`
-          }
-        />
-      </section>
-
-      <section className="entity-layout">
-        <aside className="entity-sidebar">
-          <div className="panel-heading">
-            <div>
-              <strong>Collections</strong>
-              <small>Select a dataset to inspect its revisions</small>
-            </div>
-          </div>
-          <div className="entity-list">
-            {datasets.length === 0 ? (
-              <p className="empty-copy">No datasets have been created.</p>
-            ) : (
-              datasets.map((dataset) => (
-                <button
-                  className={`entity-list-item ${
-                    dataset.datasetId === selectedId ? "active" : ""
-                  }`}
-                  type="button"
-                  key={dataset.datasetId}
-                  onClick={() => {
-                    setSelectedId(dataset.datasetId);
-                    setItems([{ ...EMPTY_ITEM }]);
-                    setRevisionBaseId(null);
-                    setNote("");
-                  }}
-                >
-                  <span>
-                    <strong>{dataset.name}</strong>
-                    <small>
-                      {dataset.latestRevision === null
-                        ? "No revision"
-                        : `Revision ${dataset.latestRevision}`}{" "}
-                      · {dataset.itemCount} cases
-                    </small>
-                  </span>
-                  <Layers3 size={14} />
-                </button>
-              ))
-            )}
-          </div>
-
-          {canManage ? (
-            <form className="entity-form compact-form" onSubmit={submitDataset}>
-              <div className="form-heading">
-                <strong>New dataset</strong>
-                <small>Create a container for immutable revisions</small>
-              </div>
-              <Field label="Name">
-                <input
+      {showCreateDataset && canManage ? (
+        <Dialog
+          open
+          onOpenChange={(open) => !open && setShowCreateDataset(false)}
+        >
+          <DialogContent className="dataset-create-dialog sm:max-w-[520px]">
+            <DialogHeader>
+              <DialogTitle>{t("datasets.new")}</DialogTitle>
+              <DialogDescription>{t("datasets.newHelp")}</DialogDescription>
+            </DialogHeader>
+            <form className="entity-form" onSubmit={submitDataset}>
+              <Field label={t("datasets.name")}>
+                <Input
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   required
                   maxLength={120}
                 />
               </Field>
-              <Field label="Description">
-                <textarea
+              <Field label={t("datasets.descriptionLabel")}>
+                <Textarea
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   maxLength={2000}
-                  rows={2}
+                  rows={3}
                 />
               </Field>
-              <button
-                className="button primary compact"
-                type="submit"
-                disabled={submitting || name.trim() === ""}
-              >
-                <Plus size={14} />
-                Create dataset
-              </button>
-            </form>
-          ) : (
-            <p className="permission-note">
-              Reviewer access is required to create datasets.
-            </p>
-          )}
-        </aside>
-
-        <div className="entity-main">
-          {detail === null ? (
-            <div className="entity-empty">
-              <Database size={22} />
-              <strong>Select or create a dataset</strong>
-              <span>Dataset revisions keep evaluation inputs stable.</span>
-            </div>
-          ) : (
-            <>
-              <div className="entity-header">
-                <div>
-                  <p className="eyebrow">Dataset</p>
-                  <h2>{detail.name}</h2>
-                  <p>{detail.description ?? "No description"}</p>
-                </div>
-                <div className="dataset-revision-control">
-                  <label>
-                    <span>Revision history</span>
-                    <select
-                      value={selectedRevisionId ?? ""}
-                      onChange={(event) => {
-                        const revisionId = event.target.value;
-                        if (selectedId !== null && revisionId !== "") {
-                          if (
-                            items.some(
-                              (item) =>
-                                item.sourceRevisionItemId !== undefined,
-                            )
-                          ) {
-                            setItems([{ ...EMPTY_ITEM }]);
-                            setRevisionBaseId(null);
-                            setNote("");
-                          }
-                          void loadRevision(selectedId, revisionId);
-                        }
-                      }}
-                      disabled={detail.revisions.length === 0 || revisionLoading}
-                    >
-                      {detail.revisions.map((candidate) => (
-                        <option
-                          key={candidate.revisionId}
-                          value={candidate.revisionId}
-                        >
-                          Revision {candidate.revision} · {candidate.itemCount} cases
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <span className="demo-badge">
-                    {detail.revisions.length} revisions
-                  </span>
-                  <button
-                    className="button secondary compact"
-                    type="button"
-                    onClick={() => void seedFromRevision()}
-                    disabled={
-                      revision === null ||
-                      revision.items.length === 0 ||
-                      revisionLoading ||
-                      seedingRevision
-                    }
-                  >
-                    <CopyPlus size={13} />
-                    {seedingRevision ? "Preparing…" : "Use as next revision"}
-                  </button>
-                  {onEvaluateRevision === undefined ||
-                  selectedRevisionId === null ? null : (
-                    <button
-                      className="button primary compact"
-                      type="button"
-                      onClick={() =>
-                        onEvaluateRevision({
-                          datasetId: detail.datasetId,
-                          revisionId: selectedRevisionId,
-                        })
-                      }
-                    >
-                      <FlaskConical size={13} />
-                      Evaluate revision
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <DatasetRevisionDiffPanel
-                datasetId={detail.datasetId}
-                revisions={detail.revisions}
-              />
-
-              {canManage ? (
-                <form
-                  className="entity-form revision-form"
-                  onSubmit={submitRevision}
+              <Field label={t("datasets.metadata")}>
+                <Textarea
+                  aria-invalid={metadataError !== null}
+                  className="min-h-24 font-mono text-compact"
+                  value={metadataJson}
+                  onChange={(event) => {
+                    setMetadataJson(event.target.value);
+                    setMetadataError(null);
+                  }}
+                  rows={4}
+                />
+                <small
+                  className={
+                    metadataError === null
+                      ? "field-help"
+                      : "field-help field-help-error"
+                  }
                 >
-                  <div className="form-heading">
-                    <strong>Create immutable revision</strong>
-                    <small>
-                      {revisionBaseId === null
-                        ? "Traces must be sealed and contain captured input/output"
-                        : "Cases are derived from the selected immutable revision"}
-                    </small>
-                  </div>
-                  <Field label="Revision note">
-                    <input
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                      placeholder="Baseline refund cases"
+                  {metadataError ?? t("datasets.metadataHelp")}
+                </small>
+              </Field>
+              <div className="dataset-schema-field">
+                <label className="dataset-schema-toggle">
+                  <Checkbox
+                    checked={inputSchemaEnabled}
+                    onCheckedChange={(checked) =>
+                      setInputSchemaEnabled(checked === true)
+                    }
+                  />
+                  <span>
+                    <strong>{t("datasets.inputSchema")}</strong>
+                    <small>{t("datasets.inputSchemaHelp")}</small>
+                  </span>
+                </label>
+                {inputSchemaEnabled ? (
+                  <>
+                    <Textarea
+                      aria-invalid={inputSchemaError !== null}
+                      className="min-h-24 font-mono text-compact"
+                      value={inputSchemaJson}
+                      onChange={(event) => {
+                        setInputSchemaJson(event.target.value);
+                        setInputSchemaError(null);
+                      }}
+                      rows={4}
                     />
-                  </Field>
-
-                  <div className="revision-items">
-                    {items.map((item, index) => (
-                      <div className="revision-item" key={index}>
-                        <div className="revision-item-heading">
-                          <strong>Case {index + 1}</strong>
-                          {items.length > 1 ? (
-                            <button
-                              className="icon-button"
-                              type="button"
-                              aria-label={`Remove case ${index + 1}`}
-                              onClick={() =>
-                                setItems((current) =>
-                                  current.filter(
-                                    (_entry, itemIndex) =>
-                                      itemIndex !== index,
-                                  ),
-                                )
-                              }
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          ) : null}
-                        </div>
-                        <div className="revision-item-grid">
-                          <Field label="Trace ID">
-                            <input
-                              value={item.traceId}
-                              onChange={(event) =>
-                                updateItem(index, {
-                                  traceId: event.target.value,
-                                })
-                              }
-                              required={item.sourceRevisionItemId === undefined}
-                              disabled={
-                                item.sourceRevisionItemId !== undefined
-                              }
-                            />
-                          </Field>
-                          <Field label="Case ID">
-                            <input
-                              value={item.caseId}
-                              onChange={(event) =>
-                                updateItem(index, {
-                                  caseId: event.target.value,
-                                })
-                              }
-                              placeholder="Uses trace case ID when empty"
-                            />
-                          </Field>
-                          <Field label="Expected output">
-                            <textarea
-                              value={item.expectedOutput}
-                              onChange={(event) =>
-                                updateItem(index, {
-                                  expectedOutput: event.target.value,
-                                })
-                              }
-                              rows={2}
-                            />
-                          </Field>
-                          <Field label="Expected behavior">
-                            <textarea
-                              value={item.expectedBehavior}
-                              onChange={(event) =>
-                                updateItem(index, {
-                                  expectedBehavior: event.target.value,
-                                })
-                              }
-                              rows={2}
-                            />
-                          </Field>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="form-actions">
-                    <button
-                      className="button secondary compact"
-                      type="button"
-                      onClick={() =>
-                        setItems((current) => [
-                          ...current,
-                          { ...EMPTY_ITEM },
-                        ])
-                      }
-                    >
-                      <Plus size={14} />
-                      Add case
-                    </button>
-                    <button
-                      className="button primary compact"
-                      type="submit"
-                      disabled={
-                        submitting ||
-                        items.some((item) => item.traceId.trim() === "")
-                      }
-                    >
-                      Create revision
-                    </button>
-                  </div>
-                </form>
-              ) : null}
-
-              <section className="entity-table">
-                <div className="panel-heading">
-                  <div>
-                    <strong>Revision items</strong>
-                    <small>
-                      {revision === null
-                        ? "No revision"
-                        : `Revision ${revision.revision} · ${revision.items.length} cases${
-                            revision.note === null ? "" : ` · ${revision.note}`
-                          }`}
-                    </small>
-                  </div>
-                </div>
-                {revision === null ? (
-                  <p className="empty-copy">
-                    Add sealed traces to create the first revision.
-                  </p>
-                ) : (
-                  <div className="case-list dataset-case-list">
-                    {revision.items.map((item) => (
-                      <button
-                        className={
-                          item.itemId === selectedItemId ? "active" : ""
-                        }
-                        key={item.itemId}
-                        type="button"
-                        onClick={() => setSelectedItemId(item.itemId)}
-                      >
-                        <div>
-                          <strong>{item.caseId}</strong>
-                          <small>
-                            {item.appName ?? "Unknown app"} ·{" "}
-                            {item.promptVersion ?? "No prompt version"}
-                          </small>
-                        </div>
-                        <code>{item.sourceTraceId}</code>
-                        <span>
-                          {item.expectedOutputContentRef === null
-                            ? "Behavior only"
-                            : "Expected output"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              {selectedItem === null ? null : (
-                <DatasetItemPreview item={selectedItem} />
-              )}
-            </>
-          )}
-        </div>
-      </section>
+                    {inputSchemaError === null ? null : (
+                      <small className="field-help field-help-error">
+                        {inputSchemaError}
+                      </small>
+                    )}
+                  </>
+                ) : null}
+              </div>
+              <div className="dataset-schema-field">
+                <label className="dataset-schema-toggle">
+                  <Checkbox
+                    checked={expectedSchemaEnabled}
+                    onCheckedChange={(checked) =>
+                      setExpectedSchemaEnabled(checked === true)
+                    }
+                  />
+                  <span>
+                    <strong>{t("datasets.expectedOutputSchema")}</strong>
+                    <small>{t("datasets.expectedOutputSchemaHelp")}</small>
+                  </span>
+                </label>
+                {expectedSchemaEnabled ? (
+                  <>
+                    <Textarea
+                      aria-invalid={expectedSchemaError !== null}
+                      className="min-h-24 font-mono text-compact"
+                      value={expectedSchemaJson}
+                      onChange={(event) => {
+                        setExpectedSchemaJson(event.target.value);
+                        setExpectedSchemaError(null);
+                      }}
+                      rows={4}
+                    />
+                    {expectedSchemaError === null ? null : (
+                      <small className="field-help field-help-error">
+                        {expectedSchemaError}
+                      </small>
+                    )}
+                  </>
+                ) : null}
+              </div>
+              <div className="form-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setShowCreateDataset(false)}
+                  disabled={submitting}
+                >
+                  {t("common.close")}
+                </Button>
+                <Button
+                  size="sm"
+                  type="submit"
+                  disabled={submitting || name.trim() === ""}
+                >
+                  <Plus size={14} />
+                  {t("datasets.create")}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
+  );
+}
+
+function DatasetCaseRow({
+  item,
+  locale,
+  onSelect,
+}: {
+  item: DatasetItem;
+  locale: "en" | "zh-CN";
+  onSelect: () => void;
+}) {
+  const { t } = useI18n();
+  const [input, setInput] = useState<string | null>(null);
+  const [expected, setExpected] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchContentText(item.inputContentRef),
+      item.expectedOutputContentRef === null
+        ? Promise.resolve(null)
+        : fetchContentText(item.expectedOutputContentRef),
+    ])
+      .then(([nextInput, nextExpected]) => {
+        if (active) {
+          setInput(nextInput);
+          setExpected(nextExpected);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setInput(null);
+          setExpected(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    item.expectedOutputContentRef,
+    item.inputContentRef,
+  ]);
+
+  return (
+    <TableRow>
+      <TableCell>
+        <Button
+          variant="link"
+          className="dataset-item-name"
+          type="button"
+          onClick={onSelect}
+        >
+          {item.caseId}
+        </Button>
+      </TableCell>
+      <TableCell>
+        <span className="dataset-case-source">
+          <strong>{item.appName ?? t("datasets.unknownApp")}</strong>
+          <small>{item.promptVersion ?? t("datasets.noPrompt")}</small>
+        </span>
+      </TableCell>
+      <TableCell>
+        <Badge
+          variant="outline"
+          className={`dataset-case-status ${item.runStatus ?? "unknown"}`}
+        >
+          {item.runStatus === null
+            ? t("common.unknown")
+            : t(`traceStatus.${item.runStatus}` as TranslationKey)}
+        </Badge>
+      </TableCell>
+      <TableCell>
+        {item.sourceStartedAt === null
+          ? "—"
+          : new Date(item.sourceStartedAt).toLocaleString(locale, {
+              month: "short",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            })}
+      </TableCell>
+      <TableCell>
+        <pre className="dataset-case-preview">
+          {loaded
+            ? input ?? t("datasets.contentUnavailable")
+            : t("datasets.loadingContent")}
+        </pre>
+      </TableCell>
+      <TableCell>
+        <pre className="dataset-case-preview">
+          {!loaded
+            ? t("datasets.loadingContent")
+            : expected ??
+              item.expectedBehavior ??
+              t("datasets.behaviorOnly")}
+        </pre>
+      </TableCell>
+      <TableCell>
+        <span className="dataset-case-metadata">
+          {item.tags.length === 0 ? (
+            <span>{t("datasets.noTags")}</span>
+          ) : (
+            item.tags.slice(0, 4).map((tag) => (
+              <span key={tag}>{tag}</span>
+            ))
+          )}
+        </span>
+      </TableCell>
+      <TableCell>
+        <TooltipHint content={t("datasets.previewCase")}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            type="button"
+            aria-label={t("datasets.previewCase")}
+            onClick={onSelect}
+          >
+            <ChevronRight size={14} />
+          </Button>
+        </TooltipHint>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -686,11 +1236,80 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="entity-field">
-      <span>{label}</span>
+    <label className="grid min-w-0 gap-1.5">
+      <span className="type-label text-muted-foreground">
+        {label}
+      </span>
       {children}
     </label>
   );
+}
+
+function matchesDatasetSearch(
+  dataset: DatasetSummary,
+  search: string,
+): boolean {
+  const query = search.trim().toLowerCase();
+  if (query === "") {
+    return true;
+  }
+  return [dataset.name, dataset.description, dataset.createdBy]
+    .filter((value): value is string => value !== null)
+    .some((value) => value.toLowerCase().includes(query));
+}
+
+function matchesCaseSearch(item: DatasetItem, search: string): boolean {
+  const query = search.trim().toLowerCase();
+  if (query === "") {
+    return true;
+  }
+  return [
+    item.caseId,
+    item.sourceTraceId,
+    item.appName,
+    item.promptVersion,
+    item.taskType,
+    item.model,
+    item.environment,
+    item.runStatus,
+    ...item.tags,
+  ]
+    .filter((value): value is string => value !== null)
+    .some((value) => value.toLowerCase().includes(query));
+}
+
+function parseMetadata(value: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(value.trim() === "" ? "{}" : value);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      new TextEncoder().encode(JSON.stringify(parsed)).length > 16_384
+    ) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonObject(value: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(value.trim() === "" ? "{}" : value);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      new TextEncoder().encode(JSON.stringify(parsed)).length > 32_768
+    ) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 function message(error: unknown, fallback: string): string {

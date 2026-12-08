@@ -16,12 +16,13 @@ dependencies = [
 runprism-otel-sdk = { path = "../../packages/sdk-python", editable = true }
 
 [tool.setuptools]
+packages = ["capabilities"]
 py-modules = [
-  "async_agent",
-  "deepseek",
-  "refund",
+  "coding_agent",
+  "model_client",
+  "react_loop",
   "run_all",
   "shared",
-  "tool_failure",
+  "support_agent",
 ]
 

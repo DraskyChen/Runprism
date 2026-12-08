@@ -111,6 +111,7 @@ export async function createOidcHumanAuth(
         subject: claims.sub,
         displayName,
         email: claimText(claims, "email"),
+        avatarUrl: claimImageUrl(claims, "picture"),
         role: resolveOidcRole(
           claims[options.config.roleClaim],
           options.config,
@@ -183,6 +184,22 @@ function claimText(
 ): string | null {
   const value = claims[key];
   return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function claimImageUrl(
+  claims: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = claimText(claims, key);
+  if (value === null) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function hashToken(value: string): string {

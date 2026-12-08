@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+"""Real-provider capability fixture."""
+
 import os
 from pathlib import Path
 from time import time_ns
 
-from runprism import RunStatus, agent_run, llm_call, shutdown_tracing
 from dotenv import load_dotenv
 from openai import OpenAI
+from runprism import RunStatus, agent_run, llm_call, shutdown_tracing
 from shared import configure_examples
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 
 def run_deepseek_example() -> None:
@@ -40,6 +42,7 @@ def run_deepseek_example() -> None:
 
     with agent_run(
         name="deepseek-observability-agent",
+        user_id="demo-user-observer-01",
         session_id=f"python-deepseek-{time_ns()}",
         task_type="support",
         input_summary=prompt,

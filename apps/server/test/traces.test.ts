@@ -86,6 +86,37 @@ describe("trace query service", () => {
     });
   });
 
+  it("normalizes session directory facets", async () => {
+    const listSessions = vi.fn().mockResolvedValue([]);
+    const traces = createTraceQueryService(
+      {
+        list: async () => ({ items: [], nextCursor: null }),
+        listSessions,
+        listBySession: async () => [],
+        get: async () => null,
+      },
+      { now: () => new Date("2026-11-24T10:00:00.000Z") },
+    );
+
+    await traces.listSessions({
+      search: " customer support ",
+      startedAfter: "2026-11-17T10:00:00.000Z",
+      runStatus: "failed",
+      appName: " support-agent ",
+      hasToolErrors: "true",
+      limit: 20,
+    });
+
+    expect(listSessions).toHaveBeenCalledWith({
+      search: "customer support",
+      startedAfter: "2026-11-17T10:00:00.000Z",
+      runStatus: "failed",
+      appName: "support-agent",
+      hasToolErrors: "true",
+      limit: 20,
+    });
+  });
+
   it("aggregates a session from its ordered trace runs", async () => {
     const traces = createTraceQueryService({
       list: async () => ({ items: [], nextCursor: null }),

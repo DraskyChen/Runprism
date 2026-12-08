@@ -1,5 +1,6 @@
 import type { OtlpIngestService } from "./ingest.js";
 import type { HumanAuth } from "./auth.js";
+import type { AutomationService } from "./automations.js";
 import type { CandidateService } from "./candidates.js";
 import type { ContentService } from "./content.js";
 import type { DatasetService } from "./datasets.js";
@@ -29,6 +30,7 @@ export interface ServerDependencies {
   candidates: CandidateService;
   datasets: DatasetService;
   evaluations: EvaluationService;
+  automations: AutomationService;
   feedback: FeedbackService;
   metrics: MetricsService;
   reviews: ReviewService;

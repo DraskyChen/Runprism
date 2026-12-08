@@ -38,13 +38,15 @@ export function createPostgresHumanAuthRepository(
     async saveSession(sessionHash, record) {
       await pool.query(
         `insert into auth_sessions (
-          session_hash, subject, display_name, email, role, expires_at, created_at
-        ) values ($1, $2, $3, $4, $5, $6, now())`,
+          session_hash, subject, display_name, email, avatar_url, role,
+          expires_at, created_at
+        ) values ($1, $2, $3, $4, $5, $6, $7, now())`,
         [
           sessionHash,
           record.principal.subject,
           record.principal.displayName,
           record.principal.email,
+          record.principal.avatarUrl ?? null,
           record.principal.role,
           record.expiresAt,
         ],
@@ -53,7 +55,7 @@ export function createPostgresHumanAuthRepository(
 
     async findSession(sessionHash, now) {
       const result = await pool.query<SessionRow>(
-        `select subject, display_name, email, role, expires_at
+        `select subject, display_name, email, avatar_url, role, expires_at
          from auth_sessions
          where session_hash = $1 and expires_at > $2`,
         [sessionHash, now],
@@ -89,6 +91,7 @@ interface SessionRow {
   subject: string;
   display_name: string;
   email: string | null;
+  avatar_url: string | null;
   role: string;
   expires_at: Date;
 }
@@ -113,6 +116,7 @@ function mapSession(row: SessionRow | undefined): HumanSessionRecord | null {
       subject: row.subject,
       displayName: row.display_name,
       email: row.email,
+      avatarUrl: row.avatar_url,
       role:
         row.role === "reviewer" || row.role === "admin"
           ? row.role
