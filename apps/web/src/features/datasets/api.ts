@@ -4,6 +4,7 @@ import type {
   DatasetRevisionCreateRequest,
   DatasetRevisionDiff,
   DatasetRevisionDetail,
+  DatasetRevisionImportRequest,
   DatasetSummary,
 } from "@runprism/contracts";
 
@@ -55,6 +56,15 @@ export async function createDatasetRevision(
 ): Promise<DatasetRevisionDetail> {
   return postJson<DatasetRevisionDetail, DatasetRevisionCreateRequest>(
     `/api/v1/datasets/${encodeURIComponent(datasetId)}/revisions`,
+    input,
+  );
+}
+
+export async function importDatasetRevision(
+  input: DatasetRevisionImportRequest,
+): Promise<DatasetRevisionDetail> {
+  return postJson<DatasetRevisionDetail, DatasetRevisionImportRequest>(
+    "/api/v1/datasets/import",
     input,
   );
 }

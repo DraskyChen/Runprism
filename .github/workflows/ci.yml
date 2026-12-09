@@ -122,7 +122,8 @@ jobs:
       - name: Build shared packages
         run: >-
           pnpm --filter @runprism/contracts build &&
-          pnpm --filter @runprism/metrics build
+          pnpm --filter @runprism/metrics build &&
+          pnpm --filter @runprism/evaluators build
       - name: Apply database migrations
         run: pnpm db:migrate
       - name: Run PostgreSQL and MinIO integration tests

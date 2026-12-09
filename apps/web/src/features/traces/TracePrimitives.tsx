@@ -10,6 +10,8 @@ import {
 import type { ReactNode } from "react";
 
 import type { SpanType, TraceStatus } from "./model.js";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 export function Metric({
   icon,
@@ -23,14 +25,17 @@ export function Metric({
   detail: string;
 }) {
   return (
-    <div className="metric">
+    <Card
+      size="sm"
+      className="metric min-w-0 rounded-none py-0 ring-0"
+    >
       <span className="metric-icon">{icon}</span>
       <div>
         <span>{label}</span>
         <strong>{value}</strong>
         <small>{detail}</small>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -42,10 +47,13 @@ export function StatusBadge({ status }: { status: TraceStatus }) {
         ? CircleX
         : TriangleAlert;
   return (
-    <span className={`status-badge ${status}`}>
+    <Badge
+      variant="outline"
+      className={`status-badge ${status}`}
+    >
       <Icon size={13} />
       {statusLabel(status)}
-    </span>
+    </Badge>
   );
 }
 
@@ -93,30 +101,32 @@ export function MetadataGrid({
 }
 
 export function statusLabel(status: TraceStatus): string {
+  const zh = isChinese();
   switch (status) {
     case "success":
-      return "Success";
+      return zh ? "成功" : "Success";
     case "failed":
-      return "Failed";
+      return zh ? "失败" : "Failed";
     case "partial":
-      return "Partial";
+      return zh ? "部分完成" : "Partial";
     case "cancelled":
-      return "Cancelled";
+      return zh ? "已取消" : "Cancelled";
     case "timeout":
-      return "Timeout";
+      return zh ? "超时" : "Timeout";
   }
 }
 
 export function spanTypeLabel(type: SpanType): string {
+  const zh = isChinese();
   switch (type) {
     case "agent":
-      return "Agent run";
+      return zh ? "Agent 运行" : "Agent run";
     case "llm":
-      return "LLM call";
+      return zh ? "LLM 调用" : "LLM call";
     case "tool":
-      return "Tool";
+      return zh ? "工具调用" : "Tool";
     case "retrieval":
-      return "Retrieval";
+      return zh ? "检索" : "Retrieval";
   }
 }
 
@@ -133,11 +143,15 @@ export function formatCost(costMicros: number): string {
 }
 
 export function formatTime(value: string): string {
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat(isChinese() ? "zh-CN" : "en", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
     timeZone: "Asia/Shanghai",
   }).format(new Date(value));
+}
+
+function isChinese(): boolean {
+  return document.documentElement.lang === "zh-CN";
 }

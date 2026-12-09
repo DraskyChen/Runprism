@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@runprism/contracts": "workspace:*",
+    "@runprism/evaluators": "workspace:*",
     "@runprism/metrics": "workspace:*",
     "@fastify/cookie": "11.1.5",
     "fastify": "5.12.8",

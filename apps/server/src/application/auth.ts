@@ -4,6 +4,7 @@ export interface HumanPrincipal {
   subject: string;
   displayName: string;
   email: string | null;
+  avatarUrl?: string | null;
   role: HumanRole;
 }
 

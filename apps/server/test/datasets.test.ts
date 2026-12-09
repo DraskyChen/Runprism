@@ -28,12 +28,99 @@ describe("dataset service", () => {
     await datasets.create(principal, {
       name: " Refund regressions ",
       description: " Release gate ",
+      metadata: { stage: "production" },
+      inputSchema: {
+        type: "object",
+        properties: { question: { type: "string" } },
+      },
+      expectedOutputSchema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+      },
     });
 
     expect(create).toHaveBeenCalledWith(principal, {
       name: "Refund regressions",
       description: "Release gate",
+      metadata: { stage: "production" },
+      inputSchema: {
+        type: "object",
+        properties: { question: { type: "string" } },
+      },
+      expectedOutputSchema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+      },
     });
+  });
+
+  it("creates a new dataset and its first revision in one repository call", async () => {
+    const copy = vi
+      .fn()
+      .mockResolvedValueOnce(contentRecord("batch-input"))
+      .mockResolvedValueOnce(contentRecord("batch-output"));
+    const createNewWithRevision = vi.fn().mockResolvedValue({
+      revisionId: "00000000-0000-4000-8000-000000000011",
+      datasetId: "00000000-0000-4000-8000-000000000010",
+      revision: 1,
+      itemCount: 1,
+      note: "Imported from trace list",
+      createdBy: "Reviewer One",
+      createdAt: "2026-12-01T10:00:00.000Z",
+      items: [],
+    });
+    const loadTraceSnapshots = vi.fn().mockResolvedValue([
+      {
+        traceId: "trace-batch-1",
+        appName: "refund-agent",
+        promptVersion: "refund-v2",
+        evalCaseId: "refund-case-batch",
+        taskType: "refund",
+        model: "deepseek-flash",
+        environment: "test",
+        runStatus: "success",
+        sourceStartedAt: "2026-12-01T09:00:00.000Z",
+        ingestState: "sealed_complete",
+        inputContentRef: "source-batch-input",
+        outputContentRef: "source-batch-output",
+      },
+    ]);
+    const datasets = createDatasetService(
+      repository({ createNewWithRevision, loadTraceSnapshots }),
+      content({ copy }),
+    );
+
+    await datasets.importRevision(principal, {
+      target: {
+        kind: "new",
+        name: " Batch regressions ",
+        description: " Imported from traces ",
+      },
+      note: " Imported from trace list ",
+      items: [{ traceId: "trace-batch-1" }],
+    });
+
+    expect(createNewWithRevision).toHaveBeenCalledWith(
+      principal,
+      {
+        name: "Batch regressions",
+        description: "Imported from traces",
+        metadata: {},
+        inputSchema: null,
+        expectedOutputSchema: null,
+      },
+      {
+        note: "Imported from trace list",
+        items: [
+          expect.objectContaining({
+            caseId: "refund-case-batch",
+            sourceTraceId: "trace-batch-1",
+            inputContentRef: "batch-input",
+            baselineOutputContentRef: "batch-output",
+          }),
+        ],
+      },
+    );
   });
 
   it("copies trace and expected content into a dataset-owned snapshot", async () => {
@@ -443,6 +530,9 @@ function repository(
     createRevision: async () => {
       throw new Error("not configured");
     },
+    createNewWithRevision: async () => {
+      throw new Error("not configured");
+    },
     ...overrides,
   };
 }
@@ -479,6 +569,9 @@ function datasetSummary() {
     datasetId: "00000000-0000-4000-8000-000000000001",
     name: "Refund regressions",
     description: null,
+    metadata: {},
+    inputSchema: null,
+    expectedOutputSchema: null,
     latestRevision: null,
     itemCount: 0,
     createdBy: "Reviewer One",

@@ -1,9 +1,5 @@
 import {
-  Activity,
   Braces,
-  CircleX,
-  Database,
-  FlaskConical,
   Plus,
   RefreshCw,
   Search,
@@ -16,9 +12,44 @@ import type {
   PromptVersionSummary,
 } from "@runprism/contracts";
 
-import { Metric } from "../traces/TracePrimitives.js";
 import { PromptMetadataDialog } from "./PromptMetadataDialog.js";
 import { createPromptVersion, fetchPromptRegistry } from "./api.js";
+import { useI18n } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  TablePagination,
+  useTablePagination,
+} from "@/components/ui/table-pagination";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { TooltipHint } from "@/components/ui/tooltip";
+
+type PromptRegistryView = "registered" | "observed";
 
 export function PromptsPage({
   canManage,
@@ -27,6 +58,7 @@ export function PromptsPage({
   canManage: boolean;
   onOpenPrompt: (promptVersion: string) => void;
 }) {
+  const { locale, t } = useI18n();
   const [registry, setRegistry] = useState<PromptRegistryResponse | null>(null);
   const [search, setSearch] = useState("");
   const [promptVersion, setPromptVersion] = useState("");
@@ -37,6 +69,8 @@ export function PromptsPage({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [managedPrompt, setManagedPrompt] = useState<string | null>(null);
+  const [view, setView] = useState<PromptRegistryView>("registered");
+  const [showRegister, setShowRegister] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -74,6 +108,7 @@ export function PromptsPage({
       setName("");
       setOwner("");
       setDescription("");
+      setShowRegister(false);
       await load();
     } catch (submitError) {
       setError(
@@ -94,236 +129,363 @@ export function PromptsPage({
       search.trim() === "" ||
       entry.promptVersion.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const totalTraces =
-    registry?.entries.reduce((sum, entry) => sum + entry.traceCount, 0) ?? 0;
-  const totalDatasets =
-    registry?.entries.reduce((sum, entry) => sum + entry.datasetCount, 0) ?? 0;
-  const totalEvaluations =
-    registry?.entries.reduce(
-      (sum, entry) => sum + entry.evaluationCount,
-      0,
-    ) ?? 0;
+  const entryPagination = useTablePagination(entries.length, {
+    resetKey: search,
+  });
+  const unregisteredPagination = useTablePagination(unregistered.length, {
+    resetKey: search,
+  });
+  const pageEntries = entries.slice(
+    entryPagination.startIndex,
+    entryPagination.endIndex,
+  );
+  const pageUnregistered = unregistered.slice(
+    unregisteredPagination.startIndex,
+    unregisteredPagination.endIndex,
+  );
+  const openRegistration = (observedVersion?: string) => {
+    setPromptVersion(observedVersion ?? "");
+    setName(observedVersion ?? "");
+    setOwner("");
+    setDescription("");
+    setError(null);
+    setShowRegister(true);
+  };
 
   return (
     <div className="page prompts-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Prompt versions</p>
-          <h1>Prompts</h1>
-          <p>
-            Register immutable prompt metadata and trace its use across runs,
-            datasets, and evaluations.
-          </p>
+      <div className="page-actions-only">
+        <div className="page-heading-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            <RefreshCw size={14} />
+            {loading ? t("prompts.refresh") : t("common.refresh")}
+          </Button>
+          {canManage ? (
+            <Button
+              size="sm"
+              type="button"
+              onClick={() => openRegistration()}
+            >
+              <Plus size={14} />
+              {t("prompts.register")}
+            </Button>
+          ) : null}
         </div>
-        <button
-          className="button secondary compact"
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          <RefreshCw size={14} />
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
       </div>
 
       {error === null ? null : (
-        <div className="data-error" role="alert">
-          <CircleX size={15} />
-          {error}
-        </div>
+        <ErrorAlert message={error} />
       )}
 
-      <section className="metrics-strip prompt-kpis">
-        <Metric
-          icon={<Braces size={16} />}
-          label="Registered versions"
-          value={(registry?.entries.length ?? 0).toLocaleString()}
-          detail="immutable metadata"
-        />
-        <Metric
-          icon={<Activity size={16} />}
-          label="Associated traces"
-          value={totalTraces.toLocaleString()}
-          detail="across registered versions"
-        />
-        <Metric
-          icon={<Database size={16} />}
-          label="Dataset links"
-          value={totalDatasets.toLocaleString()}
-          detail="dataset-version associations"
-        />
-        <Metric
-          icon={<FlaskConical size={16} />}
-          label="Evaluation links"
-          value={totalEvaluations.toLocaleString()}
-          detail="runs filtering this prompt"
-        />
+      <section className="entity-directory-shell prompt-directory-shell">
+        <div className="entity-directory-toolbar">
+          <label className="search-field">
+            <Search size={15} />
+            <Input
+              className="h-full border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t("prompts.searchPlaceholder")}
+              aria-label={t("prompts.search")}
+            />
+          </label>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            value={view}
+            onValueChange={(value) => {
+              if (value !== "") {
+                setView(value as PromptRegistryView);
+              }
+            }}
+          >
+            <ToggleGroupItem value="registered">
+              {t("prompts.registeredTab")}
+              <span>{entries.length}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="observed">
+              {t("prompts.observedTab")}
+              <span>{unregistered.length}</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <span>
+            {view === "registered"
+              ? t("prompts.registeredCount", { count: entries.length })
+              : t("prompts.observedCount", { count: unregistered.length })}
+          </span>
+        </div>
+
+        {loading && registry === null ? (
+          <div className="detail-loading">{t("prompts.loading")}</div>
+        ) : view === "registered" ? (
+          entries.length === 0 ? (
+            <Empty className="rounded-none border-0">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Braces />
+                </EmptyMedia>
+                <EmptyTitle>{t("prompts.noneTitle")}</EmptyTitle>
+                <EmptyDescription>{t("prompts.noneBody")}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <>
+            <Table className="console-table prompt-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("prompts.prompt")}</TableHead>
+                  <TableHead>{t("prompts.status")}</TableHead>
+                  <TableHead>{t("prompts.owner")}</TableHead>
+                  <TableHead>{t("prompts.usage")}</TableHead>
+                  <TableHead>{t("prompts.lastSeenColumn")}</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pageEntries.map((entry) => (
+                  <TableRow key={entry.promptVersion}>
+                    <TableCell>
+                      <Button
+                        asChild
+                        variant="link"
+                        className="prompt-table-name"
+                      >
+                        <a
+                          href={`/console?view=traces&promptVersion=${encodeURIComponent(entry.promptVersion)}`}
+                          onClick={(event) => {
+                            if (
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            ) {
+                              return;
+                            }
+                            event.preventDefault();
+                            onOpenPrompt(entry.promptVersion);
+                          }}
+                        >
+                          <strong>{entry.name}</strong>
+                          <small>{entry.promptVersion}</small>
+                        </a>
+                      </Button>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={`prompt-status ${entry.status}`}
+                      >
+                        {entry.status === "active"
+                          ? t("common.active")
+                          : t("prompts.deprecated")}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {entry.owner ?? t("prompts.unassigned")}
+                    </TableCell>
+                    <TableCell>
+                      <span className="prompt-table-usage">
+                        <span>
+                          {t("prompts.traces", {
+                            count: entry.traceCount,
+                          })}
+                        </span>
+                        <span>
+                          {t("prompts.datasets", {
+                            count: entry.datasetCount,
+                          })}
+                        </span>
+                        <span>
+                          {t("prompts.evaluations", {
+                            count: entry.evaluationCount,
+                          })}
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {entry.lastSeenAt === null
+                        ? t("prompts.neverObserved")
+                        : formatDate(entry.lastSeenAt, locale)}
+                    </TableCell>
+                    <TableCell>
+                      {canManage ? (
+                        <TooltipHint content={t("prompts.manage")}>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            type="button"
+                            aria-label={t("prompts.manage")}
+                            onClick={() =>
+                              setManagedPrompt(entry.promptVersion)
+                            }
+                          >
+                            <Settings2 size={14} />
+                          </Button>
+                        </TooltipHint>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <TablePagination
+              pageIndex={entryPagination.pageIndex}
+              pageCount={entryPagination.pageCount}
+              pageSize={entryPagination.pageSize}
+              totalItems={entries.length}
+              onPageChange={entryPagination.setPageIndex}
+              onPageSizeChange={entryPagination.setPageSize}
+            />
+            </>
+          )
+        ) : unregistered.length === 0 ? (
+          <Empty className="rounded-none border-0">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Braces />
+              </EmptyMedia>
+              <EmptyTitle>{t("prompts.noObservedTitle")}</EmptyTitle>
+              <EmptyDescription>
+                {t("prompts.noObservedBody")}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+          <Table className="console-table prompt-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("prompts.version")}</TableHead>
+                <TableHead>{t("prompts.observedTraces")}</TableHead>
+                <TableHead>{t("prompts.lastSeenColumn")}</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pageUnregistered.map((entry) => (
+                <TableRow key={entry.promptVersion}>
+                  <TableCell>
+                    <strong className="prompt-observed-name">
+                      {entry.promptVersion}
+                    </strong>
+                  </TableCell>
+                  <TableCell>{entry.traceCount}</TableCell>
+                  <TableCell>
+                    {entry.lastSeenAt === null
+                      ? t("prompts.neverObserved")
+                      : formatDate(entry.lastSeenAt, locale)}
+                  </TableCell>
+                  <TableCell>
+                    {canManage ? (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        type="button"
+                        onClick={() =>
+                          openRegistration(entry.promptVersion)
+                        }
+                      >
+                        <Plus size={13} />
+                        {t("prompts.register")}
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <TablePagination
+            pageIndex={unregisteredPagination.pageIndex}
+            pageCount={unregisteredPagination.pageCount}
+            pageSize={unregisteredPagination.pageSize}
+            totalItems={unregistered.length}
+            onPageChange={unregisteredPagination.setPageIndex}
+            onPageSizeChange={unregisteredPagination.setPageSize}
+          />
+          </>
+        )}
       </section>
 
-      <section className="prompt-registry-layout">
-        <aside className="prompt-register-panel">
-          <div className="panel-heading">
-            <div>
-              <strong>Register prompt version</strong>
-              <small>Metadata only; prompt content is not edited here</small>
-            </div>
-          </div>
-          {canManage ? (
+      {showRegister && canManage ? (
+        <Dialog open onOpenChange={(open) => !open && setShowRegister(false)}>
+          <DialogContent className="prompt-register-dialog sm:max-w-[520px]">
+            <DialogHeader>
+              <DialogTitle>{t("prompts.registerTitle")}</DialogTitle>
+              <DialogDescription>{t("prompts.registerHelp")}</DialogDescription>
+            </DialogHeader>
             <form className="entity-form prompt-register-form" onSubmit={register}>
-              <Field label="Prompt version">
-                <input
+              <Field label={t("prompts.version")}>
+                <Input
+                  className="h-9 text-sm"
                   value={promptVersion}
                   onChange={(event) => setPromptVersion(event.target.value)}
-                  placeholder="refund-v12"
+                  placeholder={t("prompts.versionPlaceholder")}
                   maxLength={128}
                   required
                 />
               </Field>
-              <Field label="Display name">
-                <input
+              <Field label={t("prompts.displayName")}>
+                <Input
+                  className="h-9 text-sm"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="Refund policy"
+                  placeholder={t("prompts.namePlaceholder")}
                   maxLength={120}
                 />
               </Field>
-              <Field label="Owner">
-                <input
+              <Field label={t("prompts.owner")}>
+                <Input
+                  className="h-9 text-sm"
                   value={owner}
                   onChange={(event) => setOwner(event.target.value)}
-                  placeholder="Team or person"
+                  placeholder={t("prompts.ownerPlaceholder")}
                   maxLength={120}
                 />
               </Field>
-              <Field label="Description">
-                <textarea
+              <Field label={t("prompts.descriptionLabel")}>
+                <Textarea
+                  className="min-h-24 text-sm"
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  placeholder="What changed, how to verify, or release context"
+                  placeholder={t("prompts.descriptionPlaceholder")}
                   maxLength={4000}
                   rows={4}
                 />
               </Field>
-              <button
-                className="button primary compact"
-                type="submit"
-                disabled={submitting || promptVersion.trim() === ""}
-              >
-                <Plus size={14} />
-                {submitting ? "Registering…" : "Register version"}
-              </button>
-            </form>
-          ) : (
-            <p className="permission-note">
-              Reviewer access is required to register prompt versions.
-            </p>
-          )}
-
-          {unregistered.length === 0 ? null : (
-            <div className="unregistered-prompts">
-              <div className="form-heading">
-                <strong>Observed but unregistered</strong>
-                <small>Select one to prefill the registration form</small>
-              </div>
-              {unregistered.map((entry) => (
-                <button
+              <div className="form-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
-                  key={entry.promptVersion}
-                  onClick={() => {
-                    setPromptVersion(entry.promptVersion);
-                    setName(entry.promptVersion);
-                    setOwner("");
-                    setDescription("");
-                  }}
+                  onClick={() => setShowRegister(false)}
+                  disabled={submitting}
                 >
-                  <span>
-                    <strong>{entry.promptVersion}</strong>
-                    <small>{entry.traceCount} traces observed</small>
-                  </span>
-                  <Plus size={13} />
-                </button>
-              ))}
-            </div>
-          )}
-        </aside>
-
-        <div className="prompt-registry-main">
-          <div className="prompt-registry-toolbar">
-            <label className="search-field">
-              <Search size={15} />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search version, name, owner, or description…"
-                aria-label="Search prompt versions"
-              />
-            </label>
-            <span>{entries.length} registered versions</span>
-          </div>
-
-          <div className="prompt-version-list">
-            {loading && registry === null ? (
-              <div className="detail-loading">Loading prompt registry…</div>
-            ) : entries.length === 0 ? (
-              <div className="prompt-registry-empty">
-                <Braces size={22} />
-                <strong>No registered prompt versions</strong>
-                <span>
-                  Register an observed version to start building traceability.
-                </span>
+                  {t("prompts.close")}
+                </Button>
+                <Button
+                  size="sm"
+                  type="submit"
+                  disabled={submitting || promptVersion.trim() === ""}
+                >
+                  <Plus size={14} />
+                  {submitting
+                    ? t("prompts.registering")
+                    : t("prompts.register")}
+                </Button>
               </div>
-            ) : (
-              entries.map((entry) => (
-                <article
-                  className="prompt-version-card"
-                  key={entry.promptVersion}
-                >
-                  <button
-                    className="prompt-version-open"
-                    type="button"
-                    onClick={() => onOpenPrompt(entry.promptVersion)}
-                  >
-                    <span className="prompt-version-heading">
-                      <span>
-                        <strong>{entry.name}</strong>
-                        <code>{entry.promptVersion}</code>
-                      </span>
-                      <span className={`prompt-status ${entry.status}`}>
-                        {entry.status}
-                      </span>
-                    </span>
-                    <span className="prompt-version-description">
-                      {entry.description ?? "No description"}
-                    </span>
-                    <span className="prompt-version-footer">
-                      <span>{entry.owner ?? "Unassigned"}</span>
-                      <span>{entry.traceCount} traces</span>
-                      <span>{entry.datasetCount} datasets</span>
-                      <span>{entry.evaluationCount} evaluations</span>
-                      <span>
-                        {entry.lastSeenAt === null
-                          ? "never observed"
-                          : `last seen ${formatDate(entry.lastSeenAt)}`}
-                      </span>
-                    </span>
-                  </button>
-                  {canManage ? (
-                    <button
-                      className="prompt-version-manage"
-                      type="button"
-                      onClick={() => setManagedPrompt(entry.promptVersion)}
-                    >
-                      <Settings2 size={13} />
-                      Manage
-                    </button>
-                  ) : null}
-                </article>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {managedPrompt === null ? null : (
         <PromptMetadataDialog
           promptVersion={managedPrompt}
@@ -356,8 +518,10 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="entity-field">
-      <span>{label}</span>
+    <label className="grid min-w-0 gap-1.5">
+      <span className="type-label text-muted-foreground">
+        {label}
+      </span>
       {children}
     </label>
   );
@@ -376,8 +540,8 @@ function matchesSearch(
     .some((value) => value.toLowerCase().includes(query));
 }
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en", {
+function formatDate(value: string, locale: "en" | "zh-CN"): string {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "2-digit",
     hour: "2-digit",

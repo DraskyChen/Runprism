@@ -12,7 +12,9 @@ import {
   type ReviewStatus,
   type SessionSummary,
   type TraceDetail,
+  type TraceEvaluationExecution,
   type TraceListItem,
+  type TraceScore,
   type TraceSpan,
 } from "@runprism/contracts";
 import type { Pool } from "pg";
@@ -85,6 +87,9 @@ export function createPostgresTraceReadRepository(
           or t.model ilike $${index}
           or t.session_id ilike $${index}
           or t.app_name ilike $${index}
+          or root_span.input_summary ilike $${index}
+          or root_span.output_summary ilike $${index}
+          or root_span.user_id ilike $${index}
         )`);
       }
 
@@ -104,8 +109,21 @@ export function createPostgresTraceReadRepository(
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
           t.start_time, t.ingest_state,
+          root_span.input_summary, root_span.output_summary,
+          root_span.user_id,
           latest_review.status as review_status
         from traces t
+        left join lateral (
+          select
+            attributes->>'agent.input.summary' as input_summary,
+            attributes->>'agent.output.summary' as output_summary,
+            attributes->>'agent.user.id' as user_id
+          from spans
+          where spans.trace_id = t.trace_id
+            and spans.parent_span_id is null
+          order by spans.start_time asc
+          limit 1
+        ) root_span on true
         left join lateral (
           select status
           from trace_reviews
@@ -136,31 +154,53 @@ export function createPostgresTraceReadRepository(
 
     async listSessions(query) {
       const values: unknown[] = [query.startedAfter];
-      let searchCondition = "";
+      const matchConditions: string[] = [];
       if (query.search !== undefined) {
         values.push(`%${query.search}%`);
         const index = values.length;
-        searchCondition = `where (
+        matchConditions.push(`(
           session_id ilike $${index}
           or coalesce(app_name, '') ilike $${index}
           or coalesce(run_name, '') ilike $${index}
-        )`;
+          or coalesce(user_id, '') ilike $${index}
+        )`);
       }
+      if (query.runStatus !== undefined) {
+        values.push(query.runStatus);
+        matchConditions.push(`run_status = $${values.length}`);
+      }
+      if (query.appName !== undefined) {
+        values.push(query.appName);
+        matchConditions.push(`app_name = $${values.length}`);
+      }
+      const matchWhere =
+        matchConditions.length === 0
+          ? ""
+          : `where ${matchConditions.join(" and ")}`;
+      const toolErrorHaving =
+        query.hasToolErrors === undefined
+          ? ""
+          : query.hasToolErrors === "true"
+            ? "having coalesce(sum(tool_error_count), 0) > 0"
+            : "having coalesce(sum(tool_error_count), 0) = 0";
       values.push(query.limit);
       const limitIndex = values.length;
       const result = await pool.query<SessionSummaryRow>(
         `with recent_runs as (
            select
-             trace_id, run_name, session_id, app_name, start_time,
-             duration_ms, run_status, cost_micros, input_tokens,
-             output_tokens, tool_error_count
+             traces.trace_id, traces.run_name, traces.session_id,
+             traces.app_name, traces.start_time, traces.duration_ms,
+             traces.run_status, traces.cost_micros, traces.input_tokens,
+             traces.output_tokens, traces.tool_error_count,
+             sessions.redacted_user_id as user_id
            from traces
-           where session_id is not null and start_time >= $1
+           left join sessions on sessions.session_id = traces.session_id
+           where traces.session_id is not null and traces.start_time >= $1
          ),
          matching_sessions as (
            select distinct session_id
            from recent_runs
-           ${searchCondition}
+           ${matchWhere}
          ),
          filtered_runs as (
            select r.*
@@ -187,9 +227,11 @@ export function createPostgresTraceReadRepository(
            count(*) filter (where run_status = 'partial')::integer as partial_count,
            count(*) filter (where run_status = 'cancelled')::integer as cancelled_count,
            count(*) filter (where run_status = 'timeout')::integer as timeout_count,
-           array_remove(array_agg(distinct app_name), null) as app_names
+           array_remove(array_agg(distinct app_name), null) as app_names,
+           max(user_id) as user_id
          from filtered_runs
          group by session_id
+         ${toolErrorHaving}
          order by last_ended_at desc, session_id desc
          limit $${limitIndex}`,
         values,
@@ -206,8 +248,17 @@ export function createPostgresTraceReadRepository(
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
           t.start_time, t.ingest_state,
+          root_span.user_id,
           latest_review.status as review_status
         from traces t
+        left join lateral (
+          select attributes->>'agent.user.id' as user_id
+          from spans
+          where spans.trace_id = t.trace_id
+            and spans.parent_span_id is null
+          order by spans.start_time asc
+          limit 1
+        ) root_span on true
         left join lateral (
           select status
           from trace_reviews
@@ -232,8 +283,17 @@ export function createPostgresTraceReadRepository(
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
           t.start_time, t.ingest_state, t.stop_reason,
+          root_span.user_id,
           latest_review.status as review_status
         from traces t
+        left join lateral (
+          select attributes->>'agent.user.id' as user_id
+          from spans
+          where spans.trace_id = t.trace_id
+            and spans.parent_span_id is null
+          order by spans.start_time asc
+          limit 1
+        ) root_span on true
         left join lateral (
           select status
           from trace_reviews
@@ -249,7 +309,8 @@ export function createPostgresTraceReadRepository(
         return null;
       }
 
-      const [spans, feedback, reviews] = await Promise.all([
+      const [spans, scores, evaluationExecutions, feedback, reviews] =
+        await Promise.all([
         pool.query<SpanRow>(
           `select
             span_id, parent_span_id, name, span_type, span_subtype, service_name,
@@ -259,6 +320,28 @@ export function createPostgresTraceReadRepository(
           from spans
           where trace_id = $1
           order by start_time asc, span_id asc`,
+          [traceId],
+        ),
+        pool.query<ScoreRow>(
+          `select
+            id, trace_id, span_id, name, value, source, evaluator_version,
+            comment, evaluation_automation_id, created_at
+          from scores
+          where trace_id = $1
+          order by created_at desc, id desc
+          limit 100`,
+          [traceId],
+        ),
+        pool.query<EvaluationExecutionRow>(
+          `select
+            x.id, x.span_id, v.name as evaluator_name, v.version as evaluator_version,
+            x.trigger_source, x.status, x.score, x.passed, x.reason, x.error,
+            x.created_at, x.completed_at
+          from evaluation_automation_executions x
+          join evaluator_versions v on v.id = x.evaluator_version_id
+          where x.trace_id = $1
+          order by x.created_at desc, x.id desc
+          limit 100`,
           [traceId],
         ),
         pool.query<FeedbackRow>(
@@ -280,12 +363,16 @@ export function createPostgresTraceReadRepository(
           limit 100`,
           [traceId],
         ),
-      ]);
+        ]);
 
       return {
         ...mapTraceListItem(trace),
         stopReason: trace.stop_reason,
         spans: spans.rows.map(mapTraceSpan),
+        scores: scores.rows.map(mapScore),
+        evaluationExecutions: evaluationExecutions.rows.map(
+          mapEvaluationExecution,
+        ),
         feedback: feedback.rows.map(mapFeedback),
         reviews: reviews.rows.map(mapReview),
       };
@@ -296,6 +383,7 @@ export function createPostgresTraceReadRepository(
 interface TraceRow {
   trace_id: string;
   run_name: string | null;
+  user_id?: string | null;
   session_id: string | null;
   app_name: string | null;
   service_version: string | null;
@@ -311,6 +399,8 @@ interface TraceRow {
   output_tokens: string | null;
   step_count: number | null;
   tool_error_count: number | null;
+  input_summary?: string | null;
+  output_summary?: string | null;
   start_time: Date | null;
   ingest_state: string;
   stop_reason: string | null;
@@ -319,6 +409,7 @@ interface TraceRow {
 
 interface SessionSummaryRow {
   session_id: string;
+  user_id: string | null;
   trace_count: number;
   first_started_at: Date;
   last_ended_at: Date;
@@ -369,6 +460,34 @@ interface FeedbackRow {
   created_at: Date;
 }
 
+interface ScoreRow {
+  id: string;
+  trace_id: string;
+  span_id: string | null;
+  name: string;
+  value: unknown;
+  source: string;
+  evaluator_version: string;
+  comment: string | null;
+  evaluation_automation_id: string | null;
+  created_at: Date;
+}
+
+interface EvaluationExecutionRow {
+  id: string;
+  span_id: string | null;
+  evaluator_name: string;
+  evaluator_version: number;
+  trigger_source: "online" | "backfill" | "deep_review";
+  status: "pending" | "running" | "completed" | "unscorable" | "failed";
+  score: number | null;
+  passed: boolean | null;
+  reason: string | null;
+  error: string | null;
+  created_at: Date;
+  completed_at: Date | null;
+}
+
 interface ReviewRow {
   id: string;
   trace_id: string;
@@ -384,6 +503,7 @@ function mapTraceListItem(row: TraceRow): TraceListItem {
   return {
     traceId: row.trace_id,
     runName: row.run_name ?? "Untitled agent run",
+    userId: row.user_id ?? null,
     sessionId: row.session_id,
     appName: row.app_name,
     serviceVersion: row.service_version,
@@ -403,6 +523,8 @@ function mapTraceListItem(row: TraceRow): TraceListItem {
     outputTokens: numberOrNull(row.output_tokens),
     stepCount: row.step_count,
     toolErrorCount: row.tool_error_count,
+    inputSummary: row.input_summary ?? null,
+    outputSummary: row.output_summary ?? null,
     reviewStatus: normalizeReviewState(row.review_status),
     startedAt: row.start_time?.toISOString() ?? null,
     ingestState: isTraceIngestState(row.ingest_state)
@@ -411,9 +533,49 @@ function mapTraceListItem(row: TraceRow): TraceListItem {
   };
 }
 
+function mapScore(row: ScoreRow): TraceScore {
+  return {
+    scoreId: row.id,
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    name: row.name,
+    value:
+      typeof row.value === "object" &&
+      row.value !== null &&
+      !Array.isArray(row.value)
+        ? (row.value as Record<string, unknown>)
+        : { value: row.value },
+    source: row.source,
+    evaluatorVersion: row.evaluator_version,
+    comment: row.comment,
+    evaluationAutomationId: row.evaluation_automation_id,
+    createdAt: row.created_at.toISOString(),
+  };
+}
+
+function mapEvaluationExecution(
+  row: EvaluationExecutionRow,
+): TraceEvaluationExecution {
+  return {
+    executionId: row.id,
+    spanId: row.span_id,
+    evaluatorName: row.evaluator_name,
+    evaluatorVersion: row.evaluator_version,
+    trigger: row.trigger_source,
+    status: row.status,
+    score: row.score,
+    passed: row.passed,
+    reason: row.reason,
+    error: row.error,
+    createdAt: row.created_at.toISOString(),
+    completedAt: row.completed_at?.toISOString() ?? null,
+  };
+}
+
 function mapSessionSummary(row: SessionSummaryRow): SessionSummary {
   return {
     sessionId: row.session_id,
+    userId: row.user_id,
     traceCount: row.trace_count,
     firstStartedAt: row.first_started_at.toISOString(),
     lastEndedAt: row.last_ended_at.toISOString(),

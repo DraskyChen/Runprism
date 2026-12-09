@@ -1,6 +1,8 @@
 import type {
   ApiErrorResponse,
   EvaluationCreateRequest,
+  EvaluationPreflightRequest,
+  EvaluationTrialRequest,
   EvaluatorTemplateCreateRequest,
 } from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -95,6 +97,46 @@ export function registerEvaluationRoutes(
         return reply.code(201).send(
           await evaluations.create(principal, request.body),
         );
+      } catch (error) {
+        return sendEvaluationError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Body: EvaluationPreflightRequest }>(
+    "/api/v1/evaluations/preflight",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return await evaluations.preflight(request.body);
+      } catch (error) {
+        return sendEvaluationError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Body: EvaluationTrialRequest }>(
+    "/api/v1/evaluations/trial",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return await evaluations.trial(principal, request.body);
       } catch (error) {
         return sendEvaluationError(reply, error);
       }

@@ -28,6 +28,7 @@ describe.skipIf(!enabled)("operational review integration", () => {
   const traceId = `trace-integration-${randomUUID()}`;
   const datasetTraceId = `trace-dataset-${randomUUID()}`;
   const candidateTraceId = `trace-candidate-${randomUUID()}`;
+  const ambiguousTraceId = `trace-candidate-ambiguous-${randomUUID()}`;
   const contentId = randomUUID();
   const datasetContentIds: string[] = [];
   let datasetInputContentId: string | undefined;
@@ -245,6 +246,9 @@ describe.skipIf(!enabled)("operational review integration", () => {
       await pool.query("delete from traces where trace_id = $1", [
         candidateTraceId,
       ]);
+      await pool.query("delete from traces where trace_id = $1", [
+        ambiguousTraceId,
+      ]);
       await pool.query("delete from content_access_log where content_id = $1", [
         contentId,
       ]);
@@ -400,21 +404,15 @@ describe.skipIf(!enabled)("operational review integration", () => {
     );
     expect(audit.rows[0]).toEqual({ decision: "expired" });
 
-    const createdDataset = await app.inject({
+    const importedDataset = await app.inject({
       method: "POST",
-      url: "/api/v1/datasets",
+      url: "/api/v1/datasets/import",
       payload: {
-        name: `integration-dataset-${randomUUID()}`,
-        description: "integration snapshot",
-      },
-    });
-    expect(createdDataset.statusCode).toBe(201);
-    datasetId = (createdDataset.json() as { datasetId: string }).datasetId;
-
-    const revision = await app.inject({
-      method: "POST",
-      url: `/api/v1/datasets/${datasetId}/revisions`,
-      payload: {
+        target: {
+          kind: "new",
+          name: `integration-dataset-${randomUUID()}`,
+          description: "integration snapshot",
+        },
         note: "baseline",
         items: [
           {
@@ -426,8 +424,9 @@ describe.skipIf(!enabled)("operational review integration", () => {
         ],
       },
     });
-    expect(revision.statusCode).toBe(201);
-    const revisionBody = revision.json() as DatasetRevisionDetail;
+    expect(importedDataset.statusCode).toBe(201);
+    const revisionBody = importedDataset.json() as DatasetRevisionDetail;
+    datasetId = revisionBody.datasetId;
     expect(revisionBody).toMatchObject({
       revision: 1,
       itemCount: 1,
@@ -563,8 +562,89 @@ describe.skipIf(!enabled)("operational review integration", () => {
       )`,
       [candidateTraceId, candidateOutputContentId],
     );
+    await pool.query(
+      `insert into traces (
+        trace_id, root_span_id, app_name, run_name, service_name,
+        service_version, environment, task_type, prompt_version, eval_case_id,
+        model, run_status, first_span_at, last_span_at, start_time, end_time,
+        duration_ms, step_count, tool_error_count, input_tokens, output_tokens,
+        cost_micros, currency, completeness, ingest_state, sealed_at
+      ) values (
+        $1, 'ambiguous-root', 'integration-app', 'ambiguous candidate', 'worker',
+        '1.2.4', 'test', 'refund', 'prompt-v2', 'refund-case-integration',
+        'deepseek-flash', 'success', now(), now(), now(), now(), 110, 0, 0,
+        10, 5, 110, 'USD', 'complete', 'sealed_complete', now()
+      )`,
+      [ambiguousTraceId],
+    );
+    await pool.query(
+      `insert into spans (
+        trace_id, span_id, service_name, service_version, environment,
+        span_type, name, start_time, end_time, duration_ms, status,
+        resource_attributes, attributes, input_content_ref,
+        output_content_ref, content_recorded, schema_version
+      ) values (
+        $1, 'ambiguous-root', 'worker', '1.2.4', 'test', 'agent.run',
+        'refund-agent', now(), now(), 110, 'OK', '{}'::jsonb, '{}'::jsonb,
+        null, $2, 'full', '0.1'
+      )`,
+      [ambiguousTraceId, candidateOutputContentId],
+    );
 
     const exactEvaluatorName = `exact-integration-${randomUUID()}`;
+    const preflightResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluations/preflight",
+      payload: {
+        datasetRevisionId: revisionBody.revisionId,
+        traceSelector: {
+          appName: "integration-app",
+          promptVersion: "prompt-v2",
+          startedAfter: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+          startedBefore: new Date(Date.now() + 60 * 1000).toISOString(),
+        },
+      },
+    });
+    expect(preflightResponse.statusCode).toBe(200);
+    expect(preflightResponse.json()).toMatchObject({
+      totalCases: 1,
+      readyCases: 0,
+      missingCases: 0,
+      ambiguousCases: 1,
+      cases: [
+        {
+          caseId: "refund-case-integration",
+          status: "ambiguous",
+          candidates: expect.arrayContaining([
+            expect.objectContaining({ traceId: candidateTraceId }),
+            expect.objectContaining({ traceId: ambiguousTraceId }),
+          ]),
+        },
+      ],
+    });
+    const trialResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluations/trial",
+      payload: {
+        datasetRevisionId: revisionBody.revisionId,
+        caseId: "refund-case-integration",
+        candidateTraceId,
+        evaluator: {
+          name: "trial-contains",
+          version: 1,
+          kind: "contains",
+          config: { value: "Refund", ignoreCase: true },
+        },
+      },
+    });
+    expect(trialResponse.statusCode).toBe(200);
+    expect(trialResponse.json()).toMatchObject({
+      status: "completed",
+      score: 1,
+      pass: true,
+      reason: expect.stringContaining("passed"),
+      candidateOutputPreview: "Refund completed",
+    });
     const evaluationResponse = await app.inject({
       method: "POST",
       url: "/api/v1/evaluations",
@@ -582,6 +662,12 @@ describe.skipIf(!enabled)("operational review integration", () => {
           startedAfter: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
           startedBefore: new Date(Date.now() + 60 * 1000).toISOString(),
         },
+        candidateSelections: [
+          {
+            caseId: "refund-case-integration",
+            traceId: candidateTraceId,
+          },
+        ],
       },
     });
     expect(evaluationResponse.statusCode).toBe(201);
@@ -874,6 +960,12 @@ describe.skipIf(!enabled)("operational review integration", () => {
           startedAfter: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
           startedBefore: new Date(Date.now() + 60 * 1000).toISOString(),
         },
+        candidateSelections: [
+          {
+            caseId: "refund-case-integration",
+            traceId: candidateTraceId,
+          },
+        ],
       },
     });
     expect(judgeEvaluation.statusCode).toBe(201);

@@ -1,13 +1,13 @@
 import type { EvaluatorDefinition } from "@runprism/contracts";
+import {
+  evaluateRule,
+  RuleEvaluationUnscorableError,
+} from "@runprism/evaluators";
 
 import type {
   JudgeClient,
   JudgeCallResult,
 } from "./judge-client.js";
-import {
-  evaluateRule,
-  RuleEvaluationUnscorableError,
-} from "../domain/rule-evaluation.js";
 import {
   buildJudgePrompt,
   parseJudgeDecision,

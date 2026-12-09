@@ -7,6 +7,7 @@ import type {
   DatasetRevisionCreateRequest,
   DatasetRevisionDiff,
   DatasetRevisionDetail,
+  DatasetRevisionImportRequest,
   DatasetRevisionSummary,
   DatasetSummary,
   Environment,
@@ -41,6 +42,9 @@ export interface DatasetTraceSnapshot {
 export interface NormalizedDatasetCreate {
   name: string;
   description: string | null;
+  metadata: Record<string, unknown>;
+  inputSchema: Record<string, unknown> | null;
+  expectedOutputSchema: Record<string, unknown> | null;
 }
 
 export interface NormalizedDatasetItem {
@@ -63,6 +67,21 @@ export interface NormalizedDatasetItem {
 export interface NormalizedDatasetRevision {
   note: string | null;
   items: NormalizedDatasetItem[];
+}
+
+export interface NormalizedRevisionInput {
+  note: string | null;
+  baseRevisionId: string | null;
+  items: NormalizedRevisionItemDraft[];
+}
+
+export type NormalizedDatasetImportTarget =
+  | { kind: "existing"; datasetId: string }
+  | { kind: "new"; dataset: NormalizedDatasetCreate };
+
+export interface NormalizedDatasetImport {
+  target: NormalizedDatasetImportTarget;
+  revision: NormalizedRevisionInput;
 }
 
 export interface DatasetRevisionItemSnapshot extends DatasetItem {
@@ -97,6 +116,11 @@ export interface DatasetRepository {
     principal: HumanPrincipal,
     input: NormalizedDatasetRevision,
   ): Promise<DatasetRevisionDetail>;
+  createNewWithRevision(
+    principal: HumanPrincipal,
+    dataset: NormalizedDatasetCreate,
+    input: NormalizedDatasetRevision,
+  ): Promise<DatasetRevisionDetail>;
 }
 
 export interface DatasetService {
@@ -119,6 +143,10 @@ export interface DatasetService {
     datasetId: string,
     principal: HumanPrincipal,
     input: DatasetRevisionCreateRequest,
+  ): Promise<DatasetRevisionDetail>;
+  importRevision(
+    principal: HumanPrincipal,
+    input: DatasetRevisionImportRequest,
   ): Promise<DatasetRevisionDetail>;
 }
 
@@ -180,6 +208,236 @@ export function createDatasetService(
   options: DatasetServiceOptions = {},
 ): DatasetService {
   const contentRetentionDays = options.contentRetentionDays ?? 180;
+  const prepareAndPersistRevision = async (
+    principal: HumanPrincipal,
+    normalized: NormalizedRevisionInput,
+    baseRevision: DatasetRevisionDetail | null,
+    persist: (
+      revision: NormalizedDatasetRevision,
+    ) => Promise<DatasetRevisionDetail>,
+  ): Promise<DatasetRevisionDetail> => {
+    const baseItemsById = new Map(
+      (baseRevision?.items ?? []).map((item) => [item.itemId, item]),
+    );
+    const traceDrafts = normalized.items.filter(
+      (item) => item.traceId !== null,
+    );
+    const snapshots =
+      traceDrafts.length === 0
+        ? []
+        : await repository.loadTraceSnapshots(
+            traceDrafts.map((item) => item.traceId as string),
+          );
+    const snapshotByTraceId = new Map(
+      snapshots.map((snapshot) => [snapshot.traceId, snapshot]),
+    );
+    const seenCaseIds = new Set<string>();
+    const resolvedItems: Array<{
+      draft: NormalizedRevisionItemDraft;
+      source: {
+        traceId: string;
+        appName: string | null;
+        promptVersion: string | null;
+        taskType: string | null;
+        model: string | null;
+        environment: Environment | null;
+        runStatus: RunStatus | null;
+        sourceStartedAt: string | null;
+        inputContentRef: string;
+        baselineOutputContentRef: string;
+        previousExpectedOutputContentRef: string | null;
+      };
+      caseId: string;
+      expectedBehavior: string | null;
+      tags: string[];
+    }> = [];
+    const items: NormalizedDatasetItem[] = [];
+    const copiedContentIds: string[] = [];
+
+    for (const draft of normalized.items) {
+      const previous =
+        draft.sourceRevisionItemId === null
+          ? undefined
+          : baseItemsById.get(draft.sourceRevisionItemId);
+      if (draft.sourceRevisionItemId !== null && previous === undefined) {
+        throw new DatasetRevisionUnavailableError(
+          `Dataset item ${draft.sourceRevisionItemId} is not part of the base revision`,
+        );
+      }
+      const snapshot =
+        draft.traceId === null
+          ? undefined
+          : snapshotByTraceId.get(draft.traceId);
+      if (draft.traceId !== null) {
+        if (snapshot === undefined) {
+          throw new DatasetTraceUnavailableError(
+            `Trace ${draft.traceId} was not found`,
+          );
+        }
+        if (snapshot.ingestState !== "sealed_complete") {
+          throw new DatasetTraceUnavailableError(
+            `Trace ${draft.traceId} must be sealed_complete`,
+          );
+        }
+        if (
+          snapshot.inputContentRef === null ||
+          snapshot.outputContentRef === null
+        ) {
+          throw new DatasetTraceUnavailableError(
+            `Trace ${draft.traceId} does not have captured input and output content`,
+          );
+        }
+      }
+
+      const source =
+        previous === undefined
+          ? {
+              traceId: snapshot!.traceId,
+              appName: snapshot!.appName,
+              promptVersion: snapshot!.promptVersion,
+              taskType: snapshot!.taskType,
+              model: snapshot!.model,
+              environment: snapshot!.environment,
+              runStatus: snapshot!.runStatus,
+              sourceStartedAt: snapshot!.sourceStartedAt,
+              inputContentRef: snapshot!.inputContentRef!,
+              baselineOutputContentRef: snapshot!.outputContentRef!,
+              previousExpectedOutputContentRef: null,
+            }
+          : {
+              traceId: previous.sourceTraceId,
+              appName: previous.appName,
+              promptVersion: previous.promptVersion,
+              taskType: previous.taskType,
+              model: previous.model,
+              environment: previous.environment,
+              runStatus: previous.runStatus,
+              sourceStartedAt: previous.sourceStartedAt,
+              inputContentRef: previous.inputContentRef,
+              baselineOutputContentRef: previous.baselineOutputContentRef,
+              previousExpectedOutputContentRef:
+                previous.expectedOutputContentRef,
+            };
+      const caseId = normalizeCaseId(
+        draft.caseId ?? previous?.caseId ?? snapshot?.evalCaseId ?? null,
+      );
+      if (seenCaseIds.has(caseId)) {
+        throw new DatasetCaseConflictError(
+          `Duplicate caseId ${caseId} in dataset revision`,
+        );
+      }
+      seenCaseIds.add(caseId);
+      resolvedItems.push({
+        draft,
+        source,
+        caseId,
+        expectedBehavior:
+          draft.expectedBehavior === undefined
+            ? previous?.expectedBehavior ?? null
+            : draft.expectedBehavior,
+        tags: draft.tags === undefined ? previous?.tags ?? [] : draft.tags,
+      });
+    }
+
+    for (const {
+      draft,
+      source,
+      caseId,
+      expectedBehavior,
+      tags,
+    } of resolvedItems) {
+      try {
+        const inputContent = await content.copy({
+          contentId: source.inputContentRef,
+          actorSubject: principal.subject,
+          ownerApp: DATASET_CONTENT_OWNER,
+          contentKind: "dataset_input",
+          retentionDays: contentRetentionDays,
+        });
+        const baselineOutput = await content.copy({
+          contentId: source.baselineOutputContentRef,
+          actorSubject: principal.subject,
+          ownerApp: DATASET_CONTENT_OWNER,
+          contentKind: "dataset_baseline_output",
+          retentionDays: contentRetentionDays,
+        });
+        let expectedOutput: ContentRecord | null = null;
+        if (draft.expectedOutput === undefined) {
+          if (source.previousExpectedOutputContentRef !== null) {
+            expectedOutput = await content.copy({
+              contentId: source.previousExpectedOutputContentRef,
+              actorSubject: principal.subject,
+              ownerApp: DATASET_CONTENT_OWNER,
+              contentKind: "dataset_expected_output",
+              retentionDays: contentRetentionDays,
+            });
+          }
+        } else if (draft.expectedOutput !== null) {
+          expectedOutput = await content.upload(
+            {
+              ownerApp: DATASET_CONTENT_OWNER,
+              contentKind: "dataset_expected_output",
+              mediaType: "text/plain; charset=utf-8",
+              captureMode: "full",
+              redactionRuleVersion: DATASET_CONTENT_RULE_VERSION,
+              body: Buffer.from(draft.expectedOutput, "utf8"),
+            },
+            { retentionDays: contentRetentionDays },
+          );
+        }
+        copiedContentIds.push(
+          inputContent.contentId,
+          baselineOutput.contentId,
+          ...(expectedOutput === null ? [] : [expectedOutput.contentId]),
+        );
+
+        items.push({
+          caseId,
+          sourceTraceId: source.traceId,
+          appName: source.appName,
+          promptVersion: source.promptVersion,
+          taskType: source.taskType,
+          model: source.model,
+          environment: source.environment,
+          runStatus: source.runStatus,
+          sourceStartedAt: source.sourceStartedAt,
+          inputContentRef: inputContent.contentId,
+          baselineOutputContentRef: baselineOutput.contentId,
+          expectedOutputContentRef: expectedOutput?.contentId ?? null,
+          expectedBehavior,
+          tags,
+        });
+      } catch (error) {
+        if (
+          error instanceof ContentNotFoundError ||
+          error instanceof ContentExpiredError ||
+          error instanceof ContentStorageError ||
+          error instanceof ContentTooLargeError
+        ) {
+          await discardCopiedContent(content, copiedContentIds);
+          throw draft.sourceRevisionItemId === null
+            ? new DatasetTraceUnavailableError(
+                `Content for trace ${draft.traceId} is unavailable for snapshotting`,
+              )
+            : new DatasetRevisionUnavailableError(
+                `Content for dataset item ${draft.sourceRevisionItemId} is unavailable for snapshotting`,
+              );
+        }
+        await discardCopiedContent(content, copiedContentIds);
+        throw error;
+      }
+    }
+
+    try {
+      return await persist({
+        note: normalized.note,
+        items,
+      });
+    } catch (error) {
+      await discardCopiedContent(content, copiedContentIds);
+      throw error;
+    }
+  };
   return {
     list() {
       return repository.list();
@@ -484,6 +742,52 @@ export function createDatasetService(
         throw error;
       }
     },
+
+    async importRevision(principal, input) {
+      const normalized = normalizeImportInput(input);
+      const target = normalized.target;
+      if (target.kind === "new") {
+        return prepareAndPersistRevision(
+          principal,
+          normalized.revision,
+          null,
+          (revision) =>
+            repository.createNewWithRevision(
+              principal,
+              target.dataset,
+              revision,
+            ),
+        );
+      }
+
+      const datasetId = target.datasetId;
+      const dataset = await repository.get(datasetId);
+      if (dataset === null) {
+        throw new DatasetNotFoundError();
+      }
+      const baseRevision =
+        normalized.revision.baseRevisionId === null
+          ? null
+          : await repository.getRevision(
+              datasetId,
+              normalized.revision.baseRevisionId,
+            );
+      if (
+        normalized.revision.baseRevisionId !== null &&
+        baseRevision === null
+      ) {
+        throw new DatasetRevisionUnavailableError(
+          "The base dataset revision was not found",
+        );
+      }
+      return prepareAndPersistRevision(
+        principal,
+        normalized.revision,
+        baseRevision,
+        (revision) =>
+          repository.createRevision(datasetId, principal, revision),
+      );
+    },
   };
 }
 
@@ -608,14 +912,22 @@ function normalizeDatasetCreate(
   }
   const name = requiredText(input.name, "name", 120);
   const description = optionalText(input.description, "description", 2000);
-  return { name, description };
+  const metadata = normalizeMetadata(input.metadata);
+  return {
+    name,
+    description,
+    metadata,
+    inputSchema: normalizeOptionalObject(input.inputSchema, "inputSchema"),
+    expectedOutputSchema: normalizeOptionalObject(
+      input.expectedOutputSchema,
+      "expectedOutputSchema",
+    ),
+  };
 }
 
-function normalizeRevisionInput(input: DatasetRevisionCreateRequest): {
-  note: string | null;
-  baseRevisionId: string | null;
-  items: NormalizedRevisionItemDraft[];
-} {
+function normalizeRevisionInput(
+  input: DatasetRevisionCreateRequest,
+): NormalizedRevisionInput {
   if (typeof input !== "object" || input === null) {
     throw new DatasetValidationError("Request body must be an object");
   }
@@ -652,6 +964,103 @@ function normalizeRevisionInput(input: DatasetRevisionCreateRequest): {
     baseRevisionId,
     items,
   };
+}
+
+function normalizeImportInput(
+  input: DatasetRevisionImportRequest,
+): NormalizedDatasetImport {
+  if (typeof input !== "object" || input === null) {
+    throw new DatasetValidationError("Request body must be an object");
+  }
+  if (typeof input.target !== "object" || input.target === null) {
+    throw new DatasetValidationError("target must be an object");
+  }
+  const revision = normalizeRevisionInput(input);
+  if (input.target.kind === "existing") {
+    return {
+      target: {
+        kind: "existing",
+        datasetId: requiredUuid(input.target.datasetId, "target.datasetId"),
+      },
+      revision,
+    };
+  }
+  if (input.target.kind !== "new") {
+    throw new DatasetValidationError(
+      "target.kind must be existing or new",
+    );
+  }
+  if (
+    revision.baseRevisionId !== null ||
+    revision.items.some((item) => item.sourceRevisionItemId !== null)
+  ) {
+    throw new DatasetValidationError(
+      "A new dataset cannot derive from an existing revision",
+    );
+  }
+  return {
+    target: {
+      kind: "new",
+      dataset: normalizeDatasetCreate({
+        name: input.target.name,
+        ...(input.target.description === undefined
+          ? {}
+          : { description: input.target.description }),
+        ...(input.target.metadata === undefined
+          ? {}
+          : { metadata: input.target.metadata }),
+        ...(input.target.inputSchema === undefined
+          ? {}
+          : { inputSchema: input.target.inputSchema }),
+        ...(input.target.expectedOutputSchema === undefined
+          ? {}
+          : {
+              expectedOutputSchema: input.target.expectedOutputSchema,
+            }),
+      }),
+    },
+    revision,
+  };
+}
+
+function normalizeMetadata(value: unknown): Record<string, unknown> {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new DatasetValidationError("metadata must be a JSON object");
+  }
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    throw new DatasetValidationError("metadata must be JSON-serializable");
+  }
+  if (Buffer.byteLength(encoded, "utf8") > 16_384) {
+    throw new DatasetValidationError(
+      "metadata must be at most 16384 bytes",
+    );
+  }
+  return value as Record<string, unknown>;
+}
+
+function normalizeOptionalObject(
+  value: unknown,
+  field: string,
+): Record<string, unknown> | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new DatasetValidationError(`${field} must be a JSON object`);
+  }
+  const encoded = JSON.stringify(value);
+  if (Buffer.byteLength(encoded, "utf8") > 32_768) {
+    throw new DatasetValidationError(
+      `${field} must be at most 32768 bytes`,
+    );
+  }
+  return value as Record<string, unknown>;
 }
 
 function normalizeRevisionItem(

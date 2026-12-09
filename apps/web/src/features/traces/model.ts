@@ -4,6 +4,8 @@ import type {
   ReviewItem,
   ReviewState,
   ReviewStatus,
+  TraceScore,
+  TraceEvaluationExecution,
 } from "@runprism/contracts";
 
 export type TraceStatus =
@@ -35,6 +37,7 @@ export interface TraceFilters {
 
 export interface TraceSpanView {
   id: string;
+  parentId: string | null;
   name: string;
   type: SpanType;
   status: SpanStatus;
@@ -55,6 +58,7 @@ export interface TraceSpanView {
 export interface TraceView {
   id: string;
   runName: string;
+  userId: string;
   sessionId: string;
   appName: string;
   serviceVersion: string;
@@ -69,11 +73,15 @@ export interface TraceView {
   costMicros: number;
   inputTokens: number;
   outputTokens: number;
+  inputSummary: string;
+  outputSummary: string;
   stepCount: number;
   toolErrorCount: number;
   reviewStatus: ReviewState;
   startedAt: string;
   spans: TraceSpanView[];
+  scores: TraceScore[];
+  evaluationExecutions: TraceEvaluationExecution[];
   feedback: FeedbackItem[];
   reviews: ReviewItem[];
 }

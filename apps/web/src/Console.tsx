@@ -1,33 +1,84 @@
 import {
   Activity,
   Braces,
+  ChevronsUpDown,
   Clock3,
   Database,
   FlaskConical,
   Inbox,
   LayoutDashboard,
   LayoutList,
+  Languages,
+  ListChecks,
   LockKeyhole,
   LogIn,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   ShieldCheck,
   Sun,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { BrandLogo } from "./BrandLogo.js";
-import { CandidatesPage } from "./features/candidates/CandidatesPage.js";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
-  healthLabel,
-  useServerHealth,
-} from "./features/health/useServerHealth.js";
+  Tooltip,
+  TooltipContent,
+  TooltipHint,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet } from "@/components/ui/sheet";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { CandidatesPage } from "./features/candidates/CandidatesPage.js";
 import {
   DatasetsPage,
   type DatasetSelection,
 } from "./features/datasets/DatasetsPage.js";
-import { EvaluationsPage } from "./features/evaluations/EvaluationsPage.js";
+import {
+  EvaluatorsPage,
+  ExperimentsPage,
+} from "./features/evaluations/EvaluationsPage.js";
 import {
   DashboardPage,
 } from "./features/metrics/DashboardPage.js";
@@ -36,52 +87,58 @@ import type {
 } from "./features/metrics/model.js";
 import { OperationsPage } from "./features/operations/OperationsPage.js";
 import { PromptsPage } from "./features/prompts/PromptsPage.js";
-import { SessionPage } from "./features/sessions/SessionPage.js";
 import { SessionsPage } from "./features/sessions/SessionsPage.js";
-import { TraceDetailPage } from "./features/traces/TraceDetailPage.js";
+import { SessionSheet } from "./features/sessions/SessionPage.js";
+import { TraceDetailSheet } from "./features/traces/TraceDetailSheet.js";
 import { TraceListPage } from "./features/traces/TraceListPage.js";
 import { useTraceExplorer } from "./features/traces/useTraceExplorer.js";
 import {
   DEFAULT_FILTERS,
   type TraceFilters,
 } from "./features/traces/model.js";
+import { useI18n } from "./i18n.js";
+import { useTheme } from "next-themes";
 
-type Theme = "light" | "dark";
 type ConsolePage =
   | "dashboards"
   | "traces"
   | "session"
   | "sessions"
   | "operations"
-  | "evaluations"
+  | "evaluators"
+  | "experiments"
   | "candidates"
   | "prompts"
   | "datasets";
 
 export function Console() {
-  const health = useServerHealth();
+  const { locale, setLocale, t } = useI18n();
   const [initial] = useState(readInitialConsoleState);
   const explorer = useTraceExplorer(initial.filters);
   const authError = new URLSearchParams(window.location.search).get(
     "authError",
   );
+  const signedOut =
+    new URLSearchParams(window.location.search).get("signedOut") === "1";
   const [page, setPage] = useState<ConsolePage>(initial.page);
   const [sessionId, setSessionId] = useState<string | null>(
     initial.sessionId ?? null,
   );
-  const [sessionSource, setSessionSource] = useState<
-    "sessions" | "traces"
-  >("sessions");
   const [datasetTarget, setDatasetTarget] =
     useState<DatasetSelection | null>(null);
-  const initialTraceOpened = useRef(false);
-  const [theme, setTheme] = useState<Theme>(() =>
-    window.localStorage.getItem("runprism-theme") === "dark" ? "dark" : "light",
+  const [evaluationTarget, setEvaluationTarget] = useState<{
+    datasetId: string;
+    revisionId: string;
+  } | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    readSidebarCollapsed,
   );
+  const initialTraceOpened = useRef(false);
+  const { resolvedTheme, setTheme } = useTheme();
+  const theme = resolvedTheme ?? "light";
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("runprism-theme", theme);
   }, [theme]);
 
   useEffect(() => {
@@ -102,7 +159,8 @@ export function Console() {
     if (
       explorer.authLoading ||
       explorer.me !== null ||
-      authError !== null
+      authError !== null ||
+      signedOut
     ) {
       return;
     }
@@ -111,31 +169,60 @@ export function Console() {
     window.location.replace(
       `/auth/login?returnTo=${encodeURIComponent(returnTo)}`,
     );
-  }, [authError, explorer.authLoading, explorer.me]);
+  }, [authError, explorer.authLoading, explorer.me, signedOut]);
 
   const me = explorer.me;
   if (explorer.authLoading) {
     return <AuthLoading />;
   }
   if (me === null) {
-    return authError === null ? (
+    return authError === null && !signedOut ? (
       <AuthLoading />
     ) : (
-      <AuthRequired error={authError} />
+      <AuthRequired error={authError} signedOut={signedOut} />
     );
   }
+  const roleLabel = t(`role.${me.role}`);
 
   return (
-    <div className="console-shell">
-      <aside className="sidebar">
-        <BrandLogo className="console-brand" />
-
-        <nav className="side-nav" aria-label="Main navigation">
-          <NavSection label="Observe">
+    <SidebarProvider
+      className="console-shell"
+      open={!sidebarCollapsed}
+      onOpenChange={(open) => {
+        setSidebarCollapsed(!open);
+        storeSidebarCollapsed(!open);
+      }}
+      style={
+        {
+          "--sidebar-width": "14rem",
+          "--sidebar-width-icon": "4.25rem",
+        } as CSSProperties
+      }
+      data-page={page}
+      data-detail={
+        page === "traces" && explorer.selectedTraceId !== null
+          ? "true"
+          : undefined
+      }
+    >
+      <Sidebar
+        id="console-sidebar"
+        collapsible="icon"
+        className="console-sidebar"
+      >
+        <SidebarHeader className="console-sidebar-header">
+          <BrandLogo className="console-brand" />
+        </SidebarHeader>
+        <SidebarContent className="console-sidebar-content">
+          <nav
+            className="console-sidebar-nav"
+            aria-label={t("shell.mainNavigation")}
+          >
+          <NavSection label={t("nav.observe")}>
             <NavItem
               active={page === "dashboards"}
               icon={<LayoutDashboard size={16} />}
-              label="Dashboards"
+              label={t("nav.dashboards")}
               onClick={() => {
                 setPage("dashboards");
                 explorer.closeTrace();
@@ -145,7 +232,7 @@ export function Console() {
             <NavItem
               active={page === "traces"}
               icon={<LayoutList size={16} />}
-              label="Traces"
+              label={t("nav.traces")}
               onClick={() => {
                 setPage("traces");
                 explorer.closeTrace();
@@ -155,7 +242,7 @@ export function Console() {
             <NavItem
               active={page === "sessions" || page === "session"}
               icon={<Clock3 size={16} />}
-              label="Sessions"
+              label={t("nav.sessions")}
               onClick={() => {
                 setPage("sessions");
                 explorer.closeTrace();
@@ -165,29 +252,42 @@ export function Console() {
             <NavItem
               active={page === "operations"}
               icon={<ShieldCheck size={16} />}
-              label="Operations"
+              label={t("nav.operations")}
               onClick={() => {
                 setPage("operations");
                 explorer.closeTrace();
                 updateConsoleUrl("operations");
               }}
             />
+          </NavSection>
+          <NavSection label={t("nav.evaluate")}>
             <NavItem
-              active={page === "evaluations"}
-              icon={<FlaskConical size={16} />}
-              label="Evaluations"
+              active={page === "evaluators"}
+              icon={<ListChecks size={16} />}
+              label={t("nav.evaluators")}
               onClick={() => {
-                setPage("evaluations");
+                setPage("evaluators");
                 explorer.closeTrace();
-                updateConsoleUrl("evaluations");
+                updateConsoleUrl("evaluators");
+              }}
+            />
+            <NavItem
+              active={page === "experiments"}
+              icon={<FlaskConical size={16} />}
+              label={t("nav.experiments")}
+              onClick={() => {
+                setEvaluationTarget(null);
+                setPage("experiments");
+                explorer.closeTrace();
+                updateConsoleUrl("experiments");
               }}
             />
           </NavSection>
-          <NavSection label="Manage">
+          <NavSection label={t("nav.manage")}>
             <NavItem
               active={page === "prompts"}
               icon={<Braces size={16} />}
-              label="Prompts"
+              label={t("nav.prompts")}
               onClick={() => {
                 setPage("prompts");
                 explorer.closeTrace();
@@ -197,7 +297,7 @@ export function Console() {
             <NavItem
               active={page === "candidates"}
               icon={<Inbox size={16} />}
-              label="Candidates"
+              label={t("nav.candidates")}
               onClick={() => {
                 setPage("candidates");
                 explorer.closeTrace();
@@ -207,7 +307,7 @@ export function Console() {
             <NavItem
               active={page === "datasets"}
               icon={<Database size={16} />}
-              label="Datasets"
+              label={t("nav.datasets")}
               onClick={() => {
                 setDatasetTarget(null);
                 setPage("datasets");
@@ -216,88 +316,150 @@ export function Console() {
               }}
             />
           </NavSection>
-        </nav>
+          </nav>
+        </SidebarContent>
 
-        <div className="sidebar-bottom">
-          <div className="workspace-card">
-            <span className="workspace-avatar">
-              {me.displayName.slice(0, 2).toUpperCase()}
-            </span>
-            <div>
-              <strong>{me.displayName}</strong>
-              <small>{me.role} workspace</small>
-            </div>
-          </div>
-          <div className="service-state">
-            <span className={`service-dot ${health.state}`} />
-            <div>
-              <strong>{healthLabel(health)}</strong>
-              <small>Contract {health.schemaVersion ?? "—"}</small>
-            </div>
-          </div>
-        </div>
-      </aside>
+        <SidebarFooter className="sidebar-bottom">
+          <DropdownMenu>
+            <TooltipHint
+              content={sidebarCollapsed ? me.displayName : undefined}
+              side="right"
+            >
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="workspace-card"
+                  type="button"
+                  aria-label={me.displayName}
+                >
+                  <WorkspaceAvatar
+                    avatarUrl={me.avatarUrl}
+                    displayName={me.displayName}
+                  />
+                  <div>
+                    <strong>{me.displayName}</strong>
+                    <small>
+                      {roleLabel} · {t("shell.workspace")}
+                    </small>
+                  </div>
+                  <ChevronsUpDown size={14} className="account-chevron" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipHint>
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              sideOffset={8}
+              className="workspace-menu"
+            >
+              <DropdownMenuLabel className="workspace-menu-label">
+                <strong>{me.displayName}</strong>
+                <span>{me.email ?? roleLabel}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => void signOut()}
+              >
+                <LogOut size={15} />
+                <span>{t("shell.signOut")}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
 
-      <main className="console-content">
+      <SidebarInset className="console-content">
         <header className="console-topbar">
-          <div className="breadcrumb">
-            <span>Runprism</span>
-            <span>/</span>
-            <strong>
+          <div className="topbar-leading">
+            <ConsoleSidebarTrigger />
+            <Breadcrumb className="breadcrumb" aria-label={t("shell.breadcrumb")}>
+              <BreadcrumbList className="flex-nowrap">
+                <BreadcrumbItem>
+                  <BreadcrumbLink href="/">Runprism</BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BreadcrumbPage className="truncate">
               {page === "dashboards"
-                ? "Dashboards"
+                ? t("nav.dashboards")
                 : page === "operations"
-                  ? "Operations"
-                  : page === "evaluations"
-                    ? "Evaluations"
+                  ? t("nav.operations")
+                  : page === "evaluators"
+                    ? t("nav.evaluators")
+                    : page === "experiments"
+                      ? t("nav.experiments")
                     : page === "candidates"
-                      ? "Candidates"
+                      ? t("nav.candidates")
                     : page === "session"
-                      ? "Session"
+                      ? t("shell.session")
                     : page === "prompts"
-                      ? "Prompts"
+                      ? t("nav.prompts")
                     : page === "sessions"
-                      ? "Sessions"
+                      ? t("nav.sessions")
                     : page === "datasets"
-                      ? "Datasets"
-                      : explorer.selectedTraceId === null
-                        ? "Traces"
-                        : explorer.selectedTrace?.runName ?? "Trace detail"}
-            </strong>
+                      ? t("nav.datasets")
+                      : t("nav.traces")}
+                  </BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
           </div>
           <div className="topbar-actions">
-            <span className="demo-badge">{me.role}</span>
-            <span className="demo-badge">
-              {explorer.loadError === null ? "Live data" : "API error"}
-            </span>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
-              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-            >
-              {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
-            </button>
-            {page === "traces" && explorer.selectedTraceId === null ? (
-              <button
-                className="button secondary compact"
-                type="button"
-                onClick={() => void explorer.refresh()}
-                disabled={explorer.loading}
-              >
-                <RefreshCw size={14} />
-                {explorer.loading ? "Loading" : "Refresh"}
-              </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("shell.language")}
+                  onClick={() => setLocale(locale === "en" ? "zh-CN" : "en")}
+                >
+                  <Languages size={16} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("shell.language")}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("shell.switchTheme", {
+                    theme: t(
+                      theme === "light" ? "shell.dark" : "shell.light",
+                    ),
+                  })}
+                  onClick={() =>
+                    setTheme(theme === "light" ? "dark" : "light")
+                  }
+                >
+                  {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("shell.switchTheme", {
+                theme: t(theme === "light" ? "shell.dark" : "shell.light"),
+              })}</TooltipContent>
+            </Tooltip>
+            {page === "traces" ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    aria-label={t("common.refresh")}
+                    onClick={() => void explorer.refresh()}
+                    disabled={explorer.loading}
+                  >
+                    <RefreshCw size={16} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t("common.refresh")}</TooltipContent>
+              </Tooltip>
             ) : null}
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Sign out"
-              title="Sign out"
-              onClick={() => void signOut()}
-            >
-              <LogOut size={16} />
-            </button>
           </div>
         </header>
 
@@ -313,11 +475,12 @@ export function Console() {
           />
         ) : page === "operations" ? (
           <OperationsPage />
-        ) : page === "sessions" ? (
+        ) : page === "sessions" || page === "session" ? (
           <SessionsPage
+            initialSessionId={page === "session" ? sessionId : null}
+            canViewContent={me.canViewContent}
             onOpenSession={(nextSessionId) => {
               setSessionId(nextSessionId);
-              setSessionSource("sessions");
               setPage("session");
               updateConsoleUrl(
                 "session",
@@ -326,24 +489,15 @@ export function Console() {
                 nextSessionId,
               );
             }}
-          />
-        ) : page === "session" ? (
-          <SessionPage
-            sessionId={sessionId ?? ""}
-            backLabel={
-              sessionSource === "sessions" ? "Back to sessions" : "Back to traces"
-            }
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
               updateConsoleUrl("traces", explorer.filters, traceId);
             }}
-            onBack={() => {
-              setPage(sessionSource);
-              updateConsoleUrl(
-                sessionSource,
-                sessionSource === "traces" ? explorer.filters : undefined,
-              );
+            onCloseSession={() => {
+              setSessionId(null);
+              setPage("sessions");
+              updateConsoleUrl("sessions");
             }}
           />
         ) : page === "candidates" ? (
@@ -360,11 +514,23 @@ export function Console() {
               explorer.closeTrace();
               updateConsoleUrl("datasets");
             }}
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
           />
         ) : page === "datasets" ? (
           <DatasetsPage
             canManage={canManage(me.role)}
             initialSelection={datasetTarget}
+            onEvaluateRevision={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
           />
         ) : page === "prompts" ? (
           <PromptsPage
@@ -383,10 +549,22 @@ export function Console() {
               updateConsoleUrl("traces", filters);
             }}
           />
-        ) : page === "evaluations" ? (
-          <EvaluationsPage
+        ) : page === "evaluators" ? (
+          <EvaluatorsPage
             canManage={canManage(me.role)}
             canJudge={me.role === "admin"}
+            onOpenExperiments={() => {
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
+          />
+        ) : page === "experiments" ? (
+          <ExperimentsPage
+            canManage={canManage(me.role)}
+            canJudge={me.role === "admin"}
+            initialDatasetId={evaluationTarget?.datasetId}
+            initialRevisionId={evaluationTarget?.revisionId}
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
@@ -398,8 +576,13 @@ export function Console() {
               explorer.closeTrace();
               updateConsoleUrl("datasets");
             }}
+            onOpenEvaluators={() => {
+              setPage("evaluators");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluators");
+            }}
           />
-        ) : explorer.selectedTraceId === null ? (
+        ) : (
           <TraceListPage
             traces={explorer.traces}
             filters={explorer.filters}
@@ -413,94 +596,193 @@ export function Console() {
             hasMore={explorer.nextCursor !== null}
             onLoadMore={() => void explorer.loadMore()}
             error={explorer.loadError}
-          />
-        ) : explorer.detailLoading || explorer.selectedTrace === null ? (
-          <DetailLoading />
-        ) : (
-          <TraceDetailPage
-            trace={explorer.selectedTrace}
-            selectedSpan={explorer.selectedSpan}
-            inspectorTab={explorer.inspectorTab}
-            onSelectSpan={(span) => explorer.selectSpan(span.id)}
-            onInspectorTab={explorer.setInspectorTab}
-            onBack={() => {
-              explorer.closeTrace();
-              updateConsoleUrl("traces", explorer.filters);
-            }}
-            me={me}
-            reviewSubmitting={explorer.reviewSubmitting}
-            onSubmitReview={explorer.submitReview}
-            onOpenDatasets={() => {
+            onOpenDatasets={(selection) => {
+              setDatasetTarget({
+                datasetId: selection.datasetId,
+                revisionId: selection.revisionId,
+              });
               setPage("datasets");
               explorer.closeTrace();
               updateConsoleUrl("datasets");
             }}
-            onOpenSession={(nextSessionId) => {
-              setSessionId(nextSessionId);
-              setSessionSource("traces");
-              setPage("session");
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection);
+              setPage("experiments");
               explorer.closeTrace();
-              updateConsoleUrl(
-                "session",
-                undefined,
-                undefined,
-                nextSessionId,
-              );
+              updateConsoleUrl("experiments");
             }}
-            error={explorer.loadError}
           />
         )}
-      </main>
-    </div>
+
+        <Sheet
+          open={page === "traces" && explorer.selectedTraceId !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              explorer.closeTrace();
+              updateConsoleUrl("traces", explorer.filters);
+            }
+          }}
+        >
+          {explorer.selectedTrace === null ? null : (
+            explorer.selectedTrace.sessionId === "unknown" ? (
+              <TraceDetailSheet
+                trace={explorer.selectedTrace}
+                me={me}
+                reviewSubmitting={explorer.reviewSubmitting}
+                onSubmitReview={explorer.submitReview}
+                onOpenDatasets={() => {
+                  setPage("datasets");
+                  explorer.closeTrace();
+                  updateConsoleUrl("datasets");
+                }}
+                onOpenEvaluations={(selection) => {
+                  setEvaluationTarget(selection);
+                  setPage("experiments");
+                  explorer.closeTrace();
+                  updateConsoleUrl("experiments");
+                }}
+                onOpenSession={(nextSessionId) => {
+                  setSessionId(nextSessionId);
+                  setPage("session");
+                  explorer.closeTrace();
+                  updateConsoleUrl(
+                    "session",
+                    undefined,
+                    undefined,
+                    nextSessionId,
+                  );
+                }}
+                error={explorer.loadError}
+              />
+            ) : (
+              <SessionSheet
+                sessionId={explorer.selectedTrace.sessionId}
+                focusTraceId={explorer.selectedTrace.id}
+                focusRunName={explorer.selectedTrace.runName}
+                canViewContent={me.canViewContent}
+                onOpenTrace={(traceId) => {
+                  void explorer.openTraceById(traceId);
+                  updateConsoleUrl("traces", explorer.filters, traceId);
+                }}
+              />
+            )
+          )}
+        </Sheet>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+function ConsoleSidebarTrigger() {
+  const { t } = useI18n();
+  const { isMobile, open, openMobile } = useSidebar();
+  const expanded = isMobile ? openMobile : open;
+  const label = t(
+    expanded ? "shell.collapseSidebar" : "shell.expandSidebar",
+  );
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <SidebarTrigger
+          className="sidebar-toggle"
+          aria-label={label}
+          aria-controls="console-sidebar"
+        >
+          {expanded ? (
+            <PanelLeftClose size={16} />
+          ) : (
+            <PanelLeftOpen size={16} />
+          )}
+        </SidebarTrigger>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
 function AuthLoading() {
+  const { t } = useI18n();
   return (
     <div className="auth-state">
       <Activity size={22} />
-      <strong>Checking your Runprism session…</strong>
-      <span>Human identity is separate from SDK ingest credentials.</span>
+      <strong>{t("auth.checkingTitle")}</strong>
+      <span>{t("auth.checkingBody")}</span>
     </div>
   );
 }
 
-function AuthRequired({ error }: { error: string | null }) {
+function AuthRequired({
+  error,
+  signedOut = false,
+}: {
+  error: string | null;
+  signedOut?: boolean;
+}) {
+  const { t } = useI18n();
   return (
     <div className="auth-state">
       <ShieldCheck size={23} />
-      <strong>Sign in to inspect traces</strong>
+      <strong>
+        {t(signedOut ? "auth.signedOutTitle" : "auth.signInTitle")}
+      </strong>
       <span>
-        {error === null
-          ? "Trace metadata and captured content use role-based access."
-          : "SSO sign-in did not complete. Please try again."}
+        {signedOut
+          ? t("auth.signedOutBody")
+          : error === null
+            ? t("auth.signInBody")
+          : t("auth.signInError")}
       </span>
-      <a className="button primary" href="/auth/login?returnTo=/console">
-        <LogIn size={15} />
-        Continue with SSO
-      </a>
+      <Button asChild>
+        <a href="/auth/login?returnTo=/console">
+          <LogIn size={15} />
+          {t("auth.continue")}
+        </a>
+      </Button>
     </div>
   );
 }
 
-function DetailLoading() {
-  return (
-    <div className="trace-detail-page">
-      <div className="detail-loading" aria-live="polite">
-        <Activity size={20} />
-        <strong>Loading trace detail…</strong>
-        <span>Resolving spans, review history, and permitted content.</span>
-      </div>
-    </div>
-  );
+function WorkspaceAvatar({
+  avatarUrl,
+  displayName,
+}: {
+  avatarUrl?: string | null;
+  displayName: string;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const initials = displayName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  if (avatarUrl && !imageFailed) {
+    return (
+      <img
+        className="workspace-avatar"
+        src={avatarUrl}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setImageFailed(true)}
+      />
+    );
+  }
+
+  return <span className="workspace-avatar">{initials || "RP"}</span>;
 }
 
 async function signOut(): Promise<void> {
-  await fetch("/auth/logout", {
+  const response = await fetch("/auth/logout", {
     method: "POST",
     credentials: "same-origin",
   });
-  window.location.assign("/console");
+  window.location.assign(
+    response.ok ? "/console?signedOut=1" : "/console?authError=logout_failed",
+  );
 }
 
 function traceFiltersFromDrilldown(
@@ -542,11 +824,15 @@ function readInitialConsoleState(): {
     view === "operations" ||
     view === "session" ||
     view === "sessions" ||
+    view === "evaluators" ||
+    view === "experiments" ||
     view === "evaluations" ||
     view === "candidates" ||
     view === "prompts" ||
     view === "datasets"
-      ? view
+      ? view === "evaluations"
+        ? "experiments"
+        : view
       : "traces";
   const startedAfter = params.get("startedAfter");
   const startedBefore = params.get("startedBefore");
@@ -594,6 +880,25 @@ function readInitialConsoleState(): {
         : {}),
     },
   };
+}
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem("runprism-sidebar-collapsed") === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(
+      "runprism-sidebar-collapsed",
+      String(collapsed),
+    );
+  } catch {
+    // The UI still collapses when storage is unavailable.
+  }
 }
 
 function canManage(role: "viewer" | "reviewer" | "admin"): boolean {
@@ -656,10 +961,12 @@ function NavSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="nav-section">
-      <span>{label}</span>
-      {children}
-    </div>
+    <SidebarGroup className="console-nav-section">
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>{children}</SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
   );
 }
 
@@ -676,29 +983,32 @@ function NavItem({
   disabled?: boolean;
   onClick?: () => void;
 }) {
-  if (disabled) {
-    return (
-      <button
-        className="side-nav-item disabled"
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
         type="button"
-        disabled
-        title="Available in a later milestone"
+        isActive={active}
+        tooltip={
+          disabled
+            ? "Available in a later milestone"
+            : label
+        }
+        aria-label={label}
+        disabled={disabled}
+        className={cn("console-nav-item", disabled && "is-disabled")}
+        onClick={() => {
+          onClick?.();
+          if (isMobile) {
+            setOpenMobile(false);
+          }
+        }}
       >
         {icon}
         <span>{label}</span>
-        <LockKeyhole size={12} />
-      </button>
-    );
-  }
-
-  return (
-    <button
-      className={`side-nav-item ${active ? "active" : ""}`}
-      type="button"
-      onClick={onClick}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
+        {disabled ? <LockKeyhole size={12} className="nav-item-lock" /> : null}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }

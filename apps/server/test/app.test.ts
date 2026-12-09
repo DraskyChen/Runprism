@@ -30,6 +30,31 @@ describe("Runprism server", () => {
     await app.close();
   });
 
+  it("returns the account avatar with the current principal", async () => {
+    const app = buildApp({
+      dependencies: testDependencies({
+        humanAuth: createDevHumanAuth({
+          subject: "avatar-user",
+          displayName: "Avatar User",
+          email: "avatar@example.com",
+          avatarUrl: "https://images.example.com/avatar.png",
+          role: "viewer",
+        }),
+      }),
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/me",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      displayName: "Avatar User",
+      avatarUrl: "https://images.example.com/avatar.png",
+    });
+    await app.close();
+  });
+
   it("rejects an invalid OTLP body through the protobuf endpoint", async () => {
     const app = buildApp({
       dependencies: testDependencies({
@@ -159,6 +184,97 @@ describe("Runprism server", () => {
 
     expect(response.statusCode).toBe(403);
     expect(create).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("previews evaluation candidate coverage through the workbench API", async () => {
+    const preflight = vi.fn().mockResolvedValue({
+      datasetId: "00000000-0000-4000-8000-000000000003",
+      datasetName: "Refund regressions",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      datasetRevision: 1,
+      totalCases: 1,
+      readyCases: 1,
+      missingCases: 0,
+      ambiguousCases: 0,
+      cases: [],
+    });
+    const app = buildApp({
+      dependencies: testDependencies({
+        evaluations: {
+          ...testDependencies().evaluations,
+          preflight,
+        },
+      }),
+    });
+    const payload = {
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      traceSelector: { promptVersion: "prompt-v3" },
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluations/preflight",
+      payload,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      readyCases: 1,
+      totalCases: 1,
+    });
+    expect(preflight).toHaveBeenCalledWith(payload);
+    await app.close();
+  });
+
+  it("configures online evaluation for a saved evaluator", async () => {
+    const upsert = vi.fn().mockResolvedValue({
+      automationId: "00000000-0000-4000-8000-000000000030",
+      evaluatorId: "00000000-0000-4000-8000-000000000020",
+      evaluatorName: "valid-json",
+      evaluatorVersion: 1,
+      evaluatorKind: "json_valid",
+      mode: "realtime",
+      targetType: "trace",
+      spanSelector: {},
+      selector: { environment: "prod" },
+      sampleRate: 0.1,
+      enabled: true,
+      lastScanAt: "2026-12-03T09:00:00.000Z",
+      createdAt: "2026-12-03T09:00:00.000Z",
+      stats: {
+        pending: 0,
+        running: 0,
+        completed: 0,
+        unscorable: 0,
+        failed: 0,
+        deepReviews: 0,
+      },
+    });
+    const dependencies = testDependencies();
+    const app = buildApp({
+      dependencies: testDependencies({
+        automations: {
+          ...dependencies.automations,
+          upsert,
+        },
+      }),
+    });
+    const payload = {
+      evaluatorId: "00000000-0000-4000-8000-000000000020",
+      selector: { environment: "prod" },
+      sampleRate: 0.1,
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/evaluation-automations",
+      payload,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(upsert).toHaveBeenCalledWith(expect.anything(), payload);
+    expect(response.json()).toMatchObject({ mode: "realtime" });
     await app.close();
   });
 
@@ -444,6 +560,9 @@ function testDependencies(
       createRevision: async () => {
         throw new Error("not configured");
       },
+      importRevision: async () => {
+        throw new Error("not configured");
+      },
     },
     evaluations: {
       list: async () => [],
@@ -455,6 +574,20 @@ function testDependencies(
         createdAt: "2026-11-24T10:00:00.000Z",
       }),
       get: async () => null,
+      preflight: async () => ({
+        datasetId: "00000000-0000-4000-8000-000000000003",
+        datasetName: "Refund regressions",
+        datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+        datasetRevision: 1,
+        totalCases: 0,
+        readyCases: 0,
+        missingCases: 0,
+        ambiguousCases: 0,
+        cases: [],
+      }),
+      trial: async () => {
+        throw new Error("not configured");
+      },
       create: async () => {
         throw new Error("not configured");
       },
@@ -462,6 +595,71 @@ function testDependencies(
       compare: async () => {
         throw new Error("not configured");
       },
+    },
+    automations: {
+      list: async () => [],
+      upsert: async (_principal, input) => ({
+        automationId: "00000000-0000-4000-8000-000000000030",
+        evaluatorId: input.evaluatorId,
+        evaluatorName: "valid-json",
+        evaluatorVersion: 1,
+        evaluatorKind: "json_valid",
+        mode: "realtime",
+        selector: input.selector,
+        sampleRate: input.sampleRate,
+        enabled: input.enabled ?? true,
+        lastScanAt: "2026-12-03T09:00:00.000Z",
+        createdAt: "2026-12-03T09:00:00.000Z",
+      }),
+      setEnabled: async (automationId, enabled) => ({
+        automationId,
+        evaluatorId: "00000000-0000-4000-8000-000000000020",
+        evaluatorName: "valid-json",
+        evaluatorVersion: 1,
+        evaluatorKind: "json_valid",
+        mode: "realtime",
+        targetType: "trace",
+        spanSelector: {},
+        selector: {},
+        sampleRate: 1,
+        enabled,
+        lastScanAt: "2026-12-03T09:00:00.000Z",
+        createdAt: "2026-12-03T09:00:00.000Z",
+        stats: {
+          pending: 0,
+          running: 0,
+          completed: 0,
+          unscorable: 0,
+          failed: 0,
+          deepReviews: 0,
+        },
+      }),
+      backfill: async (automationId) => ({
+        automationId,
+        queued: 0,
+      }),
+      listDeepReviewRules: async () => [],
+      createDeepReviewRule: async (_principal, input) => ({
+        ruleId: "00000000-0000-4000-8000-000000000040",
+        sourceAutomationId: input.sourceAutomationId,
+        evaluatorId: input.evaluatorId,
+        evaluatorName: "correctness",
+        evaluatorVersion: 1,
+        evaluatorKind: "llm_judge",
+        triggerOn: input.triggerOn,
+        sampleRate: input.sampleRate,
+        enabled: true,
+        createdAt: "2026-12-03T09:00:00.000Z",
+      }),
+      deleteDeepReviewRule: async () => undefined,
+      preview: async () => ({
+        matched: 0,
+        eligible: 0,
+        sampled: 0,
+        estimatedJudgeCostMicros: null,
+      }),
+      listExecutions: async () => [],
+      retryExecution: async () => undefined,
     },
     feedback: {
       create: async () => {

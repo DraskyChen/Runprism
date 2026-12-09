@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { DatasetItem } from "@runprism/contracts";
 
 import { fetchContentText } from "../../shared/content.js";
+import { useI18n } from "../../i18n.js";
 
 interface ContentState {
   text: string | null;
@@ -16,6 +17,7 @@ const EMPTY_CONTENT: ContentState = {
 };
 
 export function DatasetItemPreview({ item }: { item: DatasetItem }) {
+  const { t } = useI18n();
   const [input, setInput] = useState<ContentState>(EMPTY_CONTENT);
   const [baseline, setBaseline] = useState<ContentState>(EMPTY_CONTENT);
   const [expected, setExpected] = useState<ContentState>(EMPTY_CONTENT);
@@ -46,11 +48,11 @@ export function DatasetItemPreview({ item }: { item: DatasetItem }) {
     <section className="dataset-item-workbench">
       <header className="dataset-item-heading">
         <div>
-          <span className="eyebrow">Dataset case</span>
+          <span className="eyebrow">{t("datasets.caseEyebrow")}</span>
           <h3>{item.caseId}</h3>
           <p>
-            {item.appName ?? "Unknown application"} ·{" "}
-            {item.promptVersion ?? "No prompt version"} ·{" "}
+            {item.appName ?? t("datasets.unknownApplication")} ·{" "}
+            {item.promptVersion ?? t("datasets.noPrompt")} ·{" "}
             <code>{item.sourceTraceId}</code>
           </p>
         </div>
@@ -66,32 +68,31 @@ export function DatasetItemPreview({ item }: { item: DatasetItem }) {
       <div className="dataset-content-grid">
         <ContentPanel
           icon={<FileText size={14} />}
-          label="Input snapshot"
+          label={t("datasets.inputSnapshot")}
           state={input}
           loading={loading}
-          empty="No input content is available."
+          empty={t("datasets.noInput")}
         />
         <ContentPanel
           icon={<FileText size={14} />}
-          label="Baseline output"
+          label={t("datasets.baselineOutput")}
           state={baseline}
           loading={loading}
-          empty="No baseline output is available."
+          empty={t("datasets.noBaseline")}
         />
         <ContentPanel
           icon={<ListChecks size={14} />}
-          label="Expected output"
+          label={t("datasets.expectedOutput")}
           state={expected}
           loading={loading}
-          empty="No expected output was supplied."
+          empty={t("datasets.noExpected")}
         />
       </div>
 
       <div className="dataset-expected-behavior">
-        <span>Expected behavior</span>
+        <span>{t("datasets.expectedBehavior")}</span>
         <p>
-          {item.expectedBehavior ??
-            "No behavior guidance was supplied for this case."}
+          {item.expectedBehavior ?? t("datasets.noBehavior")}
         </p>
       </div>
     </section>
@@ -111,6 +112,7 @@ function ContentPanel({
   loading: boolean;
   empty: string;
 }) {
+  const { t } = useI18n();
   return (
     <article className="dataset-content-panel">
       <header>
@@ -118,7 +120,7 @@ function ContentPanel({
         <strong>{label}</strong>
       </header>
       {loading ? (
-        <p className="dataset-content-state">Loading content…</p>
+        <p className="dataset-content-state">{t("datasets.loadingContent")}</p>
       ) : state.error === null ? (
         state.text === null ? (
           <p className="dataset-content-state">{empty}</p>

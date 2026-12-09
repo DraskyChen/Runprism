@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import type { ServerDependencies } from "./application/dependencies.js";
+import { createAutomationService } from "./application/automations.js";
 import { createContentService } from "./application/content.js";
 import { createCandidateService } from "./application/candidates.js";
 import { createDatasetService } from "./application/datasets.js";
@@ -17,6 +18,7 @@ import { createIngestRequestAuthorizer } from "./http/ingest-auth.js";
 import { createDevHumanAuth } from "./infrastructure/auth/dev-auth.js";
 import { createOidcHumanAuth } from "./infrastructure/auth/oidc-auth.js";
 import { createPostgresHumanAuthRepository } from "./infrastructure/postgres/auth-repository.js";
+import { createPostgresAutomationRepository } from "./infrastructure/postgres/automation-repository.js";
 import { createPostgresTraceBatchWriter } from "./infrastructure/postgres/ingest-writer.js";
 import { createPostgresContentRepository } from "./infrastructure/postgres/content-repository.js";
 import { createPostgresCandidateRepository } from "./infrastructure/postgres/candidate-repository.js";
@@ -96,6 +98,13 @@ export async function createServerDependencies(
     ),
     evaluations: createEvaluationService(
       createPostgresEvaluationRepository(options.pool),
+      {
+        judgeEnabled: options.evaluationJudgeEnabled,
+        content,
+      },
+    ),
+    automations: createAutomationService(
+      createPostgresAutomationRepository(options.pool),
       { judgeEnabled: options.evaluationJudgeEnabled },
     ),
     feedback: createFeedbackService(

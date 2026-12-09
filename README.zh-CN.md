@@ -96,13 +96,15 @@ pnpm dev
 DOCKER_CONTEXT=orbstack pnpm infra:up
 ```
 
-想立刻看到真实数据，可以运行内置示例：
+想立刻看到真实数据，先在 `.env` 中设置 `DEEPSEEK_API_KEY`，然后运行内置示例：
 
 ```bash
 pnpm examples:ts
 # 或
 pnpm examples:python
 ```
+
+示例 Agent 的决策会调用真实 DeepSeek 模型；工具调用使用可重复的本地夹具。
 
 ## 接入第一条 Trace
 

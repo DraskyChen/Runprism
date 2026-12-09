@@ -1,25 +1,15 @@
 import { shutdownTracing } from "runprism-otel-sdk";
 
-import { runDeepSeekExample } from "./deepseek.js";
-import { runMultiAgentExample } from "./multi-agent.js";
-import { runRefundExample } from "./refund.js";
-import { runRetrievalExample } from "./retrieval.js";
+import { runCodingAgentExample } from "./agents/coding-agent.js";
+import { runSupportAgentExample } from "./agents/support-agent.js";
 import { configureExamples, sleep } from "./shared.js";
-import { runToolFailureExample } from "./tool-failure.js";
 
-const simulatedExamples = {
-  refund: runRefundExample,
-  "tool-failure": runToolFailureExample,
-  retrieval: runRetrievalExample,
-  "multi-agent": runMultiAgentExample,
+const agents = {
+  "coding-agent": runCodingAgentExample,
+  "support-agent": runSupportAgentExample,
 } as const;
 
-const examples = {
-  ...simulatedExamples,
-  deepseek: runDeepSeekExample,
-} as const;
-
-type ExampleName = keyof typeof examples;
+type AgentName = keyof typeof agents;
 
 const requested = process.argv[2];
 
@@ -27,25 +17,25 @@ await configureExamples();
 
 try {
   if (requested === undefined || requested === "all") {
-    for (const runExample of Object.values(simulatedExamples)) {
-      await runExample();
+    for (const runAgent of Object.values(agents)) {
+      await runAgent();
       await sleep(220);
     }
-  } else if (isExampleName(requested)) {
-    await examples[requested]();
+  } else if (isAgentName(requested)) {
+    await agents[requested]();
   } else {
     throw new Error(
-      `Unknown example "${requested}". Use ${Object.keys(examples).join(", ")}`,
+      `Unknown agent "${requested}". Use ${Object.keys(agents).join(", ")}`,
     );
   }
   process.stdout.write(
-    `Emitted ${requested ?? "all"} example trace(s).\n`,
+    `Emitted ${requested ?? "all"} agent trace(s).\n`,
   );
 } finally {
   await shutdownTracing();
 }
 
-function isExampleName(value: string): value is ExampleName {
-  return Object.hasOwn(examples, value);
+function isAgentName(value: string): value is AgentName {
+  return Object.hasOwn(agents, value);
 }
 

@@ -38,6 +38,18 @@ import {
 import { TraceDatasetDialog } from "./TraceDatasetDialog.js";
 import { TraceWaterfall } from "./TraceWaterfall.js";
 import { SpanContentActions } from "./SpanContentActions.js";
+import { buildTraceConversation } from "./api.js";
+import { TraceConversationView } from "./TraceConversationView.js";
+import { useI18n, type Locale, type TranslationKey } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SelectControl } from "@/components/ui/field";
 
 export function TraceDetailPage({
   trace,
@@ -50,6 +62,7 @@ export function TraceDetailPage({
   reviewSubmitting,
   onSubmitReview,
   onOpenDatasets,
+  onOpenEvaluations,
   onOpenSession,
   error,
 }: {
@@ -63,14 +76,23 @@ export function TraceDetailPage({
   reviewSubmitting: boolean;
   onSubmitReview: (input: ReviewInput) => Promise<void>;
   onOpenDatasets: () => void;
+  onOpenEvaluations: (selection: {
+    datasetId: string;
+    revisionId: string;
+  }) => void;
   onOpenSession: (sessionId: string) => void;
   error: string | null;
 }) {
+  const { locale, t } = useI18n();
   const [showDatasetDialog, setShowDatasetDialog] = useState(false);
   const [spanView, setSpanView] = useState<"tree" | "waterfall">("tree");
   const [spanQuery, setSpanQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [conversationSection, setConversationSection] = useState<string | null>(
+    null,
+  );
+  const conversation = buildTraceConversation(trace);
   const visibleSpans = trace.spans.filter((span) => {
     if (errorsOnly && span.status === "ok") {
       return false;
@@ -103,14 +125,16 @@ export function TraceDetailPage({
     <div className="trace-detail-page">
       <div className="detail-heading">
         <div className="detail-title-row">
-          <button
-            className="icon-button back-button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="back-button"
             type="button"
-            aria-label="Back to traces"
+            aria-label={t("traceDetail.back")}
             onClick={onBack}
           >
             <ArrowLeft size={17} />
-          </button>
+          </Button>
           <div>
             <div className="detail-title-line">
               <h1>{trace.runName}</h1>
@@ -119,134 +143,170 @@ export function TraceDetailPage({
             <div className="trace-identity">
               <code className="trace-id">{trace.id}</code>
               <span className={`ingest-state ${trace.ingestState}`}>
-                {ingestStateLabel(trace.ingestState)}
+                {ingestStateLabel(trace.ingestState, t)}
               </span>
             </div>
           </div>
           <div className="detail-actions">
             {trace.sessionId === "unknown" ? null : (
-              <button
-                className="button secondary compact"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={() => onOpenSession(trace.sessionId)}
               >
                 <Clock3 size={14} />
-                View session
-              </button>
+                {t("traceDetail.viewSession")}
+              </Button>
             )}
-            <button
-              className="button secondary compact"
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               onClick={() => void copyLink()}
             >
               {linkCopied ? <Check size={14} /> : <Link2 size={14} />}
-              {linkCopied ? "Link copied" : "Copy link"}
-            </button>
+              {linkCopied
+                ? t("traceDetail.copied")
+                : t("traceDetail.copyLink")}
+            </Button>
             {me.canReview ? (
-              <button
-                className="button primary compact"
-                type="button"
-                disabled={trace.ingestState !== "sealed_complete"}
-                title={
+              <TooltipHint
+                content={
                   trace.ingestState === "sealed_complete"
-                    ? "Add this trace to a dataset revision"
-                    : "The trace must be sealed before it can be added to a dataset"
+                    ? t("traceDetail.addDatasetHelp")
+                    : t("traceDetail.sealedHelp")
                 }
-                onClick={() => setShowDatasetDialog(true)}
               >
-                <Database size={14} />
-                Add to dataset
-              </button>
+                <Button
+                  size="sm"
+                  type="button"
+                  disabled={trace.ingestState !== "sealed_complete"}
+                  onClick={() => setShowDatasetDialog(true)}
+                >
+                  <Database size={14} />
+                  {t("traceDetail.addDataset")}
+                </Button>
+              </TooltipHint>
             ) : null}
           </div>
         </div>
         <div className="detail-metadata">
-          <MetaItem label="App" value={trace.appName} />
-          <MetaItem label="Task" value={trace.taskType} />
-          <MetaItem label="Model" value={trace.model} />
-          <MetaItem label="Prompt" value={trace.promptVersion} />
-          <MetaItem label="Service" value={trace.serviceVersion} />
-          <MetaItem label="Environment" value={trace.environment} />
-          <MetaItem label="Session" value={trace.sessionId} />
+          <MetaItem label={t("traceDetail.app")} value={trace.appName} />
+          <MetaItem label={t("common.task")} value={trace.taskType} />
+          <MetaItem label={t("common.model")} value={trace.model} />
+          <MetaItem label={t("common.prompt")} value={trace.promptVersion} />
+          <MetaItem label={t("traceDetail.service")} value={trace.serviceVersion} />
+          <MetaItem
+            label={t("common.environment")}
+            value={trace.environment}
+          />
+          <MetaItem label={t("shell.session")} value={trace.sessionId} />
         </div>
       </div>
 
       {error === null ? null : (
-        <div className="data-error detail-error" role="alert">
-          {error}
-        </div>
+        <ErrorAlert message={error} className="detail-error" />
       )}
 
       <section className="trace-kpis">
         <Metric
           icon={<Timer size={16} />}
-          label="Duration"
+          label={t("traces.duration")}
           value={formatDuration(trace.latencyMs)}
-          detail={`${trace.stepCount} steps`}
+          detail={t("traceDetail.steps", { count: trace.stepCount })}
         />
         <Metric
           icon={<Gauge size={16} />}
-          label="Cost"
+          label={t("traces.cost")}
           value={formatCost(trace.costMicros)}
-          detail="total run cost"
+          detail={t("traceDetail.totalCost")}
         />
         <Metric
           icon={<Braces size={16} />}
-          label="Input tokens"
+          label={t("traceDetail.inputTokens")}
           value={trace.inputTokens.toLocaleString()}
-          detail="all LLM calls"
+          detail={t("traceDetail.allLlmCalls")}
         />
         <Metric
           icon={<Activity size={16} />}
-          label="Output tokens"
+          label={t("traceDetail.outputTokens")}
           value={trace.outputTokens.toLocaleString()}
-          detail="all LLM calls"
+          detail={t("traceDetail.allLlmCalls")}
         />
+      </section>
+
+      <section
+        className="trace-detail-conversation"
+        aria-label={t("session.conversation")}
+      >
+        <div className="panel-heading">
+          <div>
+            <strong>{t("session.conversation")}</strong>
+            <small>{t("session.userMessage")}</small>
+          </div>
+        </div>
+        <div className="trace-detail-conversation-body">
+          <TraceConversationView
+            conversation={conversation}
+            index={0}
+            activeSection={conversationSection}
+            onSelectSection={setConversationSection}
+          />
+        </div>
       </section>
 
       <section className="trace-inspector">
         <div className="span-tree-panel">
           <div className="panel-heading">
             <div>
-              <strong>Execution tree</strong>
+              <strong>{t("traceDetail.executionTree")}</strong>
               <small>
-                {visibleSpans.length} of {trace.spans.length} spans
+                {t("traceDetail.visibleSpans", {
+                  visible: visibleSpans.length,
+                  total: trace.spans.length,
+                })}
               </small>
             </div>
-            <div className="span-view-toggle">
-              <button
-                className={spanView === "tree" ? "active" : ""}
-                type="button"
-                onClick={() => setSpanView("tree")}
-              >
-                Tree
-              </button>
-              <button
-                className={spanView === "waterfall" ? "active" : ""}
-                type="button"
-                onClick={() => setSpanView("waterfall")}
-              >
-                Waterfall
-              </button>
-            </div>
+            <ToggleGroup
+              className="span-view-toggle"
+              type="single"
+              size="sm"
+              variant="outline"
+              value={spanView}
+              onValueChange={(value) => {
+                if (value === "tree" || value === "waterfall") {
+                  setSpanView(value);
+                }
+              }}
+            >
+              <ToggleGroupItem value="tree">
+                {t("traceDetail.tree")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="waterfall">
+                {t("traceDetail.waterfall")}
+              </ToggleGroupItem>
+            </ToggleGroup>
           </div>
           <div className="span-filter-bar">
             <label>
               <Search size={13} />
-              <input
+              <Input
                 value={spanQuery}
                 onChange={(event) => setSpanQuery(event.target.value)}
-                placeholder="Find span, type, status, metadata…"
-                aria-label="Search spans"
+                placeholder={t("traceDetail.findSpan")}
+                aria-label={t("traceDetail.searchSpans")}
               />
             </label>
-            <button
+            <Button
+              variant="ghost"
+              size="sm"
               className={errorsOnly ? "active" : ""}
               type="button"
               onClick={() => setErrorsOnly((current) => !current)}
             >
-              Errors only
-            </button>
+              {t("traceDetail.errorsOnly")}
+            </Button>
           </div>
           {spanView === "waterfall" ? (
             <TraceWaterfall
@@ -258,11 +318,12 @@ export function TraceDetailPage({
             <div className="span-tree">
               {visibleSpans.length === 0 ? (
                 <div className="span-filter-empty">
-                  No spans match the current search.
+                  {t("traceDetail.noSpans")}
                 </div>
               ) : (
                 visibleSpans.map((span) => (
-                  <button
+                  <Button
+                    variant="ghost"
                     className={`span-row ${selectedSpan?.id === span.id ? "selected" : ""}`}
                     key={span.id}
                     type="button"
@@ -288,7 +349,7 @@ export function TraceDetailPage({
                     {span.status !== "ok" ? (
                       <span className={`span-status ${span.status}`} />
                     ) : null}
-                  </button>
+                  </Button>
                 ))
               )}
             </div>
@@ -297,7 +358,7 @@ export function TraceDetailPage({
 
         <div className="span-detail-panel">
           {selectedSpan === null ? (
-            <div className="inspector-empty">Select a span to inspect its content.</div>
+            <div className="inspector-empty">{t("traceDetail.selectSpan")}</div>
           ) : (
             <>
               <div className="panel-heading span-detail-heading">
@@ -314,26 +375,30 @@ export function TraceDetailPage({
                   </div>
                 </div>
                 <span className={`status-badge ${selectedSpan.status}`}>
-                  {selectedSpan.status === "ok" ? "OK" : selectedSpan.status}
+                  {selectedSpan.status === "ok"
+                    ? "OK"
+                    : t(
+                        selectedSpan.status === "error"
+                          ? "spanStatus.error"
+                          : "spanStatus.partial",
+                      )}
                 </span>
               </div>
 
-              <div className="inspector-tabs" role="tablist">
-                {(["input", "output", "metadata"] as const).map((tab) => (
-                  <button
-                    className={inspectorTab === tab ? "active" : ""}
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === tab}
-                    onClick={() => onInspectorTab(tab)}
-                  >
-                    {tabLabel(tab)}
-                  </button>
-                ))}
-              </div>
-
-              <div className="inspector-content">
+              <Tabs
+                value={inspectorTab}
+                onValueChange={(value) =>
+                  onInspectorTab(value as InspectorTab)
+                }
+              >
+                <TabsList className="inspector-tabs">
+                  {(["input", "output", "metadata"] as const).map((tab) => (
+                    <TabsTrigger key={tab} value={tab}>
+                      {tabLabel(tab, t)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <div className="inspector-content">
                 {inspectorTab === "metadata" ? (
                   <MetadataGrid metadata={selectedSpan.metadata} />
                 ) : (
@@ -360,7 +425,8 @@ export function TraceDetailPage({
                     </pre>
                   </>
                 )}
-              </div>
+                </div>
+              </Tabs>
             </>
           )}
         </div>
@@ -380,13 +446,17 @@ export function TraceDetailPage({
             setShowDatasetDialog(false);
             onOpenDatasets();
           }}
+          onOpenEvaluations={(selection) => {
+            setShowDatasetDialog(false);
+            onOpenEvaluations(selection);
+          }}
         />
       ) : null}
     </div>
   );
 }
 
-function ReviewPanel({
+export function ReviewPanel({
   trace,
   me,
   submitting,
@@ -397,6 +467,7 @@ function ReviewPanel({
   submitting: boolean;
   onSubmit: (input: ReviewInput) => Promise<void>;
 }) {
+  const { locale, t } = useI18n();
   const [status, setStatus] = useState<ReviewStatus>("open");
   const [issueArea, setIssueArea] = useState<ReviewIssueArea | "">("");
   const [comment, setComment] = useState("");
@@ -420,89 +491,181 @@ function ReviewPanel({
               <ClipboardCheck size={17} />
             </span>
             <div>
-              <strong>Operational review</strong>
-              <small>Append a durable reviewer decision to this trace.</small>
+              <strong>{t("traceDetail.reviewTitle")}</strong>
+              <small>{t("traceDetail.reviewHelp")}</small>
             </div>
           </div>
-          <span className={`review-state ${trace.reviewStatus}`}>
-            {reviewStateLabel(trace.reviewStatus)}
-          </span>
+          <Badge
+            variant="outline"
+            className={`review-state ${trace.reviewStatus}`}
+          >
+            {reviewStateLabel(trace.reviewStatus, t)}
+          </Badge>
         </div>
 
         {me.canReview ? (
           <form className="review-form" onSubmit={(event) => void submit(event)}>
             <label>
-              <span>Decision</span>
-              <select
+              <span>{t("traceDetail.decision")}</span>
+              <SelectControl
                 value={status}
-                onChange={(event) =>
-                  setStatus(event.target.value as ReviewStatus)
-                }
-              >
-                <option value="open">Needs follow-up</option>
-                <option value="resolved">Resolved</option>
-                <option value="ignored">Ignored</option>
-              </select>
+                ariaLabel={t("traceDetail.decision")}
+                onValueChange={(value) => setStatus(value as ReviewStatus)}
+                options={[
+                  {
+                    value: "open",
+                    label: t("traceDetail.needsFollowup"),
+                  },
+                  { value: "resolved", label: t("traces.resolved") },
+                  { value: "ignored", label: t("traces.ignored") },
+                ]}
+              />
             </label>
             <label>
-              <span>Issue area</span>
-              <select
+              <span>{t("traceDetail.issueArea")}</span>
+              <SelectControl
                 value={issueArea}
-                onChange={(event) =>
-                  setIssueArea(event.target.value as ReviewIssueArea | "")
+                ariaLabel={t("traceDetail.issueArea")}
+                onValueChange={(value) =>
+                  setIssueArea(value as ReviewIssueArea | "")
                 }
-              >
-                <option value="">Unclassified</option>
-                <option value="prompt">Prompt</option>
-                <option value="model">Model</option>
-                <option value="tool">Tool</option>
-                <option value="retrieval">Retrieval</option>
-                <option value="data">Data</option>
-                <option value="infrastructure">Infrastructure</option>
-                <option value="other">Other</option>
-              </select>
+                options={[
+                  {
+                    value: "",
+                    label: t("traceDetail.unclassified"),
+                  },
+                  { value: "prompt", label: t("traceDetail.prompt") },
+                  { value: "model", label: t("common.model") },
+                  { value: "tool", label: t("traceDetail.tool") },
+                  { value: "retrieval", label: t("traceDetail.retrieval") },
+                  { value: "data", label: t("traceDetail.data") },
+                  {
+                    value: "infrastructure",
+                    label: t("traceDetail.infrastructure"),
+                  },
+                  { value: "other", label: t("common.other") },
+                ]}
+              />
             </label>
             <label className="review-comment">
-              <span>Reviewer note</span>
-              <textarea
+              <span>{t("traceDetail.reviewerNote")}</span>
+              <Textarea
                 value={comment}
                 maxLength={4000}
                 rows={3}
                 onChange={(event) => setComment(event.target.value)}
-                placeholder="What happened, and what should happen next?"
+                placeholder={t("traceDetail.reviewPlaceholder")}
               />
             </label>
-            <button
-              className="button primary compact"
+            <Button
+              size="sm"
               type="submit"
               disabled={submitting}
             >
-              {submitting ? "Saving…" : "Record review"}
-            </button>
+              {submitting
+                ? t("traceDetail.saving")
+                : t("traceDetail.recordReview")}
+            </Button>
           </form>
         ) : (
           <p className="permission-note">
-            Reviewer permission is required to record a decision.
+            {t("traceDetail.reviewPermission")}
           </p>
         )}
       </div>
 
       <div className="review-history">
-        <h2>Activity</h2>
+        <h2>{t("traceDetail.evaluations")}</h2>
+        {trace.evaluationExecutions.length > 0 ? (
+          <div className="execution-list">
+            {trace.evaluationExecutions.map((execution) => (
+              <article key={execution.executionId}>
+                <div>
+                  <strong>
+                    {execution.evaluatorName} v{execution.evaluatorVersion}
+                  </strong>
+                  <span>{formatTimestamp(execution.createdAt, locale)}</span>
+                </div>
+                <p>
+                  <Badge
+                    variant="outline"
+                    className={`score-source ${execution.trigger}`}
+                  >
+                    {executionTriggerLabel(execution.trigger, t)}
+                  </Badge>
+                  <code>{execution.spanId ?? "run"}</code>
+                  <Badge
+                    variant="outline"
+                    className={`execution-status ${execution.status}`}
+                  >
+                    {executionStatusLabel(execution.status, t)}
+                  </Badge>
+                  {execution.score === null ? null : (
+                    <strong className="score-value">
+                      {execution.score.toFixed(2)}
+                    </strong>
+                  )}
+                </p>
+                {execution.reason === null && execution.error === null ? null : (
+                  <small>{execution.reason ?? execution.error}</small>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p>{t("traceDetail.noExecutions")}</p>
+        )}
+
+        <h2>{t("traceDetail.scores")}</h2>
+        {trace.scores.length > 0 ? (
+          <div className="score-list">
+            {trace.scores.map((score) => (
+              <article key={score.scoreId}>
+                <div>
+                  <strong>{score.name}</strong>
+                  <span>{formatTimestamp(score.createdAt, locale)}</span>
+                </div>
+                <p>
+                  <Badge
+                    variant="outline"
+                    className={`score-source ${score.source}`}
+                  >
+                    {scoreSourceLabel(score.source, t)}
+                  </Badge>
+                  <code>{score.spanId ?? "run"}</code>
+                  <code>{score.evaluatorVersion}</code>
+                  {score.value.score === undefined ? null : (
+                    <strong className="score-value">
+                      {formatScoreValue(score.value.score)}
+                    </strong>
+                  )}
+                </p>
+                {score.comment === null ? null : <small>{score.comment}</small>}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p>{t("traceDetail.noScores")}</p>
+        )}
+
+        <h2>{t("traceDetail.activity")}</h2>
         {trace.reviews.length > 0 ? (
           <div className="review-list">
             {trace.reviews.map((review) => (
               <article key={review.reviewId}>
                 <div>
                   <strong>{review.reviewerName}</strong>
-                  <span>{formatTimestamp(review.createdAt)}</span>
+                  <span>{formatTimestamp(review.createdAt, locale)}</span>
                 </div>
                 <p>
-                  <span className={`review-state ${review.status}`}>
-                    {reviewStateLabel(review.status)}
-                  </span>
+                  <Badge
+                    variant="outline"
+                    className={`review-state ${review.status}`}
+                  >
+                    {reviewStateLabel(review.status, t)}
+                  </Badge>
                   {review.issueArea === null ? null : (
-                    <code>{review.issueArea}</code>
+                    <code>{issueAreaLabel(review.issueArea, t)}</code>
                   )}
                 </p>
                 {review.comment === null ? null : <small>{review.comment}</small>}
@@ -510,17 +673,17 @@ function ReviewPanel({
             ))}
           </div>
         ) : (
-          <p>No internal review has been recorded.</p>
+          <p>{t("traceDetail.noActivity")}</p>
         )}
 
-        <h2>User feedback</h2>
+        <h2>{t("traceDetail.feedback")}</h2>
         {trace.feedback.length > 0 ? (
           <div className="feedback-list">
             {trace.feedback.map((feedback) => (
               <article key={feedback.feedbackId}>
                 <div>
-                  <strong>{feedback.type.replaceAll("_", " ")}</strong>
-                  <span>{formatTimestamp(feedback.createdAt)}</span>
+                  <strong>{feedbackTypeLabel(feedback.type, t)}</strong>
+                  <span>{formatTimestamp(feedback.createdAt, locale)}</span>
                 </div>
                 {feedback.comment === null ? null : (
                   <small>{feedback.comment}</small>
@@ -529,52 +692,149 @@ function ReviewPanel({
             ))}
           </div>
         ) : (
-          <p>No user feedback has been received.</p>
+          <p>{t("traceDetail.noFeedback")}</p>
         )}
       </div>
     </section>
   );
 }
 
-function tabLabel(tab: InspectorTab): string {
+function tabLabel(
+  tab: InspectorTab,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   switch (tab) {
     case "input":
-      return "Input";
+      return t("traceDetail.input");
     case "output":
-      return "Output";
+      return t("traceDetail.output");
     case "metadata":
-      return "Metadata";
+      return t("traceDetail.metadata");
   }
 }
 
-function reviewStateLabel(value: TraceView["reviewStatus"]): string {
+function reviewStateLabel(
+  value: TraceView["reviewStatus"],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   switch (value) {
     case "open":
-      return "Needs follow-up";
+      return t("traceDetail.needsFollowup");
     case "resolved":
-      return "Resolved";
+      return t("traces.resolved");
     case "ignored":
-      return "Ignored";
+      return t("traces.ignored");
     default:
-      return "Unreviewed";
+      return t("traces.unreviewed");
   }
 }
 
-function ingestStateLabel(value: string): string {
+function formatScoreValue(value: unknown): string {
+  return typeof value === "number" ? value.toFixed(2) : String(value);
+}
+
+function ingestStateLabel(
+  value: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   switch (value) {
     case "open":
-      return "Trace open";
+      return t("traceDetail.traceOpen");
     case "sealed_complete":
-      return "Sealed complete";
+      return t("traceDetail.sealedComplete");
     case "sealed_partial":
-      return "Sealed partial";
+      return t("traceDetail.sealedPartial");
     default:
       return value.replaceAll("_", " ");
   }
 }
 
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat("en", {
+function executionTriggerLabel(
+  value: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  if (
+    value === "realtime" ||
+    value === "async" ||
+    value === "manual" ||
+    value === "backfill" ||
+    value === "deep_review"
+  ) {
+    return t(`execution.trigger.${value}` as TranslationKey);
+  }
+  return value.replaceAll("_", " ");
+}
+
+function executionStatusLabel(
+  value: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  if (
+    value === "queued" ||
+    value === "running" ||
+    value === "completed" ||
+    value === "failed" ||
+    value === "unscorable"
+  ) {
+    return t(`execution.status.${value}` as TranslationKey);
+  }
+  return value.replaceAll("_", " ");
+}
+
+function feedbackTypeLabel(
+  value: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  if (
+    value === "positive" ||
+    value === "negative" ||
+    value === "correction" ||
+    value === "other"
+  ) {
+    return t(`feedback.${value}` as TranslationKey);
+  }
+  return value.replaceAll("_", " ");
+}
+
+function scoreSourceLabel(
+  value: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  if (
+    value === "user" ||
+    value === "rule" ||
+    value === "llm" ||
+    value === "api"
+  ) {
+    return t(`scoreSource.${value}` as TranslationKey);
+  }
+  return value.replaceAll("_", " ");
+}
+
+function issueAreaLabel(
+  value: ReviewIssueArea,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  switch (value) {
+    case "prompt":
+      return t("traceDetail.prompt");
+    case "model":
+      return t("common.model");
+    case "tool":
+      return t("traceDetail.tool");
+    case "retrieval":
+      return t("traceDetail.retrieval");
+    case "data":
+      return t("traceDetail.data");
+    case "infrastructure":
+      return t("traceDetail.infrastructure");
+    case "other":
+      return t("common.other");
+  }
+}
+
+function formatTimestamp(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "Asia/Shanghai",

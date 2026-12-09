@@ -18,7 +18,9 @@
     "db:migrate": "pnpm --filter @runprism/server db:migrate",
     "content:rekey": "pnpm --filter @runprism/server content:rekey",
     "examples:ts": "pnpm --filter @runprism/example-typescript start",
+    "examples:ts:capabilities": "pnpm --filter @runprism/example-typescript start:capabilities",
     "examples:python": "uv run --project examples/python python examples/python/run_all.py",
+    "examples:python:capabilities": "uv run --directory examples/python python -m capabilities.run_all",
     "infra:up": "docker compose --env-file .env -f infra/docker-compose/compose.yaml up -d",
     "infra:down": "docker compose --env-file .env -f infra/docker-compose/compose.yaml down",
     "release:build": "docker compose --env-file .env.production -f infra/docker-compose/compose.production.yaml build",
@@ -38,7 +40,7 @@
     "test": "pnpm -r --if-present test",
     "test:integration": "pnpm --filter @runprism/server test:integration",
     "test:python": "uv run --project packages/sdk-python --extra dev pytest -q packages/sdk-python/tests",
-    "typecheck": "pnpm contracts:build && pnpm --filter @runprism/metrics build && pnpm --filter runprism-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
+    "typecheck": "pnpm contracts:build && pnpm --filter @runprism/evaluators build && pnpm --filter @runprism/metrics build && pnpm --filter runprism-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
     "typecheck:python": "uv run --project packages/sdk-python --extra dev mypy packages/sdk-python/src/runprism"
   }
 }

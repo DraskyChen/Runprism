@@ -93,7 +93,7 @@ export function createPostgresEvaluationWorkerStore(
         const context = await client.query<CaseContextRow>(
           `select
             c.candidate_trace_id, v.name as evaluator_name,
-            v.version as evaluator_version
+            v.version as evaluator_version, v.kind as evaluator_kind
           from evaluation_cases c
           join evaluation_runs e on e.id = c.evaluation_run_id
           join evaluator_versions v on v.id = e.evaluator_version_id
@@ -142,7 +142,7 @@ export function createPostgresEvaluationWorkerStore(
               evaluator_version_id
             )
             select
-              $1, null, $2, $3::jsonb, 'rule', $4, $5, $6,
+              $1, null, $2, $3::jsonb, $9, $4, $5, $6,
               c.dataset_item_id, $7
             from evaluation_cases c
             where c.id = $8
@@ -165,6 +165,7 @@ export function createPostgresEvaluationWorkerStore(
               evaluationId,
               evaluatorVersionId,
               result.evaluationCaseId,
+              row.evaluator_kind === "llm_judge" ? "llm" : "rule",
             ],
           );
         }
@@ -382,6 +383,7 @@ interface CaseContextRow {
   candidate_trace_id: string | null;
   evaluator_name: string;
   evaluator_version: number;
+  evaluator_kind: string;
 }
 
 interface ContentRow {

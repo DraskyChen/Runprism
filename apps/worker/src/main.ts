@@ -4,12 +4,14 @@ import { createTraceAggregationWorker } from "./application/aggregate-trace-job.
 import { createContentRetentionWorker } from "./application/content-retention.js";
 import { createEvaluationWorker } from "./application/evaluate-rule-run.js";
 import { createMetricsRollupWorker } from "./application/metrics-rollup.js";
+import { createOnlineEvaluationWorker } from "./application/online-evaluation.js";
 import { loadWorkerConfig } from "./config.js";
 import { createDeepSeekJudgeClient } from "./infrastructure/deepseek/judge-client.js";
 import { createPostgresAggregationJobStore } from "./infrastructure/postgres/aggregation-job-store.js";
 import { createPostgresContentRetentionRepository } from "./infrastructure/postgres/content-retention-repository.js";
 import { createPostgresEvaluationWorkerStore } from "./infrastructure/postgres/evaluation-worker-store.js";
 import { createPostgresMetricsRollupStore } from "./infrastructure/postgres/metrics-rollup-store.js";
+import { createPostgresOnlineEvaluationStore } from "./infrastructure/postgres/online-evaluation-store.js";
 import { createMinioContentDeleter } from "./infrastructure/minio/content-deleter.js";
 import { createObjectTextReader } from "./infrastructure/minio/object-reader.js";
 import { createObjectTextWriter } from "./infrastructure/minio/object-writer.js";
@@ -31,6 +33,14 @@ const contentRetention = createContentRetentionWorker(
 const metricsRollup = createMetricsRollupWorker(
   createPostgresMetricsRollupStore(pool),
 );
+const judgeClient =
+  config.evaluationJudgeEnabled && config.deepseek.apiKey !== null
+    ? createDeepSeekJudgeClient({
+        apiKey: config.deepseek.apiKey,
+        baseUrl: config.deepseek.baseUrl,
+        timeoutMs: config.deepseek.timeoutMs,
+      })
+    : undefined;
 const evaluationWorker = createEvaluationWorker(
   createPostgresEvaluationWorkerStore(
     pool,
@@ -39,17 +49,17 @@ const evaluationWorker = createEvaluationWorker(
     config.judgeContentRetentionDays,
   ),
   {
-    ...(config.evaluationJudgeEnabled &&
-    config.deepseek.apiKey !== null
-      ? {
-          judgeClient: createDeepSeekJudgeClient({
-            apiKey: config.deepseek.apiKey,
-            baseUrl: config.deepseek.baseUrl,
-            timeoutMs: config.deepseek.timeoutMs,
-          }),
-        }
-      : {}),
+    ...(judgeClient === undefined ? {} : { judgeClient }),
   },
+);
+const onlineEvaluationWorker = createOnlineEvaluationWorker(
+  createPostgresOnlineEvaluationStore(
+    pool,
+    createObjectTextReader(config.content),
+    createObjectTextWriter(config.content),
+    config.judgeContentRetentionDays,
+  ),
+  judgeClient === undefined ? {} : { judgeClient },
 );
 let stopping = false;
 let nextContentCleanupAt = 0;
@@ -61,7 +71,13 @@ async function run(): Promise<void> {
       const processed = await worker.processNextJob();
       const metricsProcessed = await metricsRollup.processNextJob();
       const evaluationProcessed = await evaluationWorker.processNextRun();
-      if (!processed && !metricsProcessed && !evaluationProcessed) {
+      const onlineProcessed = await onlineEvaluationWorker.processNextJob();
+      if (
+        !processed &&
+        !metricsProcessed &&
+        !evaluationProcessed &&
+        !onlineProcessed
+      ) {
         if (Date.now() >= nextContentCleanupAt) {
           const result = await contentRetention.runOnce();
           nextContentCleanupAt =
@@ -73,7 +89,12 @@ async function run(): Promise<void> {
           }
         }
       }
-      if (!processed && !metricsProcessed && !evaluationProcessed) {
+      if (
+        !processed &&
+        !metricsProcessed &&
+        !evaluationProcessed &&
+        !onlineProcessed
+      ) {
         await sleep(config.pollIntervalMs);
       }
     } catch (error) {

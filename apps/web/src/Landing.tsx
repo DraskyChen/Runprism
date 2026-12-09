@@ -3,15 +3,18 @@ import {
   ArrowRight,
   Braces,
   Database,
+  Languages,
   ShieldCheck,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo.js";
-import {
-  healthLabel,
-  useServerHealth,
-} from "./features/health/useServerHealth.js";
+import { useServerHealth } from "./features/health/useServerHealth.js";
+import { useI18n } from "./i18n.js";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 export function Landing() {
+  const { locale, setLocale, t } = useI18n();
   const health = useServerHealth();
 
   return (
@@ -21,53 +24,77 @@ export function Landing() {
         <div className="landing-nav-actions">
           <div className={`health-pill ${health.state}`}>
             <span />
-            {health.state === "ok" ? "Platform online" : healthLabel(health)}
+            {health.state === "ok"
+              ? t("landing.platformOnline")
+              : t(`health.${health.state}`)}
           </div>
-          <a className="button primary" href="/console">
-            Open console
-          </a>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            aria-label={t("shell.language")}
+            onClick={() => setLocale(locale === "en" ? "zh-CN" : "en")}
+          >
+            <Languages size={14} />
+            {locale === "en" ? "中文" : "EN"}
+          </Button>
+          <Button asChild>
+            <a href="/console">{t("landing.openConsole")}</a>
+          </Button>
         </div>
       </header>
 
       <main className="landing-main">
         <section className="landing-copy">
-          <p className="eyebrow">Open-source agent observability</p>
+          <p className="eyebrow">{t("landing.eyebrow")}</p>
           <h1>
-            See the run.
+            {t("landing.headlineOne")}
             <br />
-            <span className="brand-accent">Prove</span> the change.
+            <span className="brand-accent">{t("landing.headlineProve")}</span>{" "}
+            {t("landing.headlineTwo")}
           </h1>
-          <p className="landing-lede">
-            Runprism is the open-source workspace for inspecting every model
-            call, tool invocation, retrieval step, and sub-agent—and proving
-            what changed before the next release.
-          </p>
+          <p className="landing-lede">{t("landing.description")}</p>
           <div className="landing-cta">
-            <a className="button primary large" href="/console">
-              Explore traces
-              <ArrowRight size={16} />
-            </a>
-            <span>Connect an SDK to inspect your first live trace.</span>
+            <Button asChild size="lg">
+              <a href="/console">
+                {t("landing.explore")}
+                <ArrowRight size={16} />
+              </a>
+            </Button>
+            <span>{t("landing.connect")}</span>
           </div>
         </section>
 
-        <section className="landing-preview" aria-label="Product status">
+        <Card
+          className="landing-preview"
+          aria-label={t("landing.productStatus")}
+        >
           <div className="preview-toolbar">
             <div>
               <Activity size={17} />
-              <strong>Workspace health</strong>
+              <strong>{t("landing.workspaceHealth")}</strong>
             </div>
-            <span className="demo-badge">Demo</span>
+            <Badge variant="outline">{t("landing.demo")}</Badge>
           </div>
           <div className="preview-metrics">
-            <PreviewMetric label="Traces" value="12.8k" change="+18%" />
-            <PreviewMetric label="Success" value="96.4%" change="+1.2%" />
-            <PreviewMetric label="P95 latency" value="8.4s" change="-0.8s" />
+            <PreviewMetric label={t("nav.traces")} value="12.8k" change="+18%" />
+            <PreviewMetric
+              label={t("landing.success")}
+              value="96.4%"
+              change="+1.2%"
+            />
+            <PreviewMetric
+              label={t("dashboard.p95")}
+              value="8.4s"
+              change="-0.8s"
+            />
           </div>
           <div className="preview-trace">
             <div className="preview-trace-head">
               <strong>refund-agent</strong>
-              <span className="status-badge success">Success</span>
+              <Badge className="bg-[var(--success-soft)] text-[var(--success)]">
+                {t("landing.success")}
+              </Badge>
             </div>
             <PreviewRow icon={<Braces size={14} />} label="chat" value="864 ms" />
             <PreviewRow icon={<Braces size={14} />} label="query_order" value="312 ms" />
@@ -79,27 +106,29 @@ export function Landing() {
             <PreviewRow icon={<Braces size={14} />} label="chat" value="1.21 s" />
           </div>
           <div className="preview-footer">
-            <span>Contract {health.schemaVersion ?? "—"}</span>
+            <span>
+              {t("shell.contract")} {health.schemaVersion ?? "—"}
+            </span>
             <span>OTLP · PostgreSQL · MinIO</span>
           </div>
-        </section>
+        </Card>
       </main>
 
       <footer className="landing-features">
         <Feature
           icon={<Braces size={18} />}
-          title="Full execution tree"
-          copy="LLM calls, tools, retrieval, and child agents in one trace."
+          title={t("landing.fullTree")}
+          copy={t("landing.fullTreeCopy")}
         />
         <Feature
           icon={<Database size={18} />}
-          title="Evidence-aware"
-          copy="Turn real runs into datasets, evaluations, and regression proof."
+          title={t("landing.evidence")}
+          copy={t("landing.evidenceCopy")}
         />
         <Feature
           icon={<ShieldCheck size={18} />}
-          title="Open by design"
-          copy="OTel-native, self-hosted, inspectable, and yours to extend."
+          title={t("landing.openDesign")}
+          copy={t("landing.openDesignCopy")}
         />
       </footer>
     </div>

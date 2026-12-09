@@ -27,7 +27,8 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
     async list() {
       const result = await pool.query<DatasetSummaryRow>(
         `select
-          d.id as dataset_id, d.name, d.description,
+          d.id as dataset_id, d.name, d.description, d.metadata,
+          d.input_schema, d.expected_output_schema,
           latest.revision as latest_revision,
           coalesce(latest.item_count, 0)::integer as item_count,
           d.created_by_name, d.created_at, d.updated_at
@@ -50,7 +51,8 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
     async get(datasetId) {
       const datasetResult = await pool.query<DatasetSummaryRow>(
         `select
-          d.id as dataset_id, d.name, d.description,
+          d.id as dataset_id, d.name, d.description, d.metadata,
+          d.input_schema, d.expected_output_schema,
           latest.revision as latest_revision,
           coalesce(latest.item_count, 0)::integer as item_count,
           d.created_by_name, d.created_at, d.updated_at
@@ -168,17 +170,27 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         const result = await pool.query<DatasetSummaryRow>(
           `with inserted as (
             insert into datasets (
-              name, description, created_by_subject, created_by_name
-            ) values ($1, $2, $3, $4)
+              name, description, metadata, input_schema,
+              expected_output_schema, created_by_subject, created_by_name
+            ) values ($1, $2, $3, $4, $5, $6, $7)
             returning *
           )
           select
-            id as dataset_id, name, description, null::integer as latest_revision,
+            id as dataset_id, name, description, metadata,
+            input_schema, expected_output_schema,
+            null::integer as latest_revision,
             0::integer as item_count, created_by_name, created_at, updated_at
           from inserted`,
           [
             input.name,
             input.description,
+            JSON.stringify(input.metadata),
+            input.inputSchema === null
+              ? null
+              : JSON.stringify(input.inputSchema),
+            input.expectedOutputSchema === null
+              ? null
+              : JSON.stringify(input.expectedOutputSchema),
             principal.subject,
             principal.displayName,
           ],
@@ -320,6 +332,146 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         client.release();
       }
     },
+
+    async createNewWithRevision(principal, dataset, input) {
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const createdDataset = await client.query<{ id: string }>(
+          `insert into datasets (
+            name, description, metadata, input_schema,
+            expected_output_schema, created_by_subject, created_by_name
+          ) values ($1, $2, $3, $4, $5, $6, $7)
+          returning id`,
+          [
+            dataset.name,
+            dataset.description,
+            JSON.stringify(dataset.metadata),
+            dataset.inputSchema === null
+              ? null
+              : JSON.stringify(dataset.inputSchema),
+            dataset.expectedOutputSchema === null
+              ? null
+              : JSON.stringify(dataset.expectedOutputSchema),
+            principal.subject,
+            principal.displayName,
+          ],
+        );
+        const datasetId = createdDataset.rows[0]?.id;
+        if (datasetId === undefined) {
+          throw new Error("Dataset insert did not return an id");
+        }
+        const revision = await insertRevisionRow(
+          client,
+          datasetId,
+          principal,
+          input,
+        );
+        await client.query("commit");
+        return revision;
+      } catch (error) {
+        await client.query("rollback");
+        if (isUniqueViolation(error)) {
+          throw uniqueViolationConstraint(error) === "datasets_name_unique_idx"
+            ? new DatasetNameConflictError()
+            : new DatasetCaseConflictError(
+                "A caseId already exists in this dataset revision",
+              );
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}
+
+async function insertRevisionRow(
+  client: PoolClient,
+  datasetId: string,
+  principal: HumanPrincipal,
+  input: NormalizedDatasetRevision,
+): Promise<DatasetRevisionDetail> {
+  const revisionResult = await client.query<{ revision: number }>(
+    `select coalesce(max(revision), 0) + 1 as revision
+     from dataset_revisions
+     where dataset_id = $1`,
+    [datasetId],
+  );
+  const revision = revisionResult.rows[0]?.revision;
+  if (revision === undefined) {
+    throw new Error("Could not allocate dataset revision");
+  }
+  const created = await client.query<DatasetRevisionRow>(
+    `insert into dataset_revisions (
+      dataset_id, revision, note, created_by_subject, created_by_name
+    ) values ($1, $2, $3, $4, $5)
+    returning
+      id as revision_id, dataset_id, revision, note, created_by_name,
+      created_at, $6::integer as item_count`,
+    [
+      datasetId,
+      revision,
+      input.note,
+      principal.subject,
+      principal.displayName,
+      input.items.length,
+    ],
+  );
+  const revisionRow = created.rows[0];
+  if (revisionRow === undefined) {
+    throw new Error("Dataset revision insert did not return a row");
+  }
+
+  const items: DatasetItem[] = [];
+  for (const item of input.items) {
+    const inserted = await client.query<DatasetItemRow>(
+      `insert into dataset_items (
+        dataset_revision_id, case_id, source_trace_id, app_name,
+        prompt_version, task_type, model, environment, run_status,
+        source_started_at, input_content_ref, baseline_output_content_ref,
+        expected_output_content_ref, expected_behavior, tags
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+        $15
+      )
+      returning
+        id as item_id, case_id, source_trace_id, app_name,
+        prompt_version, task_type, model, environment, run_status,
+        source_started_at, input_content_ref, baseline_output_content_ref,
+        expected_output_content_ref, expected_behavior, tags`,
+      [
+        revisionRow.revision_id,
+        item.caseId,
+        item.sourceTraceId,
+        item.appName,
+        item.promptVersion,
+        item.taskType,
+        item.model,
+        item.environment,
+        item.runStatus,
+        item.sourceStartedAt === null
+          ? null
+          : new Date(item.sourceStartedAt),
+        item.inputContentRef,
+        item.baselineOutputContentRef,
+        item.expectedOutputContentRef,
+        item.expectedBehavior,
+        JSON.stringify(item.tags),
+      ],
+    );
+    const insertedItem = inserted.rows[0];
+    if (insertedItem === undefined) {
+      throw new Error("Dataset item insert did not return a row");
+    }
+    items.push(mapDatasetItem(insertedItem));
+  }
+  await client.query("update datasets set updated_at = now() where id = $1", [
+    datasetId,
+  ]);
+  return {
+    ...mapRevisionSummary(revisionRow),
+    items,
   };
 }
 
@@ -327,6 +479,9 @@ interface DatasetSummaryRow {
   dataset_id: string;
   name: string;
   description: string | null;
+  metadata: unknown;
+  input_schema: unknown;
+  expected_output_schema: unknown;
   latest_revision: number | null;
   item_count: number;
   created_by_name: string;
@@ -388,12 +543,31 @@ function mapDatasetSummary(row: DatasetSummaryRow): DatasetSummary {
     datasetId: row.dataset_id,
     name: row.name,
     description: row.description,
+    metadata: normalizeMetadataRow(row.metadata),
+    inputSchema: normalizeNullableObjectRow(row.input_schema),
+    expectedOutputSchema: normalizeNullableObjectRow(
+      row.expected_output_schema,
+    ),
     latestRevision: row.latest_revision,
     itemCount: row.item_count,
     createdBy: row.created_by_name,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+function normalizeMetadataRow(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function normalizeNullableObjectRow(
+  value: unknown,
+): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 function mapRevisionSummary(
@@ -478,4 +652,13 @@ function isUniqueViolation(error: unknown): boolean {
     "code" in error &&
     error.code === "23505"
   );
+}
+
+function uniqueViolationConstraint(error: unknown): string | null {
+  return typeof error === "object" &&
+    error !== null &&
+    "constraint" in error &&
+    typeof error.constraint === "string"
+    ? error.constraint
+    : null;
 }

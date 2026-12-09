@@ -8,6 +8,19 @@ import type {
 } from "@runprism/contracts";
 
 import { fetchPromptVersion, updatePromptVersion } from "./api.js";
+import { useI18n, type TranslationKey } from "../../i18n.js";
+import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export function PromptMetadataDialog({
   promptVersion,
@@ -18,6 +31,7 @@ export function PromptMetadataDialog({
   onClose: () => void;
   onUpdated: (prompt: PromptVersionSummary) => void;
 }) {
+  const { locale, t } = useI18n();
   const [detail, setDetail] = useState<PromptVersionDetail | null>(null);
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("");
@@ -88,19 +102,17 @@ export function PromptMetadataDialog({
   };
 
   return (
-    <div
-      className="dataset-dialog-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) {
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) {
           onClose();
         }
       }}
     >
-      <section
-        className="dataset-dialog prompt-metadata-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="prompt-metadata-title"
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[calc(100vh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[860px]"
       >
         <header className="dataset-dialog-header">
           <div>
@@ -108,65 +120,79 @@ export function PromptMetadataDialog({
               <History size={17} />
             </span>
             <div>
-              <h2 id="prompt-metadata-title">Prompt metadata</h2>
-              <p>{promptVersion} · content remains read-only</p>
+              <DialogTitle>{t("prompts.metadata")}</DialogTitle>
+              <DialogDescription>
+                {t("prompts.readOnly", { version: promptVersion })}
+              </DialogDescription>
             </div>
           </div>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Close prompt metadata"
-            onClick={onClose}
-            disabled={saving}
-          >
-            <X size={16} />
-          </button>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              aria-label={t("prompts.closeMetadata")}
+              disabled={saving}
+            >
+              <X size={16} />
+            </Button>
+          </DialogClose>
         </header>
 
         {loading ? (
-          <div className="detail-loading">Loading prompt metadata…</div>
+          <div className="detail-loading">
+            {t("prompts.loadingMetadata")}
+          </div>
         ) : detail === null ? null : (
           <div className="prompt-metadata-layout">
             <form className="entity-form prompt-metadata-form" onSubmit={submit}>
               {error === null ? null : (
-                <div className="data-error" role="alert">
-                  <CircleX size={15} />
-                  {error}
-                </div>
+                <ErrorAlert message={error} />
               )}
-              <label className="entity-field">
-                <span>Display name</span>
-                <input
+              <label className="grid min-w-0 gap-1.5">
+                <span className="type-label text-muted-foreground">
+                  {t("prompts.displayName")}
+                </span>
+                <Input
+                  className="h-9 text-sm"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   maxLength={120}
                   required
                 />
               </label>
-              <label className="entity-field">
-                <span>Owner</span>
-                <input
+              <label className="grid min-w-0 gap-1.5">
+                <span className="type-label text-muted-foreground">
+                  {t("prompts.owner")}
+                </span>
+                <Input
+                  className="h-9 text-sm"
                   value={owner}
                   onChange={(event) => setOwner(event.target.value)}
                   maxLength={120}
-                  placeholder="Unassigned"
+                  placeholder={t("prompts.unassigned")}
                 />
               </label>
-              <label className="entity-field">
-                <span>Status</span>
-                <select
-                  value={status}
-                  onChange={(event) =>
-                    setStatus(event.target.value as "active" | "deprecated")
-                  }
-                >
-                  <option value="active">Active</option>
-                  <option value="deprecated">Deprecated</option>
-                </select>
-              </label>
-              <label className="entity-field">
-                <span>Description</span>
-                <textarea
+              <SelectField
+                label={t("prompts.status")}
+                value={status}
+                onValueChange={(value) =>
+                  setStatus(value as "active" | "deprecated")
+                }
+                options={[
+                  { value: "active", label: t("common.active") },
+                  {
+                    value: "deprecated",
+                    label: t("prompts.deprecated"),
+                  },
+                ]}
+              />
+              <label className="grid min-w-0 gap-1.5">
+                <span className="type-label text-muted-foreground">
+                  {t("prompts.descriptionLabel")}
+                </span>
+                <Textarea
+                  className="min-h-24 text-sm"
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   maxLength={4000}
@@ -174,22 +200,25 @@ export function PromptMetadataDialog({
                 />
               </label>
               <div className="form-actions">
-                <button
-                  className="button secondary compact"
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
                   onClick={onClose}
                   disabled={saving}
                 >
-                  Close
-                </button>
-                <button
-                  className="button primary compact"
+                  {t("prompts.close")}
+                </Button>
+                <Button
+                  size="sm"
                   type="submit"
                   disabled={saving || name.trim() === ""}
                 >
                   <Save size={13} />
-                  {saving ? "Saving…" : "Save metadata"}
-                </button>
+                  {saving
+                    ? t("prompts.saving")
+                    : t("prompts.saveMetadata")}
+                </Button>
               </div>
             </form>
 
@@ -198,35 +227,52 @@ export function PromptMetadataDialog({
                 <div>
                   <History size={14} />
                   <div>
-                    <strong>Metadata history</strong>
-                    <small>Append-only lifecycle audit</small>
+                    <strong>{t("prompts.metadataHistory")}</strong>
+                    <small>{t("prompts.lifecycleAudit")}</small>
                   </div>
                 </div>
               </div>
               <div className="prompt-history-list">
                 {detail.history.map((event) => (
-                  <PromptHistoryItem event={event} key={event.eventId} />
+                  <PromptHistoryItem
+                    event={event}
+                    locale={locale}
+                    t={t}
+                    key={event.eventId}
+                  />
                 ))}
               </div>
             </div>
           </div>
         )}
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function PromptHistoryItem({ event }: { event: PromptRegistryEvent }) {
+function PromptHistoryItem({
+  event,
+  locale,
+  t,
+}: {
+  event: PromptRegistryEvent;
+  locale: "en" | "zh-CN";
+  t: ReturnType<typeof useI18n>["t"];
+}) {
   return (
     <article>
       <div>
-        <strong>{event.eventType}</strong>
+        <strong>
+          {event.eventType === "created" || event.eventType === "updated"
+            ? t(`prompts.event.${event.eventType}` as TranslationKey)
+            : event.eventType}
+        </strong>
         <span>{event.actor}</span>
       </div>
-      <small>{formatTimestamp(event.createdAt)}</small>
+      <small>{formatTimestamp(event.createdAt, locale)}</small>
       <p>
         {stringValue(event.after.status)} ·{" "}
-        {stringValue(event.after.owner) ?? "Unassigned"}
+        {stringValue(event.after.owner) ?? t("prompts.unassigned")}
       </p>
     </article>
   );
@@ -236,8 +282,11 @@ function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat("en", {
+function formatTimestamp(
+  value: string,
+  locale: "en" | "zh-CN",
+): string {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "2-digit",
     hour: "2-digit",

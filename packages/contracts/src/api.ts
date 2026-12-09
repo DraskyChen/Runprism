@@ -39,6 +39,7 @@ export interface TraceListQuery {
 export interface TraceListItem {
   traceId: string;
   runName: string;
+  userId?: string | null;
   sessionId: string | null;
   appName: string | null;
   serviceVersion: string | null;
@@ -54,6 +55,8 @@ export interface TraceListItem {
   outputTokens: number | null;
   stepCount: number | null;
   toolErrorCount: number | null;
+  inputSummary?: string | null;
+  outputSummary?: string | null;
   reviewStatus: ReviewState;
   startedAt: string | null;
   ingestState: TraceIngestState;
@@ -84,8 +87,38 @@ export interface TraceSpan {
 export interface TraceDetail extends TraceListItem {
   stopReason: string | null;
   spans: TraceSpan[];
+  scores: TraceScore[];
+  evaluationExecutions: TraceEvaluationExecution[];
   feedback: FeedbackItem[];
   reviews: ReviewItem[];
+}
+
+export interface TraceEvaluationExecution {
+  executionId: string;
+  spanId: string | null;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  trigger: "online" | "backfill" | "deep_review";
+  status: "pending" | "running" | "completed" | "unscorable" | "failed";
+  score: number | null;
+  passed: boolean | null;
+  reason: string | null;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface TraceScore {
+  scoreId: string;
+  traceId: string;
+  spanId: string | null;
+  name: string;
+  value: Record<string, unknown>;
+  source: string;
+  evaluatorVersion: string;
+  comment: string | null;
+  evaluationAutomationId: string | null;
+  createdAt: string;
 }
 
 export interface TraceListResponse {
@@ -104,6 +137,7 @@ export interface SessionStatusCounts {
 
 export interface SessionSummary {
   sessionId: string;
+  userId?: string | null;
   traceCount: number;
   firstStartedAt: string | null;
   lastEndedAt: string | null;
@@ -123,6 +157,9 @@ export interface SessionDetail extends SessionSummary {
 export interface SessionListQuery {
   search?: string;
   startedAfter?: string;
+  runStatus?: RunStatus;
+  appName?: string;
+  hasToolErrors?: "true" | "false";
   limit?: number;
 }
 
@@ -282,6 +319,7 @@ export interface MeResponse {
   subject: string;
   displayName: string;
   email: string | null;
+  avatarUrl?: string | null;
   role: HumanRole;
   canViewContent: boolean;
   canReview: boolean;
@@ -402,6 +440,9 @@ export interface DatasetSummary {
   datasetId: string;
   name: string;
   description: string | null;
+  metadata: Record<string, unknown>;
+  inputSchema: Record<string, unknown> | null;
+  expectedOutputSchema: Record<string, unknown> | null;
   latestRevision: number | null;
   itemCount: number;
   createdBy: string;
@@ -475,6 +516,9 @@ export interface DatasetRevisionDiff {
 export interface DatasetCreateRequest {
   name: string;
   description?: string;
+  metadata?: Record<string, unknown>;
+  inputSchema?: Record<string, unknown>;
+  expectedOutputSchema?: Record<string, unknown>;
 }
 
 export interface DatasetItemDraft {
@@ -487,6 +531,27 @@ export interface DatasetItemDraft {
 }
 
 export interface DatasetRevisionCreateRequest {
+  baseRevisionId?: string;
+  note?: string;
+  items: DatasetItemDraft[];
+}
+
+export type DatasetRevisionImportTarget =
+  | {
+      kind: "existing";
+      datasetId: string;
+    }
+  | {
+      kind: "new";
+      name: string;
+      description?: string;
+      metadata?: Record<string, unknown>;
+      inputSchema?: Record<string, unknown>;
+      expectedOutputSchema?: Record<string, unknown>;
+    };
+
+export interface DatasetRevisionImportRequest {
+  target: DatasetRevisionImportTarget;
   baseRevisionId?: string;
   note?: string;
   items: DatasetItemDraft[];
@@ -561,10 +626,79 @@ export interface EvaluationTraceSelector {
   startedBefore?: string;
 }
 
+export interface EvaluationCandidateSelection {
+  caseId: string;
+  traceId: string;
+}
+
 export interface EvaluationCreateRequest {
   datasetRevisionId: string;
   evaluator: EvaluatorDefinition;
   traceSelector: EvaluationTraceSelector;
+  candidateSelections?: EvaluationCandidateSelection[];
+}
+
+export interface EvaluationPreflightRequest {
+  datasetRevisionId: string;
+  traceSelector: EvaluationTraceSelector;
+}
+
+export type EvaluationPreflightCaseStatus =
+  | "ready"
+  | "missing"
+  | "ambiguous";
+
+export interface EvaluationPreflightCandidate {
+  traceId: string;
+  appName: string | null;
+  promptVersion: string | null;
+  serviceVersion: string | null;
+  environment: Environment | null;
+  startedAt: string | null;
+  outputAvailable: boolean;
+  selected: boolean;
+}
+
+export interface EvaluationPreflightCase {
+  datasetItemId: string;
+  caseId: string;
+  status: EvaluationPreflightCaseStatus;
+  candidates: EvaluationPreflightCandidate[];
+}
+
+export interface EvaluationPreflight {
+  datasetId: string;
+  datasetName: string;
+  datasetRevisionId: string;
+  datasetRevision: number;
+  totalCases: number;
+  readyCases: number;
+  missingCases: number;
+  ambiguousCases: number;
+  cases: EvaluationPreflightCase[];
+}
+
+export interface EvaluationTrialRequest {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  evaluator: RuleEvaluatorDefinition;
+}
+
+export interface EvaluationTrialResult {
+  datasetRevisionId: string;
+  caseId: string;
+  candidateTraceId: string;
+  evaluator: RuleEvaluatorDefinition;
+  status: "completed" | "unscorable";
+  score: number | null;
+  pass: boolean | null;
+  reason: string;
+  expectedOutputPreview: string | null;
+  candidateOutputPreview: string | null;
+  latencyMs: number | null;
+  costMicros: number | null;
+  toolErrorCount: number | null;
 }
 
 export interface EvaluatorTemplate {
@@ -576,6 +710,120 @@ export interface EvaluatorTemplate {
 
 export interface EvaluatorTemplateCreateRequest {
   evaluator: EvaluatorDefinition;
+}
+
+export type EvaluationAutomationMode = "realtime" | "async";
+
+export interface EvaluationSpanSelector {
+  spanType?: SpanType;
+  name?: string;
+  status?: "UNSET" | "OK" | "ERROR";
+}
+
+export interface EvaluationAutomationStats {
+  pending: number;
+  running: number;
+  completed: number;
+  unscorable: number;
+  failed: number;
+  deepReviews: number;
+}
+
+export interface EvaluationAutomationSelector {
+  appName?: string;
+  promptVersion?: string;
+  serviceVersion?: string;
+  environment?: Environment;
+  runStatus?: RunStatus;
+}
+
+export interface EvaluationAutomation {
+  automationId: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  evaluatorKind: EvaluatorDefinition["kind"];
+  mode: EvaluationAutomationMode;
+  targetType: "trace" | "span";
+  spanSelector: EvaluationSpanSelector;
+  selector: EvaluationAutomationSelector;
+  sampleRate: number;
+  enabled: boolean;
+  lastScanAt: string;
+  createdAt: string;
+  stats: EvaluationAutomationStats;
+}
+
+export interface EvaluationAutomationCreateRequest {
+  evaluatorId: string;
+  targetType?: "trace" | "span";
+  spanSelector?: EvaluationSpanSelector;
+  selector: EvaluationAutomationSelector;
+  sampleRate: number;
+  enabled?: boolean;
+}
+
+export interface EvaluationAutomationBackfillRequest {
+  startedAfter?: string;
+  startedBefore?: string;
+}
+
+export interface EvaluationAutomationBackfillResponse {
+  automationId: string;
+  queued: number;
+}
+
+export interface EvaluationAutomationPreviewRequest {
+  evaluatorId: string;
+  targetType?: "trace" | "span";
+  spanSelector?: EvaluationSpanSelector;
+  selector: EvaluationAutomationSelector;
+  sampleRate: number;
+}
+
+export interface EvaluationAutomationPreviewResponse {
+  matched: number;
+  eligible: number;
+  sampled: number;
+  estimatedJudgeCostMicros: number | null;
+}
+
+export interface EvaluationExecutionSummary {
+  executionId: string;
+  traceId: string;
+  spanId: string | null;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  trigger: "online" | "backfill" | "deep_review";
+  status: "pending" | "running" | "completed" | "unscorable" | "failed";
+  score: number | null;
+  passed: boolean | null;
+  reason: string | null;
+  error: string | null;
+  attemptCount: number;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface EvaluationDeepReviewRule {
+  ruleId: string;
+  sourceAutomationId: string;
+  evaluatorId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  evaluatorKind: EvaluatorDefinition["kind"];
+  triggerOn: "failed" | "unscorable";
+  sampleRate: number;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface EvaluationDeepReviewRuleCreateRequest {
+  sourceAutomationId: string;
+  evaluatorId: string;
+  triggerOn: "failed" | "unscorable";
+  sampleRate: number;
 }
 
 export type EvaluationStatus =
@@ -603,6 +851,8 @@ export interface EvaluationSummary {
   evaluatorKind: EvaluatorDefinition["kind"];
   candidateAppName: string | null;
   candidatePromptVersion: string | null;
+  candidateServiceVersion: string | null;
+  candidateEnvironment: Environment | null;
   status: EvaluationStatus;
   totalCases: number;
   scoredCases: number;

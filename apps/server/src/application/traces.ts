@@ -1,5 +1,6 @@
 import type {
   ReviewState,
+  RunStatus,
   SessionDetail,
   SessionListQuery,
   SessionListResponse,
@@ -37,6 +38,9 @@ export interface NormalizedTraceListQuery {
 export interface NormalizedSessionListQuery {
   startedAfter: string;
   search?: string;
+  runStatus?: RunStatus;
+  appName?: string;
+  hasToolErrors?: "true" | "false";
   limit: number;
 }
 
@@ -73,6 +77,13 @@ const REVIEW_STATES = new Set<ReviewState>([
   "open",
   "resolved",
   "ignored",
+]);
+const RUN_STATUSES = new Set<RunStatus>([
+  "success",
+  "failed",
+  "partial",
+  "cancelled",
+  "timeout",
 ]);
 
 export function createTraceQueryService(
@@ -133,11 +144,33 @@ export function normalizeSessionListQuery(
       "session search must be at most 256 characters",
     );
   }
+  const appName = optionalText(query.appName);
+  if (appName !== undefined && appName.length > 256) {
+    throw new InvalidTraceQueryError(
+      "session appName must be at most 256 characters",
+    );
+  }
+  if (
+    query.runStatus !== undefined &&
+    !RUN_STATUSES.has(query.runStatus)
+  ) {
+    throw new InvalidTraceQueryError("Invalid session runStatus");
+  }
+  if (
+    query.hasToolErrors !== undefined &&
+    query.hasToolErrors !== "true" &&
+    query.hasToolErrors !== "false"
+  ) {
+    throw new InvalidTraceQueryError("Invalid session hasToolErrors");
+  }
   return {
     startedAfter:
       parseDate(query.startedAfter, "startedAfter") ??
       new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
     ...optionalEntry("search", search),
+    ...optionalEntry("runStatus", query.runStatus),
+    ...optionalEntry("appName", appName),
+    ...optionalEntry("hasToolErrors", query.hasToolErrors),
     limit,
   };
 }
@@ -183,6 +216,9 @@ function sessionDetail(
 
   return {
     sessionId,
+    userId:
+      runs.find((run) => run.userId !== null && run.userId !== undefined)
+        ?.userId ?? null,
     traceCount: runs.length,
     firstStartedAt:
       firstStartedAt === null ? null : new Date(firstStartedAt).toISOString(),
