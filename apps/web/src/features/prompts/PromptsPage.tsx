@@ -15,6 +15,7 @@ import type {
 import { PromptMetadataDialog } from "./PromptMetadataDialog.js";
 import { createPromptVersion, fetchPromptRegistry } from "./api.js";
 import { useI18n } from "../../i18n.js";
+import { withProjectContext } from "../../shared/console-url.js";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ErrorAlert } from "@/components/ui/error-alert";
@@ -65,6 +66,7 @@ export function PromptsPage({
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("");
   const [description, setDescription] = useState("");
+  const [content, setContent] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,11 +105,13 @@ export function PromptsPage({
         ...(description.trim() === ""
           ? {}
           : { description: description.trim() }),
+        ...(content.trim() === "" ? {} : { content }),
       });
       setPromptVersion("");
       setName("");
       setOwner("");
       setDescription("");
+      setContent("");
       setShowRegister(false);
       await load();
     } catch (submitError) {
@@ -148,6 +152,7 @@ export function PromptsPage({
     setName(observedVersion ?? "");
     setOwner("");
     setDescription("");
+    setContent("");
     setError(null);
     setShowRegister(true);
   };
@@ -259,7 +264,9 @@ export function PromptsPage({
                         className="prompt-table-name"
                       >
                         <a
-                          href={`/console?view=traces&promptVersion=${encodeURIComponent(entry.promptVersion)}`}
+                          href={withProjectContext(
+                            `/console?view=traces&promptVersion=${encodeURIComponent(entry.promptVersion)}`,
+                          )}
                           onClick={(event) => {
                             if (
                               event.button !== 0 ||
@@ -275,7 +282,15 @@ export function PromptsPage({
                           }}
                         >
                           <strong>{entry.name}</strong>
-                          <small>{entry.promptVersion}</small>
+                          <small>
+                            {entry.promptVersion} ·{" "}
+                            {t("prompts.versionCount", {
+                              count: entries.filter(
+                                (candidate) =>
+                                  candidate.name === entry.name,
+                              ).length,
+                            })}
+                          </small>
                         </a>
                       </Button>
                     </TableCell>
@@ -461,6 +476,16 @@ export function PromptsPage({
                   rows={4}
                 />
               </Field>
+              <Field label={t("prompts.contentLabel")}>
+                <Textarea
+                  className="min-h-40 font-mono text-sm"
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  placeholder={t("prompts.contentPlaceholder")}
+                  maxLength={50000}
+                  rows={8}
+                />
+              </Field>
               <div className="form-actions">
                 <Button
                   variant="outline"
@@ -490,20 +515,7 @@ export function PromptsPage({
         <PromptMetadataDialog
           promptVersion={managedPrompt}
           onClose={() => setManagedPrompt(null)}
-          onUpdated={(updated) => {
-            setRegistry((current) =>
-              current === null
-                ? current
-                : {
-                    ...current,
-                    entries: current.entries.map((entry) =>
-                      entry.promptVersion === updated.promptVersion
-                        ? updated
-                        : entry,
-                    ),
-                  },
-            );
-          }}
+          onUpdated={() => void load()}
         />
       )}
     </div>

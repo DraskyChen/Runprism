@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import pg from "pg";
+import { DEFAULT_PROJECT_ID } from "@runprism/contracts";
 
 import { createPostgresTraceReadRepository } from "../infrastructure/postgres/trace-repository.js";
 import { createPool } from "../db/pool.js";
@@ -148,6 +149,25 @@ try {
   const loadMs = performance.now() - loadStarted;
   const insertedSpans = spans.rowCount ?? 0;
 
+  const warmupList = await repository.list({
+    projectId: DEFAULT_PROJECT_ID,
+    startedAfter,
+    startedBefore,
+    environment: "prod",
+    limit: 200,
+  });
+  await repository.list({
+    projectId: DEFAULT_PROJECT_ID,
+    startedAfter,
+    startedBefore,
+    search: "support",
+    limit: 200,
+  });
+  const warmupTraceId = warmupList.items[0]?.traceId;
+  if (warmupTraceId !== undefined) {
+    await repository.get(DEFAULT_PROJECT_ID, warmupTraceId);
+  }
+
   const listSamples: number[] = [];
   const searchSamples: number[] = [];
   const detailSamples: number[] = [];
@@ -155,6 +175,7 @@ try {
   for (let index = 0; index < querySamples; index += 1) {
     const listStarted = performance.now();
     const list = await repository.list({
+      projectId: DEFAULT_PROJECT_ID,
       startedAfter,
       startedBefore,
       environment: "prod",
@@ -165,6 +186,7 @@ try {
 
     const searchStarted = performance.now();
     await repository.list({
+      projectId: DEFAULT_PROJECT_ID,
       startedAfter,
       startedBefore,
       search: index % 2 === 0 ? "support" : "deepseek-flash",
@@ -175,7 +197,10 @@ try {
   if (sampleTraceId !== null) {
     for (let index = 0; index < querySamples; index += 1) {
       const detailStarted = performance.now();
-      const detail = await repository.get(sampleTraceId);
+      const detail = await repository.get(
+        DEFAULT_PROJECT_ID,
+        sampleTraceId,
+      );
       detailSamples.push(performance.now() - detailStarted);
       if (detail === null) {
         throw new Error("Sample trace disappeared during the capacity test");

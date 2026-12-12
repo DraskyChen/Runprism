@@ -24,7 +24,7 @@ export function registerPromptRoutes(
     if (principal === null) {
       return;
     }
-    return prompts.list();
+    return prompts.list(request.projectId);
   });
 
   app.post<{ Body: PromptVersionCreateRequest }>(
@@ -41,13 +41,35 @@ export function registerPromptRoutes(
       }
       try {
         return reply.code(201).send(
-          await prompts.create(principal, request.body),
+          await prompts.create(
+            principal,
+            request.body,
+            request.projectId,
+          ),
         );
       } catch (error) {
         return sendPromptError(reply, error);
       }
     },
   );
+
+  app.get<{
+    Querystring: { baseline?: string; candidate?: string };
+  }>("/api/v1/prompts/compare", async (request, reply) => {
+    const principal = await requirePrincipal(humanAuth, request, reply);
+    if (principal === null) {
+      return;
+    }
+    try {
+      return await prompts.compare(
+        request.query.baseline ?? "",
+        request.query.candidate ?? "",
+        request.projectId,
+      );
+    } catch (error) {
+      return sendPromptError(reply, error);
+    }
+  });
 
   app.get<{ Params: { promptVersion: string } }>(
     "/api/v1/prompts/:promptVersion",
@@ -57,7 +79,10 @@ export function registerPromptRoutes(
         return;
       }
       try {
-        const detail = await prompts.get(request.params.promptVersion);
+        const detail = await prompts.get(
+          request.params.promptVersion,
+          request.projectId,
+        );
         if (detail === null) {
           throw new PromptVersionNotFoundError();
         }
@@ -88,6 +113,7 @@ export function registerPromptRoutes(
           principal,
           request.params.promptVersion,
           request.body,
+          request.projectId,
         );
       } catch (error) {
         return sendPromptError(reply, error);

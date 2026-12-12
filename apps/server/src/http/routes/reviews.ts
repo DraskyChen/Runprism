@@ -35,6 +35,7 @@ export function registerReviewRoute(
         request.params.traceId,
         principal,
         request.body,
+        request.projectId,
       );
       return reply.code(201).send(review);
     } catch (error) {

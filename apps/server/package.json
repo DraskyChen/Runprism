@@ -11,10 +11,11 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "test": "vitest run",
-    "test:integration": "RUNPRISM_INTEGRATION=1 vitest run test/operational-review.integration.test.ts",
+    "test:integration": "RUNPRISM_INTEGRATION=1 vitest run test/*.integration.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@runprism/alerts": "workspace:*",
     "@runprism/contracts": "workspace:*",
     "@runprism/evaluators": "workspace:*",
     "@runprism/metrics": "workspace:*",

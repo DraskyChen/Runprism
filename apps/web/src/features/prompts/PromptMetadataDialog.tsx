@@ -3,12 +3,19 @@ import { useEffect, useState } from "react";
 
 import type {
   PromptRegistryEvent,
+  PromptVersionComparison,
   PromptVersionDetail,
   PromptVersionSummary,
 } from "@runprism/contracts";
 
-import { fetchPromptVersion, updatePromptVersion } from "./api.js";
+import {
+  comparePromptVersions,
+  fetchPromptRegistry,
+  fetchPromptVersion,
+  updatePromptVersion,
+} from "./api.js";
 import { useI18n, type TranslationKey } from "../../i18n.js";
+import { withProjectContext } from "../../shared/console-url.js";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -39,16 +46,33 @@ export function PromptMetadataDialog({
   const [status, setStatus] = useState<"active" | "deprecated">("active");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [comparableVersions, setComparableVersions] = useState<
+    PromptVersionSummary[]
+  >([]);
+  const [compareVersion, setCompareVersion] = useState("");
+  const [comparison, setComparison] =
+    useState<PromptVersionComparison | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     fetchPromptVersion(promptVersion)
-      .then((next) => {
+      .then(async (next) => {
         if (!active) {
           return;
         }
         applyDetail(next);
+        const registry = await fetchPromptRegistry();
+        if (active) {
+          const versions = registry.entries.filter(
+            (entry) =>
+              entry.name === next.prompt.name &&
+              entry.promptVersion !== promptVersion,
+          );
+          setComparableVersions(versions);
+          setCompareVersion(versions[0]?.promptVersion ?? "");
+        }
         setError(null);
       })
       .catch((loadError: unknown) => {
@@ -101,6 +125,24 @@ export function PromptMetadataDialog({
     }
   };
 
+  const compare = async () => {
+    if (compareVersion === "") {
+      return;
+    }
+    setComparing(true);
+    try {
+      setComparison(
+        await comparePromptVersions(promptVersion, compareVersion),
+      );
+      setError(null);
+    } catch (compareError) {
+      setComparison(null);
+      setError(message(compareError, "Unable to compare prompt versions"));
+    } finally {
+      setComparing(false);
+    }
+  };
+
   return (
     <Dialog
       open
@@ -126,17 +168,46 @@ export function PromptMetadataDialog({
               </DialogDescription>
             </div>
           </div>
-          <DialogClose asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label={t("prompts.closeMetadata")}
-              disabled={saving}
-            >
-              <X size={16} />
+          <div className="prompt-detail-actions">
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={withProjectContext(
+                  `/console?view=dashboards&promptVersion=${encodeURIComponent(promptVersion)}`,
+                )}
+              >
+                {t("prompts.openMetrics")}
+              </a>
             </Button>
-          </DialogClose>
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={withProjectContext(
+                  `/console?view=traces&promptVersion=${encodeURIComponent(promptVersion)}`,
+                )}
+              >
+                {t("prompts.openTraces")}
+              </a>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={withProjectContext(
+                  `/console?view=experiments&promptVersion=${encodeURIComponent(promptVersion)}`,
+                )}
+              >
+                {t("prompts.openEvaluations")}
+              </a>
+            </Button>
+            <DialogClose asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label={t("prompts.closeMetadata")}
+                disabled={saving}
+              >
+                <X size={16} />
+              </Button>
+            </DialogClose>
+          </div>
         </header>
 
         {loading ? (
@@ -232,6 +303,76 @@ export function PromptMetadataDialog({
                   </div>
                 </div>
               </div>
+              <section className="prompt-registered-content">
+                <div>
+                  <strong>{t("prompts.registeredContent")}</strong>
+                  <small>
+                    {detail.prompt.contentHash === null
+                      ? t("prompts.noRegisteredContent")
+                      : detail.prompt.contentHash}
+                  </small>
+                </div>
+                {detail.content === null ? (
+                  <p className="empty-copy">
+                    {t("prompts.noRegisteredContent")}
+                  </p>
+                ) : (
+                  <pre>{detail.content}</pre>
+                )}
+              </section>
+              <section className="prompt-version-compare">
+                <div>
+                  <strong>{t("prompts.compareVersions")}</strong>
+                  <small>{t("prompts.compareVersionsHelp")}</small>
+                </div>
+                {comparableVersions.length === 0 ? (
+                  <p className="empty-copy">
+                    {t("prompts.noComparableVersions")}
+                  </p>
+                ) : (
+                  <div className="prompt-compare-controls">
+                    <SelectField
+                      label={t("prompts.compareWith")}
+                      value={compareVersion}
+                      onValueChange={(value) => {
+                        setCompareVersion(value);
+                        setComparison(null);
+                      }}
+                      options={comparableVersions.map((version) => ({
+                        value: version.promptVersion,
+                        label: `${version.promptVersion} · ${version.status}`,
+                      }))}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      disabled={comparing || compareVersion === ""}
+                      onClick={() => void compare()}
+                    >
+                      {comparing
+                        ? t("prompts.comparing")
+                        : t("prompts.compare")}
+                    </Button>
+                  </div>
+                )}
+                {comparison === null ? null : (
+                  <div className="prompt-diff">
+                    {comparison.diff.map((line, index) => (
+                      <div className={line.kind} key={`${index}-${line.kind}`}>
+                        <span>
+                          {line.kind === "added"
+                            ? "+"
+                            : line.kind === "removed"
+                              ? "−"
+                              : " "}
+                        </span>
+                        <code>{line.text || " "}</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
               <div className="prompt-history-list">
                 {detail.history.map((event) => (
                   <PromptHistoryItem

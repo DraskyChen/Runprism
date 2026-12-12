@@ -15,9 +15,14 @@ import {
   type DashboardFilters,
 } from "./model.js";
 
-export function useDashboard() {
+export function useDashboard(
+  initialFilters: Partial<DashboardFilters> = {},
+) {
   const [filters, setFilters] =
-    useState<DashboardFilters>(DASHBOARD_FILTERS);
+    useState<DashboardFilters>({
+      ...DASHBOARD_FILTERS,
+      ...initialFilters,
+    });
   const [dimension, setDimension] = useState<MetricsDimension>("app");
   const [overview, setOverview] = useState<MetricsOverviewResponse | null>(null);
   const [breakdown, setBreakdown] =

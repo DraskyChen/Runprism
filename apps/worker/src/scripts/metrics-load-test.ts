@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
 
+import { DEFAULT_PROJECT_ID } from "@runprism/contracts";
 import pg from "pg";
 
 import { createPostgresMetricsRollupStore } from "../infrastructure/postgres/metrics-rollup-store.js";
@@ -76,7 +77,7 @@ try {
     cursor <= now;
     cursor = new Date(cursor.getTime() + 60 * 60 * 1000)
   ) {
-    await store.rebuildBucket(cursor);
+    await store.rebuildBucket(DEFAULT_PROJECT_ID, cursor);
   }
   const backfillMs = performance.now() - backfillStarted;
 

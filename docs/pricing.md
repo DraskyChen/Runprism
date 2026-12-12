@@ -1,5 +1,9 @@
 # Model Pricing
 
+Production prices are synchronized from [`pricing.yaml`](../pricing.yaml) when
+the Worker starts. The SQL migration remains the bootstrap/fallback path for a
+database created before YAML synchronization was introduced.
+
 ## DeepSeek
 
 Prices were captured from the official DeepSeek pricing page on 2026-11-21:

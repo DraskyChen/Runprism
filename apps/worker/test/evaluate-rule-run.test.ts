@@ -14,6 +14,7 @@ describe("evaluation worker", () => {
       claimNextRun: vi.fn().mockResolvedValue({
         evaluationId: "evaluation-1",
         evaluatorVersionId: "version-1",
+        passThreshold: 0.5,
         evaluator: {
           name: "contains",
           version: 1,
@@ -32,6 +33,8 @@ describe("evaluation worker", () => {
             latencyMs: 100,
             costMicros: 20,
             toolErrorCount: 0,
+            stepCount: 1,
+            trajectory: [],
           },
         ],
       }),
@@ -67,6 +70,7 @@ describe("evaluation worker", () => {
       claimNextRun: vi.fn().mockResolvedValue({
         evaluationId: "evaluation-1",
         evaluatorVersionId: "version-1",
+        passThreshold: 0.5,
         evaluator: {
           name: "exact",
           version: 1,
@@ -85,6 +89,8 @@ describe("evaluation worker", () => {
             latencyMs: 100,
             costMicros: 20,
             toolErrorCount: 0,
+            stepCount: 1,
+            trajectory: [],
           },
         ],
       }),
@@ -128,6 +134,7 @@ describe("evaluation worker", () => {
         claimNextRun: vi.fn().mockResolvedValue({
           evaluationId: "evaluation-1",
           evaluatorVersionId: "version-1",
+          passThreshold: 0.5,
           evaluator: {
             name: "judge",
             version: 1,
@@ -151,6 +158,18 @@ describe("evaluation worker", () => {
               latencyMs: 100,
               costMicros: 20,
               toolErrorCount: 0,
+              stepCount: 1,
+              trajectory: [
+                {
+                  toolName: "get_order",
+                  toolType: "function",
+                  argumentsSummary: '{"orderId":"123"}',
+                  resultSummary: "found",
+                  status: "OK",
+                  errorType: null,
+                  durationMs: 20,
+                },
+              ],
             },
           ],
         }),

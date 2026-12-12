@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Runprism 产品架构图（2026-12-12）</title>
+<style>
+  :root {
+    --ink: #1b2330; --muted: #5d6b7e; --line: #d8dee8; --bg: #f6f8fb;
+    --blue: #2d8cff; --blue-soft: #e8f2ff; --orange: #ff8a5b; --orange-soft: #fff1ea;
+    --green: #2fa98c; --green-soft: #e6f6f1; --violet: #7a6cf0; --violet-soft: #efedff;
+    --gray-soft: #eef1f5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 13px/1.45 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 24px 20px 32px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0 18px; color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 14px; height: 10px; border-radius: 3px; border: 1px solid var(--line); background: #fff; }
+  .sw.plan { border: 1.5px dashed var(--orange); background: var(--orange-soft); }
+
+  .layer { display: grid; grid-template-columns: 92px 1fr; gap: 12px; margin-bottom: 10px; }
+  .layer-label { background: var(--ink); color: #fff; border-radius: 8px; padding: 10px 8px;
+    font-weight: 600; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  .layer-label small { font-weight: 400; opacity: .7; font-size: 11px; margin-top: 2px; }
+  .layer-body { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .box { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; }
+  .box h3 { margin: 0 0 4px; font-size: 13px; }
+  .box p, .box li { margin: 0; color: var(--muted); font-size: 12px; }
+  .box ul { margin: 0; padding-left: 16px; }
+  .box.blue { background: var(--blue-soft); border-color: #bcd9ff; }
+  .box.green { background: var(--green-soft); border-color: #b5e3d6; }
+  .box.violet { background: var(--violet-soft); border-color: #cfc9fb; }
+  .box.gray { background: var(--gray-soft); }
+  .box.plan { border: 1.5px dashed var(--orange); background: var(--orange-soft); }
+  .box.plan h3::after { content: "待验收"; margin-left: 6px; font-size: 10px; font-weight: 500;
+    color: var(--orange); border: 1px solid var(--orange); border-radius: 4px; padding: 0 4px; }
+
+  .loop { display: grid; grid-template-columns: repeat(5, 1fr) ; gap: 0; align-items: stretch; }
+  .stage { position: relative; margin-right: 18px; display: flex; flex-direction: column; }
+  .stage:last-child { margin-right: 0; }
+  .stage:not(:last-child)::after { content: "→"; position: absolute; right: -15px; top: 42%;
+    color: var(--blue); font-weight: 700; font-size: 15px; }
+  .stage .box { flex: 1 1 auto; }
+  .stage-tag { font-size: 11px; font-weight: 600; color: var(--blue); letter-spacing: .5px; margin-bottom: 2px; }
+  .loop-back { text-align: center; color: var(--blue); font-size: 12px; margin-top: 6px; }
+  .side-row { margin-top: 10px; }
+
+  .flow { text-align: center; color: var(--muted); font-size: 12px; margin: -2px 0 8px 104px; }
+  .flow b { color: var(--ink); font-weight: 600; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .panel-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+  footer { margin-top: 14px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 860px) {
+    .loop { grid-template-columns: 1fr; }
+    .stage { margin: 0 0 14px; }
+    .stage:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -16px; }
+    .split { grid-template-columns: 1fr; }
+    .layer { grid-template-columns: 1fr; }
+    .flow { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Runprism 产品架构图</h1>
+    <p>面向 AI Agent 的可观测、评测与发布门禁平台 · 0.1 alpha · 当前工作区与生产迁移 001–027（2026-12-12）</p>
+  </header>
+  <div class="legend">
+    <span><i class="sw"></i>已实现</span>
+    <span><i class="sw plan"></i>待外部验收或后续阶段</span>
+  </div>
+
+  <!-- 用户层 -->
+  <section class="layer">
+    <div class="layer-label">用户<small>谁在用</small></div>
+    <div class="layer-body row">
+      <div class="box gray"><h3>业务 Agent 应用</h3><p>TS / Python Agent 持项目级机器凭证上报；CI 使用独立 scope 读取数据集和实验</p></div>
+      <div class="box gray"><h3>Viewer</h3><p>查看 Dashboard、Trace、Session</p></div>
+      <div class="box gray"><h3>Reviewer</h3><p>切换项目、审查 Trace、人工评分、整理数据集与发起评测</p></div>
+      <div class="box gray"><h3>Admin</h3><p>创建项目、签发/吊销 Token、Prompt 生命周期、告警、内容权限与保留策略</p></div>
+    </div>
+  </section>
+
+  <!-- 接入层 -->
+  <section class="layer">
+    <div class="layer-label">接入<small>两条通道</small></div>
+    <div class="layer-body split">
+      <div>
+        <p class="panel-title">机器通道 · Project API Token（scopes：ingest / datasets:read / datasets:content:read / experiments:run）</p>
+        <div class="row">
+          <div class="box blue"><h3>runprism-otel-sdk 0.2.0</h3><p>TypeScript（npm）/ Python（PyPI），基于官方 OpenTelemetry SDK；手动包装 withAgentRun / LlmCall / ToolCall / Retrieval / SubAgent；内容捕获与脱敏</p></div>
+          <div class="box blue"><h3>OpenAI 兼容包装器</h3><p>TS wrapOpenAI / Python wrap_openai；自动记录 usage，支持同步、异步与流式调用，DeepSeek 缓存命中 Token 单独映射</p></div>
+          <div class="box blue"><h3>社区语义映射</h3><p>Ingest 归一化 OpenInference 与 OTel GenAI 的 Span 类型、模型、工具、Token 和内容摘要；原属性保留</p></div>
+          <div class="box green"><h3>数据集执行器与 CI 门禁</h3><p>TS / Python runDataset：读取快照、并发执行、注入 evalCaseId 与 Prompt 哈希、创建并等待实验；CLI 阈值门禁、Job Summary 与仓库内 GitHub Action 评论。服务端 CI 通道与 CLI 已进入生产镜像，SDK 包独立发布</p></div>
+        </div>
+      </div>
+      <div>
+        <p class="panel-title">人员通道 · OIDC 会话</p>
+        <div class="row">
+          <div class="box blue"><h3>Runprism 控制台</h3><p>React + Vite Web 应用；中英文双语、明暗主题；按角色控制可见性与操作</p></div>
+          <div class="box green"><h3>飞书告警通知</h3><p>已生产发布项目级规则、签名卡片、样例 Trace 与 Dashboard 按钮、触发去重、恢复通知和发送错误可见；通用 Webhook 后续</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div class="flow"><b>OTLP / HTTP</b> POST /v1/traces &nbsp;·&nbsp; <b>REST</b> /api/v1/*</div>
+
+  <!-- 产品能力层 -->
+  <section class="layer">
+    <div class="layer-label">产品能力<small>质量闭环</small></div>
+    <div class="layer-body">
+      <div class="loop">
+        <div class="stage"><div class="stage-tag">① 观测</div>
+          <div class="box green"><h3>Observe</h3><ul>
+            <li>Dashboard：量、状态、成本、延迟、工具错误</li>
+            <li>质量：负反馈率、在线评测通过率、平均分数</li>
+            <li>应用 / 模型 / 任务 / Prompt / 服务版本质量对比</li>
+            <li>Trace 列表 / 执行树 / Waterfall / 对话视图</li>
+            <li>Session 聚合</li>
+            <li>完整内容查看与分享链接</li></ul></div></div>
+        <div class="stage"><div class="stage-tag">② 审查</div>
+          <div class="box green"><h3>Review</h3><ul>
+            <li>候选池服务端筛选、真实计数、稳定游标分页</li>
+            <li>入集或 Review resolved 自动移出候选池</li>
+            <li>Trace Review、人工 0–1 分数与问题归类</li>
+            <li>人工判定与自动评测一致率、分歧样本</li>
+            <li>用户反馈 Feedback</li></ul></div></div>
+        <div class="stage"><div class="stage-tag">③ 沉淀</div>
+          <div class="box green"><h3>Datasets</h3><ul>
+            <li>不可变数据集修订</li>
+            <li>修订 Diff、JSON Schema</li>
+            <li>从 Trace 单条 / 批量原子导入</li></ul></div></div>
+        <div class="stage"><div class="stage-tag">④ 评测</div>
+          <div class="box green"><h3>Evaluators</h3><ul>
+            <li>规则：输出、JSON、延迟、成本、工具错误</li>
+            <li>轨迹：必调/禁调工具、步骤上限、重复调用</li>
+            <li>LLM Judge：最终输出或完整工具轨迹</li>
+            <li>人工判定校准、通过阈值与内置轨迹模板</li>
+            <li>单用例试跑、覆盖预检</li>
+            <li>在线自动评测、回填、深度审查规则</li></ul></div></div>
+        <div class="stage"><div class="stage-tag">⑤ 对比</div>
+          <div class="box green"><h3>Evaluation runs &amp; compare</h3><ul>
+            <li>一个实验并行运行多个评测器</li>
+            <li>2–5 个实验对比均值、通过率与逐用例差值</li>
+            <li>Prompt 多版本、内容哈希与逐行差异</li>
+            <li>按 eval.case_id 匹配候选 Trace</li>
+            <li>控制台导航名为 Experiments</li></ul></div></div>
+      </div>
+      <div class="loop-back">↺ 改进 Agent / Prompt 后重新观测</div>
+      <div class="row side-row">
+        <div class="box green"><h3>Prompt Registry</h3><p>名称 → 多版本分组；可选不可变内容快照、SHA-256 去重、同版本历史、同名版本 diff，并直达指标 / Trace / 实验</p></div>
+        <div class="box green"><h3>项目与权限</h3><p>项目切换、URL 上下文、项目 Token + scope、项目内唯一资源；OIDC 角色、内容权限、访问审计、保留清理</p></div>
+        <div class="box green"><h3>运维健康</h3><p>Ingest 批次/拒绝、聚合队列、内容可用性、告警发送错误；已按项目过滤</p></div>
+        <div class="box green"><h3>告警规则</h3><p>失败率、P95、成本、在线评测通过率；加密飞书签名配置、去重与恢复卡片。真实飞书群试点待外部验收</p></div>
+      </div>
+      <div class="row side-row">
+        <div class="box violet"><h3>模型与价格配置</h3><p>Worker 启动时同步 pricing.yaml；初始价格以 DeepSeek 为主。Judge 配置使用 JUDGE_*，旧 DEEPSEEK_* 保留一版回退，provider 可配置</p></div>
+        <div class="box green"><h3>未定价提示</h3><p>价格表按启动配置同步；无匹配价格的调用不会把成本伪装成真实 0</p></div>
+        <div class="box green"><h3>版本质量对比</h3><p>Prompt / 服务版本分组展示成功率、负反馈率、在线评测通过率和均分</p></div>
+        <div class="box green"><h3>项目隔离 4A / 4B</h3><p>写入、查询、UI、内容、资源唯一约束和跨项目测试均已完成；双项目临时数据库集成验收通过</p></div>
+      </div>
+      <div class="row side-row">
+        <div class="box green"><h3>实验与统一分数 5A / 5B</h3><p>已生产发布 score_configs、实验记录、多评测器运行、2–5 个实验的分数与逐用例对比、Prompt 内容快照和文本差异</p></div>
+        <div class="box green"><h3>轨迹评测与校准</h3><p>Judge 读取有序工具轨迹；确定性轨迹规则；Review 人工分数、阈值、一致率、混淆矩阵与分歧样本</p></div>
+        <div class="box green"><h3>捕获策略配置</h3><p>项目级策略、HMAC 签名、SDK 本地校验、根运行采样、失败回退；设置页与未捕获提示已接入</p></div>
+        <div class="box green"><h3>Prompt 内容快照</h3><p>按（项目，名称，内容哈希）保存只读内容，供实验、版本 diff 和审计复用</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 数据流 -->
+  <section class="layer">
+    <div class="layer-label">运行数据流<small>关键路径</small></div>
+    <div class="layer-body">
+      <div class="loop">
+        <div class="stage"><div class="stage-tag">① 上报</div>
+          <div class="box blue"><h3>SDK / Collector</h3><p>项目 Token 确定归属；OTLP + 有界内容上传；采集策略在根运行开始前固定</p></div></div>
+        <div class="stage"><div class="stage-tag">② 入库</div>
+          <div class="box blue"><h3>Ingest</h3><p>鉴权、限流、去重、OTLP partial success；Span 幂等写入 PostgreSQL</p></div></div>
+        <div class="stage"><div class="stage-tag">③ 投影</div>
+          <div class="box blue"><h3>Aggregate + Rollup</h3><p>封口 Trace、计价、延迟直方图与小时指标；迟到 Span 可重建</p></div></div>
+        <div class="stage"><div class="stage-tag">④ 质量</div>
+          <div class="box violet"><h3>Evaluate</h3><p>规则/轨迹/Judge；在线执行、人工分数、阈值判定、候选与告警副作用</p></div></div>
+        <div class="stage"><div class="stage-tag">⑤ 发布</div>
+          <div class="box green"><h3>Dataset + CI</h3><p>不可变修订、多实验对比、GitHub Action / CLI 门禁，结果回到 Trace 与质量图表</p></div></div>
+      </div>
+      <div class="loop-back">所有查询从第一层强制绑定 project_id；跨项目 ID 返回与“不存在”一致的结果</div>
+    </div>
+  </section>
+
+  <!-- 服务层 -->
+  <section class="layer">
+    <div class="layer-label">服务<small>模块化单体</small></div>
+    <div class="layer-body split">
+      <div class="box blue"><h3>server</h3><ul>
+        <li>Ingest：OTLP 解码、限流与配额、partial success</li>
+        <li>Query API：项目上下文、Trace、Session、质量指标、内容</li>
+        <li>业务 API：反馈、人工评分/校准、候选、数据集、评测、自动化、Prompt 多版本</li>
+        <li>CI API：项目 Token 读取数据集、创建/查询/对比实验</li>
+        <li>治理 API：项目、Token/scope、采集策略、告警规则与通知配置</li>
+        <li>认证：OIDC 人员会话 + Project API Token</li></ul></div>
+      <div class="box blue"><h3>worker</h3><ul>
+        <li>Trace 聚合与成本计算（price_versions）</li>
+        <li>延迟直方图与指标汇总 metrics-rollup</li>
+        <li>规则 / 轨迹 / LLM Judge 评测任务</li>
+        <li>在线评测自动化、深度审查与人工校准数据源</li>
+        <li>告警触发/恢复、价格同步、内容保留清理</li></ul></div>
+    </div>
+  </section>
+
+  <!-- 数据与外部 -->
+  <section class="layer">
+    <div class="layer-label">数据与外部<small>依赖</small></div>
+    <div class="layer-body row">
+      <div class="box gray"><h3>PostgreSQL</h3><p>系统记录：项目、Token、Trace/Span、质量汇总、Feedback、Review + 人工分数、候选归档、数据集、实验、评测、Prompt 元数据/快照、告警、审计与价格</p></div>
+      <div class="box gray"><h3>MinIO / S3 兼容存储</h3><p>已捕获的 Trace Prompt、响应、工具载荷及 Judge 审计对象（ContentStore）；Prompt Registry 快照存于 PostgreSQL</p></div>
+      <div class="box gray"><h3>OIDC 身份提供方</h3><p>公司 SSO</p></div>
+      <div class="box gray"><h3>模型厂商</h3><p>业务 Agent 调用的模型（上报 provider / model 用于计价）；LLM Judge 走 OpenAI 兼容接口，默认 DeepSeek</p></div>
+    </div>
+  </section>
+
+  <!-- 部署 -->
+  <section class="layer">
+    <div class="layer-label">部署运维<small>单团队</small></div>
+    <div class="layer-body row">
+      <div class="box gray"><h3>Docker Compose</h3><p>web(nginx) · server · worker · migrate · postgres · minio；migrate 先于应用启动</p></div>
+      <div class="box gray"><h3>备份恢复</h3><p>PostgreSQL + Bucket 快照，SHA-256 校验；新增默认拒绝执行的保留清理脚本</p></div>
+      <div class="box green"><h3>900 万 Span 验收</h3><p>30 天 / 900k Trace / 9M Span；预热后列表 6.2ms、搜索 13.8ms、详情 50.2ms，数据库 7.33GB</p></div>
+      <div class="box green"><h3>恢复基线</h3><p>269MB 压缩备份 54.8s；单线程恢复 149.4s；恢复后行数、扩展与索引完整</p></div>
+      <div class="box plan"><h3>外部运维闭环</h3><p>异地加密复制、定时与责任人；并发 OTLP、全 worker 并行、全量内容保留联合压测</p></div>
+    </div>
+  </section>
+
+  <footer>来源：README、docs/architecture.zh-CN.md、optimization-plan.zh-CN.md、capacity.md、apps/*、packages/*、server migrations 001–027、infra/docker-compose/compose.production.yaml（更新于 2026-12-12）。</footer>
+</div>
+</body>
+</html>

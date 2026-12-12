@@ -52,12 +52,18 @@ apps/server/src/
     dependencies.ts           Server 用例端口
     auth.ts                   人类身份与角色规则
     ingest.ts                 OTLP 接入用例与错误语义
+    projects.ts               项目、Token、scope 与采集策略
     traces.ts                 Trace 查询用例和输入规范化
     feedback.ts               用户反馈校验与幂等用例
-    reviews.ts                内部审查用例
+    reviews.ts                内部审查、人工分数与校准来源
+    candidates.ts             候选分页、真实计数与自动移出
+    metrics.ts                运行指标与质量指标口径
+    evaluations.ts            数据集、实验、评测与校准查询
+    prompt-registry.ts        Prompt 元数据、快照与版本 diff
+    alerts.ts                 告警规则与通知配置
     operations.ts             运维健康查询用例
   http/
-    ingest-auth.ts            机器凭证校验
+    auth-context.ts           人类会话与项目上下文
     routes/                   HTTP 协议适配
   infrastructure/
     auth/                     dev 与 OIDC 身份适配器
@@ -101,6 +107,12 @@ apps/web/src/
   Landing.tsx                 产品首页
   features/
     health/                   服务健康状态
+    projects/                 项目切换与 Token 管理
+    settings/                 项目级采集与通知设置
+    candidates/               候选池分页与决策
+    metrics/                  运行 + 质量 Dashboard
+    evaluations/              数据集、实验、轨迹评测与校准
+    prompts/                  Prompt 多版本、内容与 diff
     traces/
       api.ts                  API 到展示模型的适配
       model.ts                页面展示模型
@@ -125,8 +137,15 @@ apps/worker/src/
   main.ts                     配置、进程生命周期和轮询
   application/
     aggregate-trace-job.ts    单次聚合用例与事务端口
+    metrics-rollup.ts         小时指标汇总
+    evaluate-rule-run.ts      规则、轨迹和 Judge 实验评测
+    online-evaluation.ts      在线评测自动化
+    alert-evaluation.ts       告警触发与恢复
+    alert-notification.ts     飞书签名与发送
   domain/
     trace-aggregation.ts      纯 Trace 投影计算
+    trajectory.ts             工具轨迹规范化
+    llm-judge.ts              Judge Prompt 与响应校验
   infrastructure/
     postgres/
       aggregation-job-store.ts 队列、Span 读取和投影写入
@@ -173,10 +192,11 @@ pnpm architecture:check
 
 ## 8. 当前债务与下一步
 
-Phase 2 已补齐服务端筛选、游标分页、封口时钟、内容过期清理、OIDC 身份边界和内容访问审计。当前仍需继续收敛：
+Phase 2–7 已补齐服务端筛选、游标分页、封口时钟、项目隔离、内容过期清理、OIDC 身份、候选池、轨迹评测、人工校准、质量指标、告警和 Prompt 多版本。当前仍需继续收敛：
 
 1. `infrastructure/postgres/ingest-store.ts` 仍是较大的事务脚本。下一步可拆成 `IngestBatchWriter`、`SpanWriter`、`SessionWriter` 和 `AggregationJobScheduler`，但应保持同一事务。
-2. Trace 搜索仍基于 PostgreSQL `ILIKE` 和精确字段，达到容量目标前需要基于真实查询计划决定 trigram、复合索引或全文搜索。
-3. Worker 当前通过 `not_before` 安排未来的封口任务；多 Worker 部署前仍需对内容保留扫描和任务吞吐做压力验证。
-4. 内容隔离扫描尚未实现。当前已有独立查看权限、审计和保留期删除，但上传内容仍默认可信地进入 `available`。
-5. OIDC 已支持标准发现、Authorization Code + PKCE 和服务端会话；具体身份提供商的 group claim、会话撤销 SLA 和 IdP 登出仍由部署方约定。
+2. Trace 搜索已使用根 Span 直连和 trigram GIN，并通过 900 万 Span 验收；后续只有真实查询模式变化时才调整索引。
+3. Worker 当前通过 `not_before` 安排封口任务；多 Worker 部署前仍需对全部 worker 并行和内容保留扫描吞吐做联合压测。
+4. 内容隔离扫描尚未实现。当前已有独立查看权限、审计、项目归属和保留期删除，但上传内容仍默认可信地进入 `available`。
+5. OIDC 已支持标准发现、Authorization Code + PKCE 和服务端会话；具体 IdP group claim、会话撤销 SLA 和登录登出策略仍由部署方约定。
+6. 真实飞书群、真实 CI 仓库、异地备份与 RPO 属于外部运维验收，不应再用代码完成度代替。

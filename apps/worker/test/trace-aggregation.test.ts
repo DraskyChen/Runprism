@@ -65,7 +65,7 @@ describe("trace aggregation", () => {
     });
   });
 
-  it("keeps an orphaned trace queryable as partial", () => {
+  it("uses the actual root when an agent.run span is absent", () => {
     const trace = aggregateTraceSpans(
       "trace-2",
       [
@@ -78,9 +78,11 @@ describe("trace aggregation", () => {
       clock("2026-11-21T00:15:01.000Z"),
     );
 
-    expect(trace.rootSpanId).toBeNull();
-    expect(trace.completeness).toBe("incomplete");
-    expect(trace.ingestState).toBe("sealed_partial");
+    expect(trace.rootSpanId).toBe("llm");
+    expect(trace.runName).toBe("chat");
+    expect(trace.llmCallCount).toBe(1);
+    expect(trace.completeness).toBe("complete");
+    expect(trace.ingestState).toBe("sealed_complete");
   });
 
   it("keeps a completed root open until the seal grace period elapses", () => {

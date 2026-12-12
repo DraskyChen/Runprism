@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 
-BASE_URL=${BASE_URL:-http://127.0.0.1:8080}
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 ENV_FILE=${ENV_FILE:-"$ROOT/.env.production"}
 
@@ -20,6 +19,9 @@ read_env_value() {
   }
 ' "$ENV_FILE"
 }
+
+RUNPRISM_WEB_PORT=$(read_env_value RUNPRISM_WEB_PORT)
+BASE_URL=${BASE_URL:-"http://127.0.0.1:${RUNPRISM_WEB_PORT:-8080}"}
 
 RUNPRISM_INGEST_TOKEN=$(read_env_value RUNPRISM_INGEST_TOKEN)
 INGEST_TOKEN=$RUNPRISM_INGEST_TOKEN

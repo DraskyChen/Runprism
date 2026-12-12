@@ -117,4 +117,90 @@ describe("rule evaluation", () => {
       ),
     ).toThrow(RuleEvaluationUnscorableError);
   });
+
+  it("evaluates tool trajectory rules", () => {
+    const trajectory = [
+      {
+        toolName: "search_orders",
+        toolType: "function",
+        argumentsSummary: '{"orderId":"123"}',
+        resultSummary: "found",
+        status: "OK" as const,
+        errorType: null,
+        durationMs: 20,
+      },
+      {
+        toolName: "search_orders",
+        toolType: "function",
+        argumentsSummary: '{"orderId":"123"}',
+        resultSummary: "found",
+        status: "OK" as const,
+        errorType: null,
+        durationMs: 22,
+      },
+      {
+        toolName: "refund_order",
+        toolType: "function",
+        argumentsSummary: '{"orderId":"123"}',
+        resultSummary: null,
+        status: "ERROR" as const,
+        errorType: "TimeoutError",
+        durationMs: 30,
+      },
+    ];
+    const input = {
+      expectedOutput: null,
+      candidateOutput: null,
+      latencyMs: 100,
+      costMicros: 20,
+      toolErrorCount: 1,
+      stepCount: 5,
+      trajectory,
+    };
+
+    expect(
+      evaluateRule(
+        {
+          name: "must-refund",
+          version: 1,
+          kind: "required_tool",
+          config: { toolName: "refund_order" },
+        },
+        input,
+      ),
+    ).toMatchObject({ score: 1, pass: true });
+    expect(
+      evaluateRule(
+        {
+          name: "no-danger",
+          version: 1,
+          kind: "forbidden_tool",
+          config: { toolName: "delete_account" },
+        },
+        input,
+      ),
+    ).toMatchObject({ score: 1, pass: true });
+    expect(
+      evaluateRule(
+        {
+          name: "step-limit",
+          version: 1,
+          kind: "max_steps",
+          config: { value: 4 },
+        },
+        input,
+      ),
+    ).toMatchObject({ score: 0, pass: false });
+    expect(
+      evaluateRule(
+        {
+          name: "repeat-limit",
+          version: 1,
+          kind: "max_duplicate_tool_calls",
+          config: { maxRepeats: 1, toolName: "search_orders" },
+        },
+        input,
+      ),
+    ).toMatchObject({ score: 0, pass: false });
+  });
 });

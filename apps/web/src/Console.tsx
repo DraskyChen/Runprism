@@ -1,10 +1,12 @@
 import {
   Activity,
   Braces,
+  Check,
   ChevronsUpDown,
   Clock3,
   Database,
   FlaskConical,
+  FolderKanban,
   Inbox,
   LayoutDashboard,
   LayoutList,
@@ -17,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   Sun,
 } from "lucide-react";
@@ -26,6 +29,8 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ProjectSummary } from "@runprism/contracts";
+import { DEFAULT_PROJECT_ID } from "@runprism/contracts";
 
 import { BrandLogo } from "./BrandLogo.js";
 import { Button } from "@/components/ui/button";
@@ -52,6 +57,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Sheet } from "@/components/ui/sheet";
 import {
   Sidebar,
@@ -85,10 +97,14 @@ import {
 import type {
   DashboardDrilldown,
 } from "./features/metrics/model.js";
-import { OperationsPage } from "./features/operations/OperationsPage.js";
+import {
+  OperationsPage,
+} from "./features/operations/OperationsPage.js";
 import { PromptsPage } from "./features/prompts/PromptsPage.js";
+import { fetchProjects } from "./features/projects/api.js";
 import { SessionsPage } from "./features/sessions/SessionsPage.js";
 import { SessionSheet } from "./features/sessions/SessionPage.js";
+import { SettingsPanel } from "./features/settings/SettingsPanel.js";
 import { TraceDetailSheet } from "./features/traces/TraceDetailSheet.js";
 import { TraceListPage } from "./features/traces/TraceListPage.js";
 import { useTraceExplorer } from "./features/traces/useTraceExplorer.js";
@@ -121,11 +137,14 @@ export function Console() {
   const signedOut =
     new URLSearchParams(window.location.search).get("signedOut") === "1";
   const [page, setPage] = useState<ConsolePage>(initial.page);
+  const projectId = initial.projectId;
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(
     initial.sessionId ?? null,
   );
   const [datasetTarget, setDatasetTarget] =
     useState<DatasetSelection | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(initial.settingsOpen);
   const [evaluationTarget, setEvaluationTarget] = useState<{
     datasetId: string;
     revisionId: string;
@@ -136,6 +155,29 @@ export function Console() {
   const initialTraceOpened = useRef(false);
   const { resolvedTheme, setTheme } = useTheme();
   const theme = resolvedTheme ?? "light";
+  const currentProject =
+    projects.find((project) => project.projectId === projectId) ?? null;
+
+  useEffect(() => {
+    if (explorer.me === null) {
+      return;
+    }
+    let active = true;
+    fetchProjects()
+      .then((items) => {
+        if (active) {
+          setProjects(items);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setProjects([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [explorer.me]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -339,7 +381,8 @@ export function Console() {
                   <div>
                     <strong>{me.displayName}</strong>
                     <small>
-                      {roleLabel} · {t("shell.workspace")}
+                      {roleLabel} ·{" "}
+                      {currentProject?.name ?? t("shell.workspace")}
                     </small>
                   </div>
                   <ChevronsUpDown size={14} className="account-chevron" />
@@ -358,6 +401,15 @@ export function Console() {
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                onSelect={() => {
+                  setSettingsOpen(true);
+                }}
+              >
+                <Settings2 size={15} />
+                <span>{t("nav.settings")}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => void signOut()}
               >
@@ -374,6 +426,51 @@ export function Console() {
         <header className="console-topbar">
           <div className="topbar-leading">
             <ConsoleSidebarTrigger />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  className="project-switcher"
+                >
+                  <FolderKanban size={15} />
+                  <span>
+                    {currentProject?.name ??
+                      (projectId === DEFAULT_PROJECT_ID ? "Default" : projectId)}
+                  </span>
+                  <ChevronsUpDown size={13} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={8}>
+                <DropdownMenuLabel>项目</DropdownMenuLabel>
+                {projects.length === 0 ? (
+                  <DropdownMenuItem disabled>暂无可用项目</DropdownMenuItem>
+                ) : (
+                  projects.map((project) => (
+                    <DropdownMenuItem
+                      key={project.projectId}
+                      onSelect={() => {
+                        if (project.projectId === projectId) {
+                          return;
+                        }
+                        const url = new URL(window.location.href);
+                        url.searchParams.set("projectId", project.projectId);
+                        window.location.assign(url.toString());
+                      }}
+                    >
+                      <span className="project-menu-name">
+                        <strong>{project.name}</strong>
+                        <small>{project.slug}</small>
+                      </span>
+                      {project.projectId === projectId ? (
+                        <Check size={15} className="project-menu-check" />
+                      ) : null}
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Breadcrumb className="breadcrumb" aria-label={t("shell.breadcrumb")}>
               <BreadcrumbList className="flex-nowrap">
                 <BreadcrumbItem>
@@ -465,6 +562,7 @@ export function Console() {
 
         {page === "dashboards" ? (
           <DashboardPage
+            initialPromptVersion={initial.filters.promptVersion}
             onDrilldown={(drilldown) => {
               setPage("traces");
               explorer.closeTrace();
@@ -565,6 +663,7 @@ export function Console() {
             canJudge={me.role === "admin"}
             initialDatasetId={evaluationTarget?.datasetId}
             initialRevisionId={evaluationTarget?.revisionId}
+            initialPromptVersion={initial.filters.promptVersion}
             onOpenTrace={(traceId) => {
               setPage("traces");
               void explorer.openTraceById(traceId);
@@ -668,6 +767,32 @@ export function Console() {
             )
           )}
         </Sheet>
+        <Dialog
+          open={settingsOpen}
+          onOpenChange={(open) => {
+            setSettingsOpen(open);
+            if (
+              !open &&
+              new URLSearchParams(window.location.search).get("view") ===
+                "settings"
+            ) {
+              updateConsoleUrl(page);
+            }
+          }}
+        >
+          <DialogContent className="settings-dialog h-[min(700px,calc(100vh-2rem))] overflow-hidden sm:max-w-[960px]">
+            <DialogHeader>
+              <DialogTitle>{t("nav.settings")}</DialogTitle>
+              <DialogDescription className="sr-only">
+                配置数据采集、通知渠道与告警规则
+              </DialogDescription>
+            </DialogHeader>
+            <SettingsPanel
+              canManage={me.role === "admin"}
+              projectId={projectId}
+            />
+          </DialogContent>
+        </Dialog>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -813,6 +938,8 @@ function traceFiltersFromDrilldown(
 
 function readInitialConsoleState(): {
   page: ConsolePage;
+  settingsOpen: boolean;
+  projectId: string;
   filters: TraceFilters;
   traceId?: string;
   sessionId?: string;
@@ -833,11 +960,15 @@ function readInitialConsoleState(): {
       ? view === "evaluations"
         ? "experiments"
         : view
-      : "traces";
+      : view === "settings"
+        ? "operations"
+        : "traces";
   const startedAfter = params.get("startedAfter");
   const startedBefore = params.get("startedBefore");
   return {
     page,
+    settingsOpen: view === "settings",
+    projectId: params.get("projectId") ?? DEFAULT_PROJECT_ID,
     ...(params.get("traceId") === null
       ? {}
       : { traceId: params.get("traceId") as string }),
@@ -911,7 +1042,13 @@ function updateConsoleUrl(
   traceId?: string,
   sessionId?: string,
 ): void {
+  const currentProjectId = new URLSearchParams(window.location.search).get(
+    "projectId",
+  );
   const params = new URLSearchParams({ view: page });
+  if (currentProjectId !== null) {
+    params.set("projectId", currentProjectId);
+  }
   if (traceId !== undefined) {
     params.set("traceId", traceId);
   }

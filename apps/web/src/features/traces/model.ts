@@ -1,5 +1,6 @@
 import type {
   FeedbackItem,
+  HumanReviewJudgmentRequest,
   ReviewIssueArea,
   ReviewItem,
   ReviewState,
@@ -90,6 +91,7 @@ export interface ReviewInput {
   status: ReviewStatus;
   issueArea?: ReviewIssueArea;
   comment?: string;
+  humanJudgment?: HumanReviewJudgmentRequest;
 }
 
 export const DEFAULT_FILTERS: TraceFilters = {

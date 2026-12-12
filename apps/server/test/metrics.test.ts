@@ -1,4 +1,7 @@
-import type { MetricRollupRow } from "@runprism/metrics";
+import type {
+  MetricQualityRow,
+  MetricRollupRow,
+} from "@runprism/metrics";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -27,6 +30,25 @@ describe("metrics service", () => {
                 failedCount: 0,
               }),
             ],
+            qualityRows: [
+              qualityRow({
+                traceCount: 2,
+                negativeFeedbackTraceCount: 1,
+                onlineEvaluationCount: 2,
+                passedEvaluationCount: 1,
+                scoreCount: 2,
+                scoreSum: 1.2,
+              }),
+              qualityRow({
+                bucketStart: new Date("2026-11-22T01:00:00.000Z"),
+                model: "deepseek-v4-pro",
+                traceCount: 1,
+                onlineEvaluationCount: 1,
+                passedEvaluationCount: 1,
+                scoreCount: 1,
+                scoreSum: 0.9,
+              }),
+            ],
             dataThrough: new Date("2026-11-22T02:00:00.000Z"),
           };
         },
@@ -47,6 +69,9 @@ describe("metrics service", () => {
     });
     expect(response.summary.traceCount).toBe(3);
     expect(response.summary.successRate).toBeCloseTo(2 / 3);
+    expect(response.summary.negativeFeedbackRate).toBeCloseTo(1 / 3);
+    expect(response.summary.onlineEvaluationPassRate).toBeCloseTo(2 / 3);
+    expect(response.summary.averageScore).toBeCloseTo(0.7);
     expect(response.series).toHaveLength(2);
   });
 
@@ -58,6 +83,24 @@ describe("metrics service", () => {
             row({ model: "small", traceCount: 1 }),
             row({ model: "large", traceCount: 3 }),
           ],
+            qualityRows: [
+              qualityRow({
+                model: "small",
+                traceCount: 1,
+                negativeFeedbackTraceCount: 1,
+                onlineEvaluationCount: 1,
+                scoreCount: 1,
+                scoreSum: 0.2,
+              }),
+              qualityRow({
+                model: "large",
+                traceCount: 3,
+                onlineEvaluationCount: 3,
+                passedEvaluationCount: 2,
+                scoreCount: 3,
+                scoreSum: 2.4,
+              }),
+            ],
           dataThrough: null,
         };
       },
@@ -74,11 +117,13 @@ describe("metrics service", () => {
       "small",
     ]);
     expect(response.items[0]?.traceShare).toBe(0.75);
+    expect(response.items[0]?.onlineEvaluationPassRate).toBeCloseTo(2 / 3);
+    expect(response.items[0]?.averageScore).toBeCloseTo(0.8);
   });
 
   it("rejects invalid ranges and dimensions", async () => {
     const metrics = createMetricsService({
-      load: async () => ({ rows: [], dataThrough: null }),
+      load: async () => ({ rows: [], qualityRows: [], dataThrough: null }),
     });
 
     await expect(
@@ -95,6 +140,27 @@ describe("metrics service", () => {
     ).rejects.toBeInstanceOf(InvalidMetricsQueryError);
   });
 });
+
+function qualityRow(
+  overrides: Partial<MetricQualityRow> = {},
+): MetricQualityRow {
+  return {
+    bucketStart: new Date("2026-11-22T00:00:00.000Z"),
+    appName: "agent",
+    environment: "prod",
+    taskType: "support",
+    model: "deepseek-flash",
+    promptVersion: "v1",
+    serviceVersion: "1.0.0",
+    traceCount: 1,
+    negativeFeedbackTraceCount: 0,
+    onlineEvaluationCount: 0,
+    passedEvaluationCount: 0,
+    scoreCount: 0,
+    scoreSum: 0,
+    ...overrides,
+  };
+}
 
 function row(overrides: Partial<MetricRollupRow> = {}): MetricRollupRow {
   return {

@@ -1,4 +1,7 @@
-import type { EvaluatorDefinition } from "@runprism/contracts";
+import type {
+  AgentTrajectoryStep,
+  EvaluatorDefinition,
+} from "@runprism/contracts";
 import {
   evaluateRule,
   RuleEvaluationUnscorableError,
@@ -26,12 +29,15 @@ export interface EvaluationWorkCase {
   latencyMs: number | null;
   costMicros: number | null;
   toolErrorCount: number | null;
+  stepCount: number | null;
+  trajectory: AgentTrajectoryStep[];
 }
 
 export interface EvaluationWork {
   evaluationId: string;
   evaluatorVersionId: string;
   evaluator: EvaluatorDefinition;
+  passThreshold: number;
   cases: EvaluationWorkCase[];
 }
 
@@ -118,7 +124,8 @@ export function createEvaluationWorker(
                 expectedOutput,
                 expectedBehavior: evaluationCase.expectedBehavior,
                 candidateOutput,
-              });
+                trajectory: evaluationCase.trajectory,
+              }, work.passThreshold);
               let lastError: unknown;
               for (let attempt = 0; attempt < 2; attempt += 1) {
                 if (options.judgeClient === undefined) {
@@ -135,6 +142,7 @@ export function createEvaluationWorker(
                 try {
                   const decision = parseJudgeDecision(
                     lastJudgeResponse.content,
+                    work.passThreshold,
                   );
                   await store.saveJudgeCall({
                     evaluationId: work.evaluationId,
@@ -171,6 +179,8 @@ export function createEvaluationWorker(
                 latencyMs: evaluationCase.latencyMs,
                 costMicros: evaluationCase.costMicros,
                 toolErrorCount: evaluationCase.toolErrorCount,
+                stepCount: evaluationCase.stepCount,
+                trajectory: evaluationCase.trajectory,
               });
               result = {
                 evaluationCaseId: evaluationCase.evaluationCaseId,

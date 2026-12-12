@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../src/app.js";
@@ -105,10 +107,100 @@ describe("Runprism server", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ items: [], nextCursor: null });
-    expect(list).toHaveBeenCalledWith({
+    expect(list).toHaveBeenCalledWith(
+      {
+      projectId: "00000000-0000-4000-8000-000000000001",
       status: "failed",
       startedAfter: "2026-11-20T12:00:00.000Z",
       limit: 25,
+      },
+    );
+    await app.close();
+  });
+
+  it("propagates the selected project through human query routes", async () => {
+    const projectId = "00000000-0000-4000-8000-000000000002";
+    const tracesList = vi.fn().mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    });
+    const datasetsList = vi.fn().mockResolvedValue([]);
+    const evaluationsList = vi.fn().mockResolvedValue([]);
+    const automationsList = vi.fn().mockResolvedValue([]);
+    const promptsList = vi.fn().mockResolvedValue({
+      entries: [],
+      observedUnregistered: [],
+    });
+    const metricsOverview = vi.fn().mockResolvedValue({});
+    const operationsHealth = vi.fn().mockResolvedValue({});
+    const app = buildApp({
+      dependencies: testDependencies({
+        traces: {
+          ...testDependencies().traces,
+          list: tracesList,
+        },
+        datasets: {
+          ...testDependencies().datasets,
+          list: datasetsList,
+        },
+        evaluations: {
+          ...testDependencies().evaluations,
+          list: evaluationsList,
+        },
+        automations: {
+          ...testDependencies().automations,
+          list: automationsList,
+        },
+        prompts: {
+          ...testDependencies().prompts,
+          list: promptsList,
+        },
+        metrics: {
+          ...testDependencies().metrics,
+          overview: metricsOverview,
+        },
+        operations: {
+          ...testDependencies().operations,
+          ingestHealth: operationsHealth,
+        },
+      }),
+    });
+    const headers = { "x-runprism-project-id": projectId };
+
+    for (const url of [
+      "/api/v1/traces",
+      "/api/v1/datasets",
+      "/api/v1/evaluations",
+      "/api/v1/evaluation-automations",
+      "/api/v1/prompts",
+      "/api/v1/metrics/overview",
+      "/api/v1/operations/ingest",
+    ]) {
+      expect((await app.inject({ method: "GET", url, headers })).statusCode)
+        .toBe(200);
+    }
+
+    expect(tracesList.mock.calls[0]?.[1]).toBe(projectId);
+    expect(datasetsList).toHaveBeenCalledWith(projectId);
+    expect(evaluationsList).toHaveBeenCalledWith(projectId);
+    expect(automationsList).toHaveBeenCalledWith(projectId);
+    expect(promptsList).toHaveBeenCalledWith(projectId);
+    expect(metricsOverview.mock.calls[0]?.[1]).toBe(projectId);
+    expect(operationsHealth.mock.calls[0]?.[1]).toBe(projectId);
+    await app.close();
+  });
+
+  it("rejects an invalid project header before dispatching", async () => {
+    const app = buildApp({ dependencies: testDependencies() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/traces",
+      headers: { "x-runprism-project-id": "not-a-project" },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: "PROJECT_CONTEXT_INVALID",
     });
     await app.close();
   });
@@ -117,7 +209,7 @@ describe("Runprism server", () => {
     const receive = vi.fn();
     const app = buildApp({
       dependencies: testDependencies({
-        authorizeIngest: () => false,
+        authorizeIngest: async () => null,
         ingest: { receive },
       }),
     });
@@ -140,7 +232,7 @@ describe("Runprism server", () => {
     const create = vi.fn();
     const app = buildApp({
       dependencies: testDependencies({
-        authorizeIngest: () => false,
+        authorizeIngest: async () => null,
         feedback: { create },
       }),
     });
@@ -223,7 +315,10 @@ describe("Runprism server", () => {
       readyCases: 1,
       totalCases: 1,
     });
-    expect(preflight).toHaveBeenCalledWith(payload);
+    expect(preflight).toHaveBeenCalledWith(
+      payload,
+      "00000000-0000-4000-8000-000000000001",
+    );
     await app.close();
   });
 
@@ -273,7 +368,11 @@ describe("Runprism server", () => {
     });
 
     expect(response.statusCode).toBe(201);
-    expect(upsert).toHaveBeenCalledWith(expect.anything(), payload);
+    expect(upsert).toHaveBeenCalledWith(
+      expect.anything(),
+      payload,
+      "00000000-0000-4000-8000-000000000001",
+    );
     expect(response.json()).toMatchObject({ mode: "realtime" });
     await app.close();
   });
@@ -306,6 +405,120 @@ describe("Runprism server", () => {
     await app.close();
   });
 
+  it("scopes CI dataset and experiment routes to the Project API Token", async () => {
+    const getRevisionForProject = vi.fn().mockResolvedValue({
+      revisionId: "00000000-0000-4000-8000-000000000020",
+      datasetId: "00000000-0000-4000-8000-000000000010",
+      revision: 1,
+      itemCount: 0,
+      note: null,
+      createdBy: "Reviewer",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      items: [],
+    });
+    const hasRevisionForProject = vi.fn().mockResolvedValue(true);
+    const createExperiment = vi.fn().mockResolvedValue({
+      experimentId: "00000000-0000-4000-8000-000000000030",
+      status: "queued",
+    });
+    const app = buildApp({
+      dependencies: testDependencies({
+        projects: {
+          ...testDependencies().projects,
+          authenticateRequest: vi.fn().mockResolvedValue({
+            projectId: "00000000-0000-4000-8000-000000000001",
+            tokenId: "00000000-0000-4000-8000-000000000002",
+            scopes: [
+              "datasets:read",
+              "datasets:content:read",
+              "experiments:run",
+            ],
+          }),
+        },
+        datasets: {
+          ...testDependencies().datasets,
+          getRevisionForProject,
+          hasRevisionForProject,
+        },
+        evaluations: {
+          ...testDependencies().evaluations,
+          createExperiment,
+        },
+      }),
+    });
+
+    const revisionResponse = await app.inject({
+      method: "GET",
+      url: "/api/v1/ci/datasets/00000000-0000-4000-8000-000000000010/revisions/00000000-0000-4000-8000-000000000020",
+      headers: { authorization: "Bearer rp_project_token" },
+    });
+    expect(revisionResponse.statusCode).toBe(200);
+    expect(getRevisionForProject).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000010",
+      "00000000-0000-4000-8000-000000000020",
+    );
+
+    const experimentResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/ci/experiments",
+      headers: { authorization: "Bearer rp_project_token" },
+      payload: {
+        name: "CI regression",
+        datasetRevisionId: "00000000-0000-4000-8000-000000000020",
+        evaluatorIds: ["00000000-0000-4000-8000-000000000040"],
+        traceSelector: {},
+      },
+    });
+    expect(experimentResponse.statusCode).toBe(201);
+    expect(hasRevisionForProject).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000020",
+    );
+    expect(createExperiment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "project-token:00000000-0000-4000-8000-000000000002",
+        role: "reviewer",
+      }),
+      expect.objectContaining({ name: "CI regression" }),
+      "00000000-0000-4000-8000-000000000001",
+    );
+    await app.close();
+  });
+
+  it("rejects a Project API Token without the required CI scope", async () => {
+    const getRevisionForProject = vi.fn();
+    const app = buildApp({
+      dependencies: testDependencies({
+        projects: {
+          ...testDependencies().projects,
+          authenticateRequest: async () => ({
+            projectId: "00000000-0000-4000-8000-000000000001",
+            tokenId: "00000000-0000-4000-8000-000000000002",
+            scopes: ["ingest"],
+          }),
+        },
+        datasets: {
+          ...testDependencies().datasets,
+          getRevisionForProject,
+        },
+      }),
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/ci/datasets/00000000-0000-4000-8000-000000000010/revisions/00000000-0000-4000-8000-000000000020",
+      headers: { authorization: "Bearer rp_project_token" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      code: "PROJECT_SCOPE_REQUIRED",
+    });
+    expect(getRevisionForProject).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("rejects malformed content IDs before querying object metadata", async () => {
     const get = vi.fn();
     const app = buildApp({
@@ -331,6 +544,63 @@ describe("Runprism server", () => {
 
     expect(response.statusCode).toBe(404);
     expect(get).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("does not expose content owned by another project to a CI token", async () => {
+    const auditDenied = vi.fn().mockResolvedValue(undefined);
+    const app = buildApp({
+      dependencies: testDependencies({
+        projects: {
+          ...testDependencies().projects,
+          authenticateRequest: async () => ({
+            projectId: "00000000-0000-4000-8000-000000000001",
+            tokenId: "00000000-0000-4000-8000-000000000002",
+            scopes: ["datasets:content:read"],
+          }),
+        },
+        content: {
+          upload: async () => {
+            throw new Error("not configured");
+          },
+          get: async () => ({
+            metadata: {
+              contentId: "00000000-0000-4000-8000-000000000050",
+              projectId: "00000000-0000-4000-8000-000000000099",
+              objectKey: "content/test.txt",
+              ownerApp: "test",
+              contentKind: "dataset_input",
+              mediaType: "text/plain",
+              captureMode: "full",
+              sizeBytes: 4,
+              sha256: "hash",
+              redactionRuleVersion: "v1",
+              encryption: "managed",
+              status: "available",
+              expiresAt: null,
+            },
+            body: Readable.from([Buffer.from("test")]),
+          }),
+          copy: async () => {
+            throw new Error("not configured");
+          },
+          discard: async () => undefined,
+          auditDenied,
+        },
+      }),
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/content/00000000-0000-4000-8000-000000000050",
+      headers: { authorization: "Bearer rp_project_token" },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(auditDenied).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000050",
+      "project-token:00000000-0000-4000-8000-000000000002",
+    );
     await app.close();
   });
 
@@ -551,8 +821,11 @@ function testDependencies(
     },
     datasets: {
       list: async () => [],
+      hasProject: async () => true,
       get: async () => null,
       getRevision: async () => null,
+      getRevisionForProject: async () => null,
+      hasRevisionForProject: async () => true,
       compareRevisions: async () => null,
       create: async () => {
         throw new Error("not configured");
@@ -593,6 +866,22 @@ function testDependencies(
       },
       cancel: async () => null,
       compare: async () => {
+        throw new Error("not configured");
+      },
+      listScoreConfigs: async () => [],
+      createScoreConfig: async () => {
+        throw new Error("not configured");
+      },
+      listExperiments: async () => [],
+      getExperiment: async () => null,
+      getExperimentForProject: async () => null,
+      createExperiment: async () => {
+        throw new Error("not configured");
+      },
+      compareExperiments: async () => {
+        throw new Error("not configured");
+      },
+      compareExperimentsForProject: async () => {
         throw new Error("not configured");
       },
     },
@@ -661,6 +950,30 @@ function testDependencies(
       listExecutions: async () => [],
       retryExecution: async () => undefined,
     },
+    alerts: {
+      overview: async () => ({
+        rules: [],
+        notification: {
+          configured: false,
+          enabled: false,
+          webhookDomain: null,
+          lastDeliveryAt: null,
+          lastError: null,
+          lastErrorAt: null,
+        },
+        events: [],
+      }),
+      createRule: async () => {
+        throw new Error("not configured");
+      },
+      updateRule: async () => {
+        throw new Error("not configured");
+      },
+      deleteRule: async () => undefined,
+      updateNotificationConfig: async () => {
+        throw new Error("not configured");
+      },
+    },
     feedback: {
       create: async () => {
         throw new Error("not configured");
@@ -720,7 +1033,37 @@ function testDependencies(
         history: [],
       }),
     },
-    authorizeIngest: () => true,
+    projects: {
+      list: async () => [],
+      create: async (_principal, input) => ({
+        projectId: "00000000-0000-4000-8000-000000000001",
+        slug: input.slug,
+        name: input.name,
+        createdAt: "2026-12-10T00:00:00.000Z",
+      }),
+      listTokens: async () => [],
+      issueToken: async () => {
+        throw new Error("not configured");
+      },
+      revokeToken: async () => undefined,
+      getSignedCapturePolicy: async () => {
+        throw new Error("not configured");
+      },
+      updateCapturePolicy: async () => {
+        throw new Error("not configured");
+      },
+      bootstrapLegacyToken: async () => undefined,
+      authenticateRequest: async () => ({
+        projectId: "00000000-0000-4000-8000-000000000001",
+        tokenId: "00000000-0000-4000-8000-000000000002",
+        scopes: ["ingest"],
+      }),
+    },
+    authorizeIngest: async () => ({
+      projectId: "00000000-0000-4000-8000-000000000001",
+      tokenId: "00000000-0000-4000-8000-000000000002",
+      scopes: ["ingest"],
+    }),
     ...overrides,
   };
 }

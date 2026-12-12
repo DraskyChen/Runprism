@@ -16,13 +16,40 @@ export {
 } from "./attributes.js";
 export {
   configureTracing,
+  forceFlushTracing,
+  getConfiguredBaseUrl,
+  getConfiguredServiceVersion,
   getAgentTracer,
   shutdownTracing,
   type TracingConfig,
 } from "./runtime.js";
 export {
+  runDataset,
+  type DatasetRunCase,
+  type DatasetRunContext,
+  type DatasetRunItem,
+  type DatasetRunResult,
+  type RunDatasetOptions,
+} from "./dataset.js";
+export {
+  DEFAULT_CAPTURE_POLICY,
+  resolveCapturePolicy,
+  type ResolvedCapturePolicy,
+} from "./capture-policy.js";
+export {
+  getTelemetryHealth,
+  resetTelemetryHealth,
+  type TelemetryHealthSnapshot,
+} from "./telemetry-health.js";
+export {
+  wrapOpenAI,
+  type StreamedOutput,
+  type WrapOpenAIOptions,
+} from "./openai.js";
+export {
   currentSpanId,
   currentTraceId,
+  traceTool,
   withAgentRun,
   withLlmCall,
   withRetrieval,
@@ -35,5 +62,6 @@ export {
   type RetrievalOptions,
   type SubAgentOptions,
   type ToolCallOptions,
+  type TraceToolOptions,
 } from "./tracing.js";
 

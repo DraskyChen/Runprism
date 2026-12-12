@@ -5,18 +5,23 @@ import {
 } from "@runprism/metrics";
 
 export interface MetricsRollupTransaction {
-  claimNextBucket(): Promise<Date | null>;
-  loadFacts(bucketStart: Date): Promise<MetricFact[]>;
-  replaceBucket(bucketStart: Date, rows: MetricRollupRow[]): Promise<void>;
-  complete(bucketStart: Date): Promise<void>;
+  claimNextBucket(): Promise<MetricsBucket | null>;
+  loadFacts(bucket: MetricsBucket): Promise<MetricFact[]>;
+  replaceBucket(bucket: MetricsBucket, rows: MetricRollupRow[]): Promise<void>;
+  complete(bucket: MetricsBucket): Promise<void>;
+}
+
+export interface MetricsBucket {
+  projectId: string;
+  bucketStart: Date;
 }
 
 export interface MetricsRollupStore {
   transaction<T>(
     work: (transaction: MetricsRollupTransaction) => Promise<T>,
   ): Promise<T>;
-  markFailed(bucketStart: Date, error: Error): Promise<void>;
-  rebuildBucket(bucketStart: Date): Promise<number>;
+  markFailed(bucket: MetricsBucket, error: Error): Promise<void>;
+  rebuildBucket(projectId: string, bucketStart: Date): Promise<number>;
 }
 
 export interface MetricsRollupWorker {
@@ -28,21 +33,21 @@ export function createMetricsRollupWorker(
 ): MetricsRollupWorker {
   return {
     async processNextJob() {
-      let bucketStart: Date | undefined;
+      let bucket: MetricsBucket | undefined;
       try {
         return await store.transaction(async (transaction) => {
           const claimed = await transaction.claimNextBucket();
           if (claimed === null) {
             return false;
           }
-          bucketStart = claimed;
+          bucket = claimed;
           await rebuildMetricsBucket(transaction, claimed);
           await transaction.complete(claimed);
           return true;
         });
       } catch (error) {
-        if (bucketStart !== undefined) {
-          await store.markFailed(bucketStart, normalizeError(error));
+        if (bucket !== undefined) {
+          await store.markFailed(bucket, normalizeError(error));
         }
         throw error;
       }
@@ -52,11 +57,11 @@ export function createMetricsRollupWorker(
 
 export async function rebuildMetricsBucket(
   transaction: MetricsRollupTransaction,
-  bucketStart: Date,
+  bucket: MetricsBucket,
 ): Promise<number> {
-  const facts = await transaction.loadFacts(bucketStart);
-  const rows = buildHourlyRollupRows(facts, bucketStart);
-  await transaction.replaceBucket(bucketStart, rows);
+  const facts = await transaction.loadFacts(bucket);
+  const rows = buildHourlyRollupRows(facts, bucket.bucketStart);
+  await transaction.replaceBucket(bucket, rows);
   return rows.length;
 }
 

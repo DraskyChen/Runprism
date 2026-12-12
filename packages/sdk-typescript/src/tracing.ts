@@ -22,7 +22,10 @@ import {
   summarize,
   type CommonSpanOptions,
 } from "./attributes.js";
-import { captureContent } from "./content.js";
+import {
+  captureContent,
+  withRunCaptureDecision,
+} from "./content.js";
 import { getAgentTracer } from "./runtime.js";
 
 export interface ContentSpanOptions<TResult = unknown> {
@@ -65,9 +68,11 @@ export async function withAgentRun<T>(
       ...optional(ATTR.agentEvalCaseId, options.evalCaseId),
     },
   });
-  const inputContent = captureOptional("agent_input", options.inputContent);
-
-  return context.with(trace.setSpan(context.active(), span), async () => {
+  return context.with(trace.setSpan(context.active(), span), () =>
+    withRunCaptureDecision(
+      `${options.runId ?? options.sessionId}:${span.spanContext().spanId}`,
+      async () => {
+    const inputContent = captureOptional("agent_input", options.inputContent);
     let businessStatus: RunStatus | undefined;
     let stopReason: string | undefined;
     const handle: AgentRunHandle = {
@@ -124,7 +129,9 @@ export async function withAgentRun<T>(
     } finally {
       span.end();
     }
-  });
+      },
+    ),
+  );
 }
 
 export interface LlmCallTelemetry {
@@ -203,7 +210,7 @@ export interface ToolCallOptions<TResult = unknown>
 }
 
 export async function withToolCall<T>(
-  options: ToolCallOptions,
+  options: ToolCallOptions<T>,
   operation: () => Promise<T>,
 ): Promise<T> {
   return runSpan(
@@ -226,6 +233,36 @@ export async function withToolCall<T>(
       extractOutputContent: options.extractOutputContent,
     },
   );
+}
+
+export interface TraceToolOptions<TArgs extends unknown[], TResult>
+  extends Omit<
+    ToolCallOptions<TResult>,
+    "name" | "inputContent" | "extractOutputContent"
+  > {
+  inputContent?: (args: TArgs) => unknown;
+  extractOutputContent?: (result: TResult) => unknown;
+}
+
+export function traceTool<TArgs extends unknown[], TResult>(
+  name: string,
+  operation: (...args: TArgs) => TResult | Promise<TResult>,
+  options: TraceToolOptions<TArgs, TResult> = {},
+): (...args: TArgs) => Promise<TResult> {
+  return (...args) =>
+    withToolCall<TResult>(
+      {
+        ...options,
+        name,
+        ...(options.inputContent === undefined
+          ? {}
+          : { inputContent: options.inputContent(args) }),
+        ...(options.extractOutputContent === undefined
+          ? {}
+          : { extractOutputContent: options.extractOutputContent }),
+      },
+      async () => operation(...args),
+    );
 }
 
 export interface RetrievalOptions<TResult = unknown>

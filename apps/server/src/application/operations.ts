@@ -1,11 +1,18 @@
 import type { IngestHealthResponse } from "@runprism/contracts";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
 
 export interface OperationsRepository {
-  ingestHealth(windowHours: number): Promise<IngestHealthResponse>;
+  ingestHealth(
+    projectId: string,
+    windowHours: number,
+  ): Promise<IngestHealthResponse>;
 }
 
 export interface OperationsService {
-  ingestHealth(windowHours?: number): Promise<IngestHealthResponse>;
+  ingestHealth(
+    windowHours?: number,
+    projectId?: string,
+  ): Promise<IngestHealthResponse>;
 }
 
 export class InvalidOperationsQueryError extends Error {
@@ -20,7 +27,10 @@ export function createOperationsService(
   now: () => Date = () => new Date(),
 ): OperationsService {
   return {
-    async ingestHealth(windowHours = 24) {
+    async ingestHealth(
+      windowHours = 24,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       if (
         !Number.isInteger(windowHours) ||
         windowHours < 1 ||
@@ -30,7 +40,7 @@ export function createOperationsService(
           "windowHours must be an integer from 1 to 168",
         );
       }
-      return repository.ingestHealth(windowHours).then((response) => ({
+      return repository.ingestHealth(projectId, windowHours).then((response) => ({
         ...response,
         generatedAt: now().toISOString(),
       }));

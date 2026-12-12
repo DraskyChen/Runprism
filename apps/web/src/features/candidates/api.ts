@@ -1,13 +1,27 @@
 import type {
   TraceCandidateActionResponse,
   TraceCandidateDismissRequest,
+  TraceCandidateListQuery,
   TraceCandidateListResponse,
 } from "@runprism/contracts";
 
 import { getJson, postJson } from "../../shared/http.js";
 
-export async function fetchCandidates(): Promise<TraceCandidateListResponse> {
-  return getJson<TraceCandidateListResponse>("/api/v1/candidates");
+export async function fetchCandidates(
+  query: TraceCandidateListQuery,
+): Promise<TraceCandidateListResponse> {
+  const params = new URLSearchParams();
+  params.set("filter", query.filter ?? "active");
+  params.set("limit", String(query.limit ?? 50));
+  if (query.search !== undefined && query.search.trim() !== "") {
+    params.set("search", query.search.trim());
+  }
+  if (query.cursor !== undefined) {
+    params.set("cursor", query.cursor);
+  }
+  return getJson<TraceCandidateListResponse>(
+    `/api/v1/candidates?${params.toString()}`,
+  );
 }
 
 export async function dismissCandidate(

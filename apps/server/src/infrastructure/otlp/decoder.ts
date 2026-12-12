@@ -14,6 +14,7 @@ import type {
   DecodedIngestBatch,
   RejectedSpan,
 } from "../../application/ingest.js";
+import { normalizeExternalSpanAttributes } from "./external.js";
 
 const protoPath = fileURLToPath(
   new URL(
@@ -158,7 +159,10 @@ function decodeSpan(
     return { traceId, spanId, reason: "span name is required" };
   }
 
-  const attributes = toAttributes(rawSpan.attributes ?? []);
+  const external = normalizeExternalSpanAttributes(
+    toAttributes(rawSpan.attributes ?? []),
+  );
+  const attributes = external.attributes;
   const startTimeUnixNano = longString(rawSpan.startTimeUnixNano);
   const endTimeUnixNano = longString(rawSpan.endTimeUnixNano);
   if (startTimeUnixNano === "" || endTimeUnixNano === "") {
@@ -166,7 +170,7 @@ function decodeSpan(
   }
 
   const spanType = normalizeSpanType(
-    stringAttribute(attributes, "agent.span.type") ?? "custom",
+    stringAttribute(attributes, "agent.span.type") ?? external.spanType,
   );
   const contentRecorded = normalizeContentRecorded(
     stringAttribute(attributes, "agent.content.recorded"),
@@ -219,19 +223,19 @@ function decodeSpan(
     events,
     ...optional(
       "inputTokens",
-      numberAttribute(attributes, "gen_ai.usage.input_tokens"),
+      external.inputTokens,
     ),
     ...optional(
       "outputTokens",
-      numberAttribute(attributes, "gen_ai.usage.output_tokens"),
+      external.outputTokens,
     ),
     ...optional(
       "cachedInputTokens",
-      numberAttribute(attributes, "agent.llm.tokens.cached"),
+      external.cachedInputTokens,
     ),
     ...optional(
       "reasoningTokens",
-      numberAttribute(attributes, "agent.llm.tokens.reasoning"),
+      external.reasoningTokens,
     ),
     ...optional(
       "ttftMs",

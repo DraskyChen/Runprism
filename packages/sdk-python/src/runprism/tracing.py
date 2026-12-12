@@ -11,7 +11,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode
 
 from .attributes import common_attributes, record_error, summarize
-from .content import capture_content
+from .content import capture_content, run_capture_decision
 from .generated import Attr, ErrorCategory, RunStatus, ToolType
 from .runtime import get_tracer
 
@@ -154,7 +154,10 @@ def agent_run(
     token = _attach(span)
     handle = AgentRunHandle(_span=span)
     try:
-        yield handle
+        with run_capture_decision(
+            f"{run_id or session_id}:{span.get_span_context().span_id:016x}"
+        ):
+            yield handle
     except BaseException as error:
         span.set_attributes(
             {

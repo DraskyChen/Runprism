@@ -14,6 +14,8 @@ describe("online evaluation worker", () => {
           executionId: "execution-1",
           automationId: "automation-1",
           evaluatorVersionId: "version-1",
+          scoreConfigId: "score-1",
+          passThreshold: 0.5,
           traceId: "trace-1",
           trigger: "online",
           evaluator: {
@@ -48,6 +50,8 @@ describe("online evaluation worker", () => {
           executionId: "execution-1",
           automationId: "automation-1",
           evaluatorVersionId: "version-1",
+          scoreConfigId: "score-1",
+          passThreshold: 0.5,
           traceId: "trace-1",
           trigger: "backfill",
           evaluator: {
@@ -84,6 +88,8 @@ function store(overrides: Partial<OnlineEvaluationStore> = {}): OnlineEvaluation
       latencyMs: 100,
       costMicros: 20,
       toolErrorCount: 0,
+      stepCount: 1,
+      trajectory: [],
     }),
     readText: vi.fn().mockResolvedValue("candidate"),
     saveResult: vi.fn().mockResolvedValue(undefined),

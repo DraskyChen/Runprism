@@ -1,6 +1,7 @@
 import type { OtlpIngestService } from "./ingest.js";
 import type { HumanAuth } from "./auth.js";
 import type { AutomationService } from "./automations.js";
+import type { AlertService } from "./alerts.js";
 import type { CandidateService } from "./candidates.js";
 import type { ContentService } from "./content.js";
 import type { DatasetService } from "./datasets.js";
@@ -9,6 +10,10 @@ import type { FeedbackService } from "./feedback.js";
 import type { MetricsService } from "./metrics.js";
 import type { OperationsService } from "./operations.js";
 import type { PromptRegistryService } from "./prompt-registry.js";
+import type {
+  ProjectPrincipal,
+  ProjectService,
+} from "./projects.js";
 import type { ReviewService } from "./reviews.js";
 import type { TraceQueryService } from "./traces.js";
 
@@ -19,7 +24,7 @@ export interface IngestRequestMetadata {
 
 export type IngestRequestAuthorizer = (
   request: IngestRequestMetadata,
-) => boolean;
+) => Promise<ProjectPrincipal | null>;
 
 export interface ServerDependencies {
   healthCheck: () => Promise<void>;
@@ -31,10 +36,12 @@ export interface ServerDependencies {
   datasets: DatasetService;
   evaluations: EvaluationService;
   automations: AutomationService;
+  alerts: AlertService;
   feedback: FeedbackService;
   metrics: MetricsService;
   reviews: ReviewService;
   operations: OperationsService;
   prompts: PromptRegistryService;
+  projects: ProjectService;
   authorizeIngest: IngestRequestAuthorizer;
 }

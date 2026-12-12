@@ -24,7 +24,7 @@ import {
 
 export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
   return {
-    async list() {
+    async list(projectId) {
       const result = await pool.query<DatasetSummaryRow>(
         `select
           d.id as dataset_id, d.name, d.description, d.metadata,
@@ -43,12 +43,14 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
           order by r.revision desc
           limit 1
         ) latest on true
+        where d.project_id = $1
         order by d.updated_at desc, d.id desc`,
+        [projectId],
       );
       return result.rows.map(mapDatasetSummary);
     },
 
-    async get(datasetId) {
+    async get(projectId, datasetId) {
       const datasetResult = await pool.query<DatasetSummaryRow>(
         `select
           d.id as dataset_id, d.name, d.description, d.metadata,
@@ -67,8 +69,8 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
           order by r.revision desc
           limit 1
         ) latest on true
-        where d.id = $1`,
-        [datasetId],
+        where d.id = $1 and d.project_id = $2`,
+        [datasetId, projectId],
       );
       const dataset = datasetResult.rows[0];
       if (dataset === undefined) {
@@ -91,39 +93,26 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
       };
     },
 
-    async getRevision(datasetId, revisionId) {
-      const revisionResult = await pool.query<DatasetRevisionRow>(
-        `select
-          r.id as revision_id, r.dataset_id, r.revision, r.note,
-          r.created_by_name, r.created_at,
-          (select count(*) from dataset_items i
-           where i.dataset_revision_id = r.id)::integer as item_count
-        from dataset_revisions r
-        where r.dataset_id = $1 and r.id = $2`,
-        [datasetId, revisionId],
-      );
-      const revision = revisionResult.rows[0];
-      if (revision === undefined) {
-        return null;
-      }
-      const items = await pool.query<DatasetItemRow>(
-        `select
-          id as item_id, case_id, source_trace_id, app_name,
-          prompt_version, task_type, model, environment, run_status,
-          source_started_at, input_content_ref, baseline_output_content_ref,
-          expected_output_content_ref, expected_behavior, tags
-        from dataset_items
-        where dataset_revision_id = $1
-        order by case_id`,
-        [revisionId],
-      );
-      return {
-        ...mapRevisionSummary(revision),
-        items: items.rows.map(mapDatasetItem),
-      };
+    async getRevision(projectId, datasetId, revisionId) {
+      return loadRevision(pool, datasetId, revisionId, projectId);
     },
 
-    async getRevisionSnapshot(datasetId, revisionId) {
+    async getRevisionForProject(projectId, datasetId, revisionId) {
+      return loadRevision(pool, datasetId, revisionId, projectId);
+    },
+
+    async hasRevisionForProject(projectId, revisionId) {
+      const result = await pool.query(
+        `select 1
+         from dataset_revisions r
+         join datasets d on d.id = r.dataset_id
+         where r.id = $1 and d.project_id = $2`,
+        [revisionId, projectId],
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
+
+    async getRevisionSnapshot(projectId, datasetId, revisionId) {
       const revisionResult = await pool.query<DatasetRevisionRow>(
         `select
           r.id as revision_id, r.dataset_id, r.revision, r.note,
@@ -131,8 +120,9 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
           (select count(*) from dataset_items i
            where i.dataset_revision_id = r.id)::integer as item_count
         from dataset_revisions r
-        where r.dataset_id = $1 and r.id = $2`,
-        [datasetId, revisionId],
+        join datasets d on d.id = r.dataset_id
+        where r.dataset_id = $1 and r.id = $2 and d.project_id = $3`,
+        [datasetId, revisionId, projectId],
       );
       const revision = revisionResult.rows[0];
       if (revision === undefined) {
@@ -165,14 +155,14 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
       } satisfies DatasetRevisionSnapshot;
     },
 
-    async create(principal, input) {
+    async create(projectId, principal, input) {
       try {
         const result = await pool.query<DatasetSummaryRow>(
           `with inserted as (
             insert into datasets (
-              name, description, metadata, input_schema,
+              project_id, name, description, metadata, input_schema,
               expected_output_schema, created_by_subject, created_by_name
-            ) values ($1, $2, $3, $4, $5, $6, $7)
+            ) values ($1, $2, $3, $4, $5, $6, $7, $8)
             returning *
           )
           select
@@ -182,6 +172,7 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
             0::integer as item_count, created_by_name, created_at, updated_at
           from inserted`,
           [
+            projectId,
             input.name,
             input.description,
             JSON.stringify(input.metadata),
@@ -208,7 +199,7 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
       }
     },
 
-    async loadTraceSnapshots(traceIds) {
+    async loadTraceSnapshots(projectId, traceIds) {
       if (traceIds.length === 0) {
         return [];
       }
@@ -220,19 +211,19 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         from traces t
         left join spans s
           on s.trace_id = t.trace_id and s.span_id = t.root_span_id
-        where t.trace_id = any($1::text[])`,
-        [traceIds],
+        where t.project_id = $1 and t.trace_id = any($2::text[])`,
+        [projectId, traceIds],
       );
       return result.rows.map(mapTraceSnapshot);
     },
 
-    async createRevision(datasetId, principal, input) {
+    async createRevision(projectId, datasetId, principal, input) {
       const client = await pool.connect();
       try {
         await client.query("begin");
         const exists = await client.query(
-          "select id from datasets where id = $1 for update",
-          [datasetId],
+          "select id from datasets where id = $1 and project_id = $2 for update",
+          [datasetId, projectId],
         );
         if (exists.rowCount === 0) {
           throw new DatasetNotFoundError();
@@ -333,17 +324,18 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
       }
     },
 
-    async createNewWithRevision(principal, dataset, input) {
+    async createNewWithRevision(projectId, principal, dataset, input) {
       const client = await pool.connect();
       try {
         await client.query("begin");
         const createdDataset = await client.query<{ id: string }>(
           `insert into datasets (
-            name, description, metadata, input_schema,
+            project_id, name, description, metadata, input_schema,
             expected_output_schema, created_by_subject, created_by_name
-          ) values ($1, $2, $3, $4, $5, $6, $7)
+          ) values ($1, $2, $3, $4, $5, $6, $7, $8)
           returning id`,
           [
+            projectId,
             dataset.name,
             dataset.description,
             JSON.stringify(dataset.metadata),
@@ -383,6 +375,45 @@ export function createPostgresDatasetRepository(pool: Pool): DatasetRepository {
         client.release();
       }
     },
+  };
+}
+
+async function loadRevision(
+  pool: Pool,
+  datasetId: string,
+  revisionId: string,
+  projectId?: string,
+): Promise<DatasetRevisionDetail | null> {
+  const revisionResult = await pool.query<DatasetRevisionRow>(
+    `select
+      r.id as revision_id, r.dataset_id, r.revision, r.note,
+      r.created_by_name, r.created_at,
+      (select count(*) from dataset_items i
+       where i.dataset_revision_id = r.id)::integer as item_count
+    from dataset_revisions r
+    join datasets d on d.id = r.dataset_id
+    where r.dataset_id = $1 and r.id = $2
+      and ($3::uuid is null or d.project_id = $3)`,
+    [datasetId, revisionId, projectId ?? null],
+  );
+  const revision = revisionResult.rows[0];
+  if (revision === undefined) {
+    return null;
+  }
+  const items = await pool.query<DatasetItemRow>(
+    `select
+      id as item_id, case_id, source_trace_id, app_name,
+      prompt_version, task_type, model, environment, run_status,
+      source_started_at, input_content_ref, baseline_output_content_ref,
+      expected_output_content_ref, expected_behavior, tags
+    from dataset_items
+    where dataset_revision_id = $1
+    order by case_id`,
+    [revisionId],
+  );
+  return {
+    ...mapRevisionSummary(revision),
+    items: items.rows.map(mapDatasetItem),
   };
 }
 

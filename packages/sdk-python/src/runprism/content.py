@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
 import requests
 
 from .attributes import REDACTION_RULE_VERSION, redact
+from .health import record_telemetry_health
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,9 +21,15 @@ class ContentCaptureConfig:
     token: str | None = None
     timeout_seconds: float = 1.0
     max_bytes: int = 2 * 1024 * 1024
+    mode: str = "metadata_only"
+    sample_rate: float = 1.0
 
 
 _active_config: ContentCaptureConfig | None = None
+_run_capture_enabled: ContextVar[bool | None] = ContextVar(
+    "runprism_content_capture",
+    default=None,
+)
 
 
 def configure_content_capture(config: ContentCaptureConfig) -> None:
@@ -36,7 +47,12 @@ def capture_content(
     value: object | None,
 ) -> str | None:
     config = _active_config
-    if not config or not config.enabled or value is None:
+    if (
+        not config
+        or not config.enabled
+        or _run_capture_enabled.get() is False
+        or value is None
+    ):
         return None
 
     if isinstance(value, str):
@@ -71,5 +87,26 @@ def capture_content(
         content_id = response.json().get("contentId")
         return content_id if isinstance(content_id, str) and content_id else None
     except (requests.RequestException, ValueError, TypeError):
+        record_telemetry_health("contentDropped")
         return None
+
+
+@contextmanager
+def run_capture_decision(run_key: str) -> Iterator[None]:
+    config = _active_config
+    if not config or not config.enabled:
+        yield
+        return
+    if config.sample_rate >= 1:
+        enabled = True
+    elif config.sample_rate <= 0:
+        enabled = False
+    else:
+        digest = hashlib.sha256(run_key.encode()).digest()
+        enabled = int.from_bytes(digest[:8], "big") / 2**64 < config.sample_rate
+    token: Token[bool | None] = _run_capture_enabled.set(enabled)
+    try:
+        yield
+    finally:
+        _run_capture_enabled.reset(token)
 

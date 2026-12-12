@@ -11,6 +11,8 @@ const app = buildApp({
     auth: config.auth,
     traceMaxLatenessHours: config.traceMaxLatenessHours,
     evaluationJudgeEnabled: config.evaluationJudgeEnabled,
+    captureConfigSigningKey: config.captureConfigSigningKey,
+    alertConfigEncryptionKey: config.alertConfigEncryptionKey,
     ...(config.ingestToken === undefined
       ? {}
       : { ingestToken: config.ingestToken }),

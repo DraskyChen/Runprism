@@ -29,14 +29,17 @@ describe("feedback service", () => {
       comment: " wrong answer ",
     });
 
-    expect(create).toHaveBeenCalledWith({
-      traceId: "trace-1",
-      eventId: "event-1",
-      type: "thumbs_down",
-      spanId: null,
-      actorRef: null,
-      comment: "wrong answer",
-    });
+    expect(create).toHaveBeenCalledWith(
+      {
+        traceId: "trace-1",
+        eventId: "event-1",
+        type: "thumbs_down",
+        spanId: null,
+        actorRef: null,
+        comment: "wrong answer",
+      },
+      "00000000-0000-4000-8000-000000000001",
+    );
     expect(result.created).toBe(false);
   });
 

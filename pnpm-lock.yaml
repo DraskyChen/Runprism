@@ -171,6 +171,9 @@ importers:
       '@fastify/cookie':
         specifier: 11.1.5
         version: 11.1.5
+      '@runprism/alerts':
+        specifier: workspace:*
+        version: link:../../packages/alerts
       '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -350,6 +353,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@runprism/alerts':
+        specifier: workspace:*
+        version: link:../../packages/alerts
       '@runprism/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -365,6 +371,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -400,6 +409,30 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+
+  packages/alerts:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/cli:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/contracts:
     dependencies:

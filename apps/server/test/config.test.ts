@@ -26,6 +26,8 @@ describe("server auth configuration", () => {
       loadServerConfig({
         NODE_ENV: "production",
         RUNPRISM_INGEST_TOKEN: "test-ingest-token",
+        CAPTURE_CONFIG_SIGNING_KEY: "x".repeat(40),
+        ALERT_CONFIG_ENCRYPTION_KEY: "a".repeat(40),
       }),
     ).toThrow(/OIDC_ISSUER is required/);
   });
@@ -54,6 +56,8 @@ describe("server auth configuration", () => {
         OIDC_CLIENT_ID: "runprism",
         OIDC_CLIENT_SECRET: "secret",
         OIDC_REDIRECT_URI: "https://runprism.example.test/auth/callback",
+        CAPTURE_CONFIG_SIGNING_KEY: "x".repeat(40),
+        ALERT_CONFIG_ENCRYPTION_KEY: "a".repeat(40),
       }),
     ).toThrow(/RUNPRISM_INGEST_TOKEN is required in production/);
   });
@@ -65,6 +69,8 @@ describe("server auth configuration", () => {
       OIDC_CLIENT_ID: "runprism",
       OIDC_CLIENT_SECRET: "secret",
       OIDC_REDIRECT_URI: "https://runprism.example.test/auth/callback",
+        CAPTURE_CONFIG_SIGNING_KEY: "x".repeat(40),
+        ALERT_CONFIG_ENCRYPTION_KEY: "a".repeat(40),
       RUNPRISM_INGEST_TOKEN: "test-ingest-token",
     });
 
@@ -72,5 +78,32 @@ describe("server auth configuration", () => {
       expect(config.auth.oidc.adminGroups).toEqual(["runprism-admins"]);
       expect(config.auth.oidc.reviewerGroups).toEqual(["runprism-reviewers"]);
     }
+  });
+
+  it("requires a capture-policy signing key in production", () => {
+    expect(() =>
+      loadServerConfig({
+        NODE_ENV: "production",
+        RUNPRISM_INGEST_TOKEN: "test-ingest-token",
+        OIDC_ISSUER: "https://issuer.example.test",
+        OIDC_CLIENT_ID: "runprism",
+        OIDC_CLIENT_SECRET: "client-secret",
+        OIDC_REDIRECT_URI: "https://runprism.example.test/auth/callback",
+      }),
+    ).toThrow(/CAPTURE_CONFIG_SIGNING_KEY/);
+  });
+
+  it("requires an alert encryption key in production", () => {
+    expect(() =>
+      loadServerConfig({
+        NODE_ENV: "production",
+        RUNPRISM_INGEST_TOKEN: "test-ingest-token",
+        CAPTURE_CONFIG_SIGNING_KEY: "x".repeat(40),
+        OIDC_ISSUER: "https://issuer.example.test",
+        OIDC_CLIENT_ID: "runprism",
+        OIDC_CLIENT_SECRET: "client-secret",
+        OIDC_REDIRECT_URI: "https://runprism.example.test/auth/callback",
+      }),
+    ).toThrow(/ALERT_CONFIG_ENCRYPTION_KEY/);
   });
 });

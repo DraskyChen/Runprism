@@ -40,6 +40,7 @@ describe("automation service", () => {
     });
 
     expect(upsert).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       principal,
       evaluator: ruleEvaluator(),
       selector: {
@@ -131,6 +132,7 @@ describe("automation service", () => {
     ).resolves.toEqual({ automationId, queued: 12 });
 
     expect(backfill).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       automationId,
       startedAfter: new Date("2026-11-26T10:00:00.000Z"),
       startedBefore: new Date("2026-12-03T10:00:00.000Z"),
@@ -211,6 +213,7 @@ describe("automation service", () => {
     });
 
     expect(preview).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       evaluatorId,
       targetType: "span",
       spanSelector: { spanType: "llm.call", status: "ERROR" },

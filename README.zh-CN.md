@@ -96,7 +96,7 @@ pnpm dev
 DOCKER_CONTEXT=orbstack pnpm infra:up
 ```
 
-想立刻看到真实数据，先在 `.env` 中设置 `DEEPSEEK_API_KEY`，然后运行内置示例：
+想立刻看到真实数据，先在 `.env` 中设置 `JUDGE_API_KEY`，然后运行内置示例：
 
 ```bash
 pnpm examples:ts
@@ -195,30 +195,32 @@ npm 包仅支持 ESM。两个运行时都会在最低支持版本上做 Smoke Te
 
 | 观测 | 改进 | 运维 |
 | --- | --- | --- |
-| Trace 搜索、执行树、Waterfall、Span 错误、Session | 候选数据发现与内部 Trace Review | OIDC 与 viewer / reviewer / admin 角色 |
-| 数量、状态、成本、延迟和工具错误 Dashboard | 不可变数据集、规则评测和 DeepSeek LLM Judge | 内容权限、访问审计和过期清理 |
-| 完整内容查看与可分享 Trace 链接 | 同一数据集上的双运行对比与逐用例差值 | PostgreSQL / MinIO 备份和恢复演练 |
-| 带生命周期与审计记录的 Prompt Registry | 评测器模板与历史配置复用 | 单团队生产 Compose 与自动迁移 |
+| Trace 搜索、执行树、Waterfall、Session | 候选分页、Review、人工分数 | 项目切换、Project API Token + scope、OIDC 角色 |
+| 运行与质量 Dashboard：负反馈、评测通过率、均分 | 规则 / 轨迹 / Judge、人工校准 | 内容权限、审计、保留与项目告警 |
+| 完整内容与可分享链接 | 不可变数据集、2–5 实验对比、CI 门禁 | Compose、迁移、900 万 Span 容量与恢复演练 |
+| Prompt 多版本、快照与 diff | 评测器 / 轨迹模板与线上入口 | 校验备份与安全保留清理 |
 
 ## 架构
 
 ```mermaid
 flowchart LR
   Agent["Agent 应用"] --> SDK["TypeScript / Python SDK"]
-  SDK --> OTel["OpenTelemetry SDK"]
-  OTel -->|"OTLP / HTTP"| Ingest["Ingest API"]
+  SDK -->|"项目 Token + OTLP"| Ingest["Ingest API"]
   Ingest --> PG[("PostgreSQL")]
   Ingest --> S3[("S3 / MinIO")]
-  Console["Runprism 控制台"] --> Query["Query API"]
-  Query --> PG
-  Query --> S3
-  Worker["Worker"] --> PG
+  Console["Runprism 控制台"] --> API["项目级 REST API"]
+  API --> PG
+  API --> S3
+  CI["CLI / GitHub Action"] --> API
+  Worker["Trace · 指标 · 评测 · 告警 Worker"] --> PG
   Worker --> S3
+  Worker --> Feishu["飞书告警"]
 ```
 
-首个部署是模块化单体，包含 `web`、`server` 和 `worker` 三个进程。
-PostgreSQL 是初始系统记录；持久化边界允许在实测查询量需要时迁移 Trace
-存储。Ingest 和 Query 保持独立模块，并拥有不同的信任边界。
+部署是模块化单体，包含 `web`、`server`、`worker` 和一次性迁移进程。每个
+人员或机器请求都携带项目上下文。PostgreSQL 是系统记录，MinIO/S3 保存
+捕获内容和 Judge 审计对象；CI 使用受限 Project Token 执行数据集和实验，
+不复用人员 SSO。
 
 设计决策和受约束的模块边界见[架构设计](docs/architecture.zh-CN.md)与
 [代码架构](docs/code-architecture.zh-CN.md)。
@@ -239,23 +241,25 @@ pnpm release:up
 
 ## 项目状态
 
-Runprism 当前为 **0.1 alpha（预生产）**。从 Trace 到评测的核心纵向链路已经
-实现，并使用真实 PostgreSQL 和 MinIO 依赖完成验证。
+Runprism 当前为 **0.1 alpha（生产运行）**。从 Trace 到评测、人工校准、发布门禁
+和线上告警的核心纵向链路已经实现，并使用真实 PostgreSQL、MinIO、OIDC 与生产
+Compose 完成验证。
 
 当前已具备：
 
 - OTLP 接入、Trace 聚合、查询、内容存储和 TypeScript / Python SDK
-- Dashboard、Trace / Session 查看、Review 和候选数据发现
-- 数据集修订、规则与 LLM 评测、双运行对比和 Prompt Registry
-- OIDC 角色、内容审计与保留、运维健康页和 Compose
-- 已记录的单日 100 万 Span 数据库基线
-- SHA-256 校验备份和已完成的开发环境真实恢复演练
+- Dashboard、Trace / Session、Review、候选分页与负反馈/在线评测/均分质量指标
+- 数据集修订、规则/轨迹/Judge、多实验对比、人工校准和 CI API / CLI / GitHub Action
+- 名称级 Prompt 多版本、不可变内容快照、版本 diff 与线上入口
+- 项目切换、Project API Token + scope、项目级采集策略与跨项目隔离测试
+- OIDC 角色、内容审计与保留、项目级告警、飞书卡片、运维健康页和 Compose
+- 900 万 Span 的 30 天容量基线、SHA-256 生产备份和同规模恢复演练
 
 正式生产验收前仍需完成：
 
-- 目标环境中的容器构建与启动验收
-- 30 天热数据和 OTLP 并发压测
-- 正式 RPO / RTO、异地备份和上线验收
+- 真实飞书群与真实 GitHub CI 试点
+- 并发 OTLP、全部 Worker 并行和全量内容保留联合压测
+- 定时异地加密备份、责任人、正式 RPO 承诺和恢复审批演练
 
 ## 开发
 
@@ -283,6 +287,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 
 | 主题 | 文档 |
 | --- | --- |
+| 产品架构图 | [交互式 HTML](docs/product-architecture.html) |
 | 品牌与视觉规范 | [品牌规范](docs/brand.md) |
 | 系统设计 | [架构设计](docs/architecture.zh-CN.md) |
 | 模块边界 | [代码架构](docs/code-architecture.zh-CN.md) |
@@ -293,6 +298,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 | 查看容量证据 | [容量基线](docs/capacity.md) |
 | 备份与恢复 | [备份恢复演练](docs/backup-restore.md) |
 | 模型价格 | [模型定价](docs/pricing.md) |
+| 优化与交付计划 | [优化方案](docs/optimization-plan.zh-CN.md) |
 
 ## 许可证
 

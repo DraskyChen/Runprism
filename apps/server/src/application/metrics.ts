@@ -11,14 +11,21 @@ import type {
 } from "@runprism/contracts";
 import {
   aggregateRollupRows,
+  aggregateQualityRows,
   bucketDurationMs,
   granularityForRange,
+  groupQualityRowsByMetricBucket,
   groupRowsByMetricBucket,
   metricBucketStart,
+  type MetricQualityRow,
+  type MetricQualityTotals,
   type MetricRollupRow,
 } from "@runprism/metrics";
 
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
 export interface NormalizedMetricsQuery {
+  projectId: string;
   startedAfter: Date;
   startedBefore: Date;
   environment?: string;
@@ -31,6 +38,7 @@ export interface NormalizedMetricsQuery {
 
 export interface MetricsRollupRead {
   rows: MetricRollupRow[];
+  qualityRows: MetricQualityRow[];
   dataThrough: Date | null;
 }
 
@@ -39,8 +47,14 @@ export interface MetricsRepository {
 }
 
 export interface MetricsService {
-  overview(query: MetricsQuery): Promise<MetricsOverviewResponse>;
-  breakdown(query: MetricsBreakdownQuery): Promise<MetricsBreakdownResponse>;
+  overview(
+    query: MetricsQuery,
+    projectId?: string,
+  ): Promise<MetricsOverviewResponse>;
+  breakdown(
+    query: MetricsBreakdownQuery,
+    projectId?: string,
+  ): Promise<MetricsBreakdownResponse>;
 }
 
 export interface MetricsServiceOptions {
@@ -71,14 +85,14 @@ export function createMetricsService(
   const now = options.now ?? (() => new Date());
 
   return {
-    async overview(query) {
-      const normalized = normalizeMetricsQuery(query, now());
+    async overview(query, projectId = DEFAULT_PROJECT_ID) {
+      const normalized = normalizeMetricsQuery(query, now(), projectId);
       const data = await repository.load(normalized);
       const granularity = granularityForRange(
         normalized.startedAfter,
         normalized.startedBefore,
       );
-      const series = buildSeries(data.rows, granularity);
+      const series = buildSeries(data.rows, data.qualityRows, granularity);
       return {
         scope: {
           startedAfter: normalized.startedAfter.toISOString(),
@@ -87,13 +101,16 @@ export function createMetricsService(
           generatedAt: now().toISOString(),
           dataThrough: data.dataThrough?.toISOString() ?? null,
         },
-        summary: summaryFromRows(data.rows),
+        summary: summaryFromRows(
+          data.rows,
+          aggregateQualityRows(data.qualityRows),
+        ),
         series,
       };
     },
 
-    async breakdown(query) {
-      const normalized = normalizeMetricsQuery(query, now());
+    async breakdown(query, projectId = DEFAULT_PROJECT_ID) {
+      const normalized = normalizeMetricsQuery(query, now(), projectId);
       const dimension = normalizeDimension(query.dimension);
       const limit = normalizeLimit(query.limit);
       const data = await repository.load(normalized);
@@ -109,9 +126,17 @@ export function createMetricsService(
         group.push(row);
         groups.set(value, group);
       }
+      const qualityGroups = new Map<string, MetricQualityRow[]>();
+      for (const row of data.qualityRows) {
+        const value = qualityDimensionValue(row, dimension);
+        const group = qualityGroups.get(value) ?? [];
+        group.push(row);
+        qualityGroups.set(value, group);
+      }
       const items: MetricsBreakdownRow[] = [...groups.entries()]
         .map(([value, rows]) => {
           const totals = aggregateRollupRows(rows);
+          const quality = aggregateQualityRows(qualityGroups.get(value) ?? []);
           return {
             value,
             traceCount: totals.traceCount,
@@ -122,6 +147,22 @@ export function createMetricsService(
               totals.toolErrorTraceCount,
               totals.toolTraceCount,
             ),
+            successRate: ratio(
+              totals.statusCounts.success,
+              totals.finalizedTraceCount,
+            ),
+            negativeFeedbackRate: ratio(
+              quality.negativeFeedbackTraceCount,
+              quality.traceCount,
+            ),
+            onlineEvaluationPassRate: ratio(
+              quality.passedEvaluationCount,
+              quality.onlineEvaluationCount,
+            ),
+            averageScore:
+              quality.scoreCount === 0
+                ? null
+                : quality.scoreSum / quality.scoreCount,
             traceShare:
               total.traceCount === 0
                 ? 0
@@ -154,6 +195,7 @@ export function createMetricsService(
 export function normalizeMetricsQuery(
   query: MetricsQuery,
   now: Date,
+  projectId = DEFAULT_PROJECT_ID,
 ): NormalizedMetricsQuery {
   const startedBefore =
     parseDate(query.startedBefore, "startedBefore") ?? now;
@@ -170,6 +212,7 @@ export function normalizeMetricsQuery(
   }
 
   return {
+    projectId,
     startedAfter: floorHour(startedAfter),
     startedBefore: ceilHour(startedBefore),
     ...optionalEntry("environment", optionalFilter(query.environment)),
@@ -183,15 +226,28 @@ export function normalizeMetricsQuery(
 
 function buildSeries(
   rows: MetricRollupRow[],
+  qualityRows: MetricQualityRow[],
   granularity: MetricsGranularity,
 ): MetricsPoint[] {
   const grouped = groupRowsByMetricBucket(rows, granularity);
-  return [...grouped.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([bucketStartMs, bucketRows]) => {
+  const qualityGrouped = groupQualityRowsByMetricBucket(
+    qualityRows,
+    granularity,
+  );
+  const bucketStarts = new Set([
+    ...grouped.keys(),
+    ...qualityGrouped.keys(),
+  ]);
+  return [...bucketStarts]
+    .sort((left, right) => left - right)
+    .map((bucketStartMs) => {
+      const bucketRows = grouped.get(bucketStartMs) ?? [];
       const bucketStart = new Date(bucketStartMs);
       return {
-        ...summaryFromRows(bucketRows),
+        ...summaryFromRows(
+          bucketRows,
+          aggregateQualityRows(qualityGrouped.get(bucketStartMs) ?? []),
+        ),
         bucketStart: bucketStart.toISOString(),
         bucketEnd: new Date(
           bucketStartMs + bucketDurationMs(granularity),
@@ -200,7 +256,10 @@ function buildSeries(
     });
 }
 
-function summaryFromRows(rows: MetricRollupRow[]): MetricsSummary {
+function summaryFromRows(
+  rows: MetricRollupRow[],
+  quality: MetricQualityTotals = aggregateQualityRows([]),
+): MetricsSummary {
   const totals = aggregateRollupRows(rows);
   return {
     traceCount: totals.traceCount,
@@ -223,12 +282,42 @@ function summaryFromRows(rows: MetricRollupRow[]): MetricsSummary {
     ),
     p50LatencyMs: totals.p50LatencyMs,
     p95LatencyMs: totals.p95LatencyMs,
+    negativeFeedbackTraceCount: quality.negativeFeedbackTraceCount,
+    negativeFeedbackRate: ratio(
+      quality.negativeFeedbackTraceCount,
+      quality.traceCount,
+    ),
+    onlineEvaluationCount: quality.onlineEvaluationCount,
+    passedEvaluationCount: quality.passedEvaluationCount,
+    onlineEvaluationPassRate: ratio(
+      quality.passedEvaluationCount,
+      quality.onlineEvaluationCount,
+    ),
+    averageScore:
+      quality.scoreCount === 0 ? null : quality.scoreSum / quality.scoreCount,
     estimatedPercentiles: true,
   };
 }
 
 function dimensionValue(
   row: MetricRollupRow,
+  dimension: MetricsDimension,
+): string {
+  const value =
+    dimension === "app"
+      ? row.appName
+      : dimension === "model"
+        ? row.model
+        : dimension === "taskType"
+          ? row.taskType
+          : dimension === "promptVersion"
+            ? row.promptVersion
+            : row.serviceVersion;
+  return value === "" ? "unknown" : value;
+}
+
+function qualityDimensionValue(
+  row: MetricQualityRow,
   dimension: MetricsDimension,
 ): string {
   const value =

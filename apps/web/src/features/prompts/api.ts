@@ -1,5 +1,6 @@
 import type {
   PromptRegistryResponse,
+  PromptVersionComparison,
   PromptVersionCreateRequest,
   PromptVersionDetail,
   PromptVersionSummary,
@@ -36,5 +37,15 @@ export async function updatePromptVersion(
   return patchJson<PromptVersionDetail, PromptVersionUpdateRequest>(
     `/api/v1/prompts/${encodeURIComponent(promptVersion)}`,
     input,
+  );
+}
+
+export async function comparePromptVersions(
+  baseline: string,
+  candidate: string,
+): Promise<PromptVersionComparison> {
+  const params = new URLSearchParams({ baseline, candidate });
+  return getJson<PromptVersionComparison>(
+    `/api/v1/prompts/compare?${params.toString()}`,
   );
 }

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { EvaluatorDefinition } from "@runprism/contracts";
 import type { Pool } from "pg";
 
+import { normalizeAgentTrajectory } from "../../domain/trajectory.js";
 import type {
   EvaluationWork,
   EvaluationWorkCase,
@@ -18,6 +19,7 @@ export function createPostgresEvaluationWorkerStore(
   reader: ObjectTextReader,
   writer: ObjectTextWriter,
   judgeContentRetentionDays = 180,
+  judgeProvider = "deepseek",
 ): EvaluationWorkerStore {
   return {
     async claimNextRun() {
@@ -93,7 +95,8 @@ export function createPostgresEvaluationWorkerStore(
         const context = await client.query<CaseContextRow>(
           `select
             c.candidate_trace_id, v.name as evaluator_name,
-            v.version as evaluator_version, v.kind as evaluator_kind
+            v.version as evaluator_version, v.kind as evaluator_kind,
+            v.score_config_id
           from evaluation_cases c
           join evaluation_runs e on e.id = c.evaluation_run_id
           join evaluator_versions v on v.id = e.evaluator_version_id
@@ -139,11 +142,11 @@ export function createPostgresEvaluationWorkerStore(
             `insert into scores (
               trace_id, span_id, name, value, source, evaluator_version,
               comment, evaluation_run_id, dataset_item_id,
-              evaluator_version_id
+              evaluator_version_id, score_config_id, data_type
             )
             select
               $1, null, $2, $3::jsonb, $9, $4, $5, $6,
-              c.dataset_item_id, $7
+              c.dataset_item_id, $7, $10, 'numeric'
             from evaluation_cases c
             where c.id = $8
             on conflict (evaluation_run_id, dataset_item_id)
@@ -166,6 +169,7 @@ export function createPostgresEvaluationWorkerStore(
               evaluatorVersionId,
               result.evaluationCaseId,
               row.evaluator_kind === "llm_judge" ? "llm" : "rule",
+              row.score_config_id,
             ],
           );
         }
@@ -202,12 +206,14 @@ export function createPostgresEvaluationWorkerStore(
         input.error === null ? "completed" : "failed";
       await pool.query(
         `insert into judge_calls (
-          evaluation_run_id, evaluation_case_id, evaluator_version_id,
+          project_id, evaluation_run_id, evaluation_case_id, evaluator_version_id,
           provider, model, prompt_content_ref, response_content_ref, status,
           input_tokens, output_tokens, error, completed_at
-        ) values (
-          $1, $2, $3, 'deepseek', $4, $5, $6, $7, $8, $9, $10, now()
         )
+        select
+          e.project_id, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now()
+        from evaluation_runs e
+        where e.id = $1
         on conflict (
           evaluation_run_id, evaluation_case_id, evaluator_version_id
         ) do update set
@@ -222,6 +228,7 @@ export function createPostgresEvaluationWorkerStore(
           input.evaluationId,
           input.evaluationCaseId,
           input.evaluatorVersionId,
+          judgeProvider,
           input.model,
           promptContent,
           responseContent,
@@ -341,9 +348,11 @@ async function loadWork(
 ): Promise<EvaluationWork> {
   const evaluator = await pool.query<EvaluatorWorkRow>(
     `select
-      e.evaluator_version_id, v.name, v.version, v.kind, v.config
+      e.evaluator_version_id, v.name, v.version, v.kind, v.config,
+      coalesce(sc.pass_threshold, 0.5)::float8 as pass_threshold
     from evaluation_runs e
     join evaluator_versions v on v.id = e.evaluator_version_id
+    left join score_configs sc on sc.id = v.score_config_id
     where e.id = $1`,
     [evaluationId],
   );
@@ -356,7 +365,23 @@ async function loadWork(
       c.id as evaluation_case_id, c.case_id, c.candidate_trace_id,
       i.input_content_ref, i.expected_output_content_ref, i.expected_behavior,
       c.candidate_output_content_ref,
-      t.duration_ms, t.cost_micros, t.tool_error_count
+      t.duration_ms, t.cost_micros, t.tool_error_count, t.step_count,
+      coalesce((
+        select jsonb_agg(
+          jsonb_build_object(
+            'tool_name', coalesce(s.attributes->>'agent.tool.name', s.name),
+            'tool_type', s.attributes->>'agent.tool.type',
+            'arguments_summary', s.attributes->>'agent.tool.args.summary',
+            'result_summary', s.attributes->>'agent.tool.result.summary',
+            'status', s.status,
+            'error_type', s.error_type,
+            'duration_ms', s.duration_ms
+          )
+          order by s.start_time, s.span_id
+        )
+        from spans s
+        where s.trace_id = t.trace_id and s.span_type = 'tool.call'
+      ), '[]'::jsonb) as trajectory
     from evaluation_cases c
     join dataset_items i on i.id = c.dataset_item_id
     join traces t on t.trace_id = c.candidate_trace_id
@@ -369,6 +394,7 @@ async function loadWork(
   return {
     evaluationId,
     evaluatorVersionId: row.evaluator_version_id,
+    passThreshold: row.pass_threshold,
     evaluator: {
       name: row.name,
       version: row.version,
@@ -384,6 +410,7 @@ interface CaseContextRow {
   evaluator_name: string;
   evaluator_version: number;
   evaluator_kind: string;
+  score_config_id: string | null;
 }
 
 interface ContentRow {
@@ -398,6 +425,7 @@ interface EvaluatorWorkRow {
   version: number;
   kind: string;
   config: Record<string, unknown>;
+  pass_threshold: number;
 }
 
 interface EvaluationWorkCaseRow {
@@ -411,6 +439,8 @@ interface EvaluationWorkCaseRow {
   duration_ms: string | null;
   cost_micros: string | null;
   tool_error_count: number | null;
+  step_count: number | null;
+  trajectory: unknown;
 }
 
 function mapWorkCase(row: EvaluationWorkCaseRow): EvaluationWorkCase {
@@ -425,6 +455,8 @@ function mapWorkCase(row: EvaluationWorkCaseRow): EvaluationWorkCase {
     latencyMs: row.duration_ms === null ? null : Number(row.duration_ms),
     costMicros: row.cost_micros === null ? null : Number(row.cost_micros),
     toolErrorCount: row.tool_error_count,
+    stepCount: row.step_count,
+    trajectory: normalizeAgentTrajectory(row.trajectory),
   };
 }
 

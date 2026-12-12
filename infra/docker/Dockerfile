@@ -7,9 +7,22 @@ RUN corepack enable
 
 WORKDIR /app
 
-COPY . .
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/server/package.json ./apps/server/package.json
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/worker/package.json ./apps/worker/package.json
+COPY examples/typescript/package.json ./examples/typescript/package.json
+COPY packages/alerts/package.json ./packages/alerts/package.json
+COPY packages/cli/package.json ./packages/cli/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+COPY packages/evaluators/package.json ./packages/evaluators/package.json
+COPY packages/metrics/package.json ./packages/metrics/package.json
+COPY packages/sdk-typescript/package.json ./packages/sdk-typescript/package.json
 
 RUN pnpm install --frozen-lockfile
+
+COPY . .
+
 RUN pnpm build
 
 FROM build AS server

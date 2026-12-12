@@ -39,7 +39,10 @@ describe("dataset service", () => {
       },
     });
 
-    expect(create).toHaveBeenCalledWith(principal, {
+    expect(create).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      principal,
+      {
       name: "Refund regressions",
       description: "Release gate",
       metadata: { stage: "production" },
@@ -51,7 +54,8 @@ describe("dataset service", () => {
         type: "object",
         properties: { answer: { type: "string" } },
       },
-    });
+      },
+    );
   });
 
   it("creates a new dataset and its first revision in one repository call", async () => {
@@ -101,6 +105,7 @@ describe("dataset service", () => {
     });
 
     expect(createNewWithRevision).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       principal,
       {
         name: "Batch regressions",
@@ -199,9 +204,13 @@ describe("dataset service", () => {
         contentKind: "dataset_expected_output",
         body: Buffer.from("Refund completed"),
       }),
-      { retentionDays: 180 },
+      {
+        projectId: "00000000-0000-4000-8000-000000000001",
+        retentionDays: 180,
+      },
     );
     expect(createRevision).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       "00000000-0000-4000-8000-000000000001",
       principal,
       {
@@ -310,6 +319,7 @@ describe("dataset service", () => {
       retentionDays: 180,
     });
     expect(createRevision).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       datasetId,
       principal,
       {

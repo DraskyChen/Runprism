@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 
 import type { ServerDependencies } from "./application/dependencies.js";
 import { createAutomationService } from "./application/automations.js";
+import { createAlertService } from "./application/alerts.js";
 import { createContentService } from "./application/content.js";
 import { createCandidateService } from "./application/candidates.js";
 import { createDatasetService } from "./application/datasets.js";
@@ -11,14 +12,15 @@ import { createOtlpIngestService } from "./application/ingest.js";
 import { createMetricsService } from "./application/metrics.js";
 import { createOperationsService } from "./application/operations.js";
 import { createPromptRegistryService } from "./application/prompt-registry.js";
+import { createProjectService } from "./application/projects.js";
 import { createReviewService } from "./application/reviews.js";
 import { createTraceQueryService } from "./application/traces.js";
 import type { ServerConfig } from "./config.js";
-import { createIngestRequestAuthorizer } from "./http/ingest-auth.js";
 import { createDevHumanAuth } from "./infrastructure/auth/dev-auth.js";
 import { createOidcHumanAuth } from "./infrastructure/auth/oidc-auth.js";
 import { createPostgresHumanAuthRepository } from "./infrastructure/postgres/auth-repository.js";
 import { createPostgresAutomationRepository } from "./infrastructure/postgres/automation-repository.js";
+import { createPostgresAlertRepository } from "./infrastructure/postgres/alert-repository.js";
 import { createPostgresTraceBatchWriter } from "./infrastructure/postgres/ingest-writer.js";
 import { createPostgresContentRepository } from "./infrastructure/postgres/content-repository.js";
 import { createPostgresCandidateRepository } from "./infrastructure/postgres/candidate-repository.js";
@@ -28,6 +30,7 @@ import { createPostgresFeedbackRepository } from "./infrastructure/postgres/feed
 import { createPostgresMetricsRepository } from "./infrastructure/postgres/metrics-repository.js";
 import { createPostgresOperationsRepository } from "./infrastructure/postgres/operations-repository.js";
 import { createPostgresPromptRegistryRepository } from "./infrastructure/postgres/prompt-registry-repository.js";
+import { createPostgresProjectRepository } from "./infrastructure/postgres/project-repository.js";
 import { createPostgresReviewRepository } from "./infrastructure/postgres/review-repository.js";
 import { createPostgresTraceReadRepository } from "./infrastructure/postgres/trace-repository.js";
 import {
@@ -41,6 +44,8 @@ export interface CompositionOptions {
   ingestToken?: string;
   traceMaxLatenessHours: number;
   evaluationJudgeEnabled: boolean;
+  captureConfigSigningKey: string;
+  alertConfigEncryptionKey: string;
   auth: ServerConfig["auth"];
   content: MinioContentStoreConfig & {
     maxBytes: number;
@@ -70,6 +75,13 @@ export async function createServerDependencies(
       retentionDays: options.content.retentionDays,
     },
   );
+  const projects = createProjectService(
+    createPostgresProjectRepository(options.pool),
+    { captureConfigSigningKey: options.captureConfigSigningKey },
+  );
+  if (options.ingestToken !== undefined && options.ingestToken !== "") {
+    await projects.bootstrapLegacyToken(options.ingestToken);
+  }
 
   return {
     healthCheck: async () => {
@@ -107,6 +119,10 @@ export async function createServerDependencies(
       createPostgresAutomationRepository(options.pool),
       { judgeEnabled: options.evaluationJudgeEnabled },
     ),
+    alerts: createAlertService(
+      createPostgresAlertRepository(options.pool),
+      { encryptionKey: options.alertConfigEncryptionKey },
+    ),
     feedback: createFeedbackService(
       createPostgresFeedbackRepository(options.pool),
     ),
@@ -120,6 +136,7 @@ export async function createServerDependencies(
     prompts: createPromptRegistryService(
       createPostgresPromptRegistryRepository(options.pool),
     ),
-    authorizeIngest: createIngestRequestAuthorizer(options.ingestToken),
+    projects,
+    authorizeIngest: (request) => projects.authenticateRequest(request),
   };
 }

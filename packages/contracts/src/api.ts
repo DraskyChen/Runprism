@@ -180,6 +180,9 @@ export interface PromptVersionSummary {
   traceCount: number;
   datasetCount: number;
   evaluationCount: number;
+  promptSnapshotId: string | null;
+  contentHash: string | null;
+  contentAvailable: boolean;
   lastSeenAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -191,8 +194,17 @@ export interface ObservedPromptVersion {
   lastSeenAt: string | null;
 }
 
+export interface PromptRegistryGroup {
+  name: string;
+  owner: string | null;
+  activeVersion: string | null;
+  versions: PromptVersionSummary[];
+  updatedAt: string;
+}
+
 export interface PromptRegistryResponse {
   entries: PromptVersionSummary[];
+  groups: PromptRegistryGroup[];
   observedUnregistered: ObservedPromptVersion[];
 }
 
@@ -202,6 +214,7 @@ export interface PromptVersionCreateRequest {
   owner?: string;
   description?: string;
   status?: PromptRegistryStatus;
+  content?: string;
 }
 
 export interface PromptVersionUpdateRequest {
@@ -225,7 +238,19 @@ export interface PromptRegistryEvent {
 
 export interface PromptVersionDetail {
   prompt: PromptVersionSummary;
+  content: string | null;
   history: PromptRegistryEvent[];
+}
+
+export interface PromptDiffLine {
+  kind: "equal" | "added" | "removed";
+  text: string;
+}
+
+export interface PromptVersionComparison {
+  baseline: PromptVersionSummary;
+  candidate: PromptVersionSummary;
+  diff: PromptDiffLine[];
 }
 
 export type CandidateReason =
@@ -257,11 +282,25 @@ export interface TraceCandidateCounts {
   dismissed: number;
 }
 
+export type TraceCandidateFilter =
+  | "active"
+  | CandidateReason
+  | "dismissed";
+
+export interface TraceCandidateListQuery {
+  filter?: TraceCandidateFilter;
+  search?: string;
+  cursor?: string;
+  limit?: number;
+}
+
 export interface TraceCandidateListResponse {
   windowHours: number;
   generatedAt: string;
   counts: TraceCandidateCounts;
+  total: number;
   items: TraceCandidate[];
+  nextCursor: string | null;
 }
 
 export interface TraceCandidateDismissRequest {
@@ -306,13 +345,30 @@ export interface ReviewItem {
   status: ReviewStatus;
   issueArea: ReviewIssueArea | null;
   comment: string | null;
+  humanJudgment: HumanReviewJudgment | null;
   createdAt: string;
+}
+
+export interface HumanReviewJudgment {
+  scoreId: string;
+  evaluatorVersionId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  scoreConfigId: string | null;
+  score: number;
+  passed: boolean;
+}
+
+export interface HumanReviewJudgmentRequest {
+  evaluatorVersionId: string;
+  score: number;
 }
 
 export interface ReviewWriteRequest {
   status: ReviewStatus;
   issueArea?: ReviewIssueArea;
   comment?: string;
+  humanJudgment?: HumanReviewJudgmentRequest;
 }
 
 export interface MeResponse {
@@ -323,6 +379,66 @@ export interface MeResponse {
   role: HumanRole;
   canViewContent: boolean;
   canReview: boolean;
+}
+
+export interface ProjectSummary {
+  projectId: string;
+  slug: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface ProjectCreateRequest {
+  slug: string;
+  name: string;
+}
+
+export type ProjectTokenScope =
+  | "ingest"
+  | "datasets:read"
+  | "datasets:content:read"
+  | "experiments:run";
+
+export interface ProjectTokenSummary {
+  tokenId: string;
+  name: string;
+  scopes: ProjectTokenScope[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface ProjectTokenIssueRequest {
+  name: string;
+  scopes?: ProjectTokenScope[];
+}
+
+export interface ProjectTokenIssueResponse extends ProjectTokenSummary {
+  token: string;
+}
+
+export type CaptureMode = "full" | "metadata_only";
+
+export interface ProjectCapturePolicy {
+  projectId: string;
+  environment: "prod" | "staging" | "dev" | "test";
+  captureMode: CaptureMode;
+  sampleRate: number;
+  version: number;
+  updatedAt: string;
+}
+
+export interface ProjectCapturePolicyUpdateRequest {
+  projectId: string;
+  environment: ProjectCapturePolicy["environment"];
+  captureMode: CaptureMode;
+  sampleRate: number;
+}
+
+export interface SignedProjectCapturePolicy {
+  policy: ProjectCapturePolicy;
+  signedConfig: string;
+  environmentVariable: string;
 }
 
 export interface IngestHealthResponse {
@@ -393,6 +509,12 @@ export interface MetricsSummary {
   toolErrorRate: number | null;
   p50LatencyMs: number | null;
   p95LatencyMs: number | null;
+  negativeFeedbackTraceCount: number;
+  negativeFeedbackRate: number | null;
+  onlineEvaluationCount: number;
+  passedEvaluationCount: number;
+  onlineEvaluationPassRate: number | null;
+  averageScore: number | null;
   estimatedPercentiles: true;
 }
 
@@ -427,6 +549,10 @@ export interface MetricsBreakdownRow {
   p50LatencyMs: number | null;
   p95LatencyMs: number | null;
   toolErrorRate: number | null;
+  successRate: number | null;
+  negativeFeedbackRate: number | null;
+  onlineEvaluationPassRate: number | null;
+  averageScore: number | null;
   traceShare: number;
 }
 
@@ -599,7 +725,41 @@ export type RuleEvaluatorDefinition =
       version: number;
       kind: "max_tool_errors";
       config: { value: number };
+    }
+  | {
+      name: string;
+      version: number;
+      kind: "max_steps";
+      config: { value: number };
+    }
+  | {
+      name: string;
+      version: number;
+      kind: "required_tool";
+      config: { toolName: string };
+    }
+  | {
+      name: string;
+      version: number;
+      kind: "forbidden_tool";
+      config: { toolName: string };
+    }
+  | {
+      name: string;
+      version: number;
+      kind: "max_duplicate_tool_calls";
+      config: { maxRepeats: number; toolName?: string };
     };
+
+export interface AgentTrajectoryStep {
+  toolName: string;
+  toolType: string | null;
+  argumentsSummary: string | null;
+  resultSummary: string | null;
+  status: "UNSET" | "OK" | "ERROR";
+  errorType: string | null;
+  durationMs: number;
+}
 
 export interface LlmJudgeDefinition {
   name: string;
@@ -610,6 +770,7 @@ export interface LlmJudgeDefinition {
     rubric: string;
     allowExternalContent: true;
     temperature?: number;
+    includeTrajectory?: boolean;
   };
 }
 
@@ -889,7 +1050,7 @@ export interface EvaluationCaseResult {
 
 export interface JudgeCallSummary {
   status: "pending" | "completed" | "failed";
-  provider: "deepseek";
+  provider: string;
   model: string;
   promptContentRef: string | null;
   responseContentRef: string | null;
@@ -902,6 +1063,140 @@ export interface EvaluationDetail extends EvaluationSummary {
   evaluator: EvaluatorDefinition;
   traceSelector: EvaluationTraceSelector;
   cases: EvaluationCaseResult[];
+}
+
+export interface EvaluatorCalibrationSample {
+  traceId: string;
+  runName: string;
+  humanScore: number;
+  judgeScore: number;
+  humanPassed: boolean;
+  judgePassed: boolean;
+  humanComment: string | null;
+  judgeReason: string | null;
+  reviewedAt: string;
+  judgedAt: string;
+}
+
+export interface EvaluatorCalibration {
+  evaluatorId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  evaluatorKind: EvaluatorDefinition["kind"];
+  scoreConfigId: string | null;
+  scoreConfigName: string | null;
+  passThreshold: number;
+  totalJudged: number;
+  agreed: number;
+  agreementRate: number | null;
+  confusionMatrix: {
+    humanPassJudgePass: number;
+    humanPassJudgeFail: number;
+    humanFailJudgePass: number;
+    humanFailJudgeFail: number;
+  };
+  disagreementSamples: EvaluatorCalibrationSample[];
+}
+
+export type ScoreDataType = "numeric" | "boolean" | "categorical";
+
+export interface ScoreConfig {
+  scoreConfigId: string;
+  name: string;
+  dataType: ScoreDataType;
+  config: Record<string, unknown>;
+  passThreshold: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScoreConfigCreateRequest {
+  name: string;
+  dataType: ScoreDataType;
+  config?: Record<string, unknown>;
+  passThreshold?: number | null;
+}
+
+export interface ExperimentCreateRequest {
+  name: string;
+  datasetRevisionId: string;
+  evaluatorIds: string[];
+  traceSelector: EvaluationTraceSelector;
+  candidateSelections?: EvaluationCandidateSelection[];
+  prompt?: {
+    name: string;
+    content: string;
+  };
+}
+
+export type ExperimentStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ExperimentSummary {
+  experimentId: string;
+  name: string;
+  datasetId: string;
+  datasetName: string;
+  datasetRevisionId: string;
+  datasetRevision: number;
+  promptVersion: string | null;
+  serviceVersion: string | null;
+  status: ExperimentStatus;
+  evaluatorCount: number;
+  totalCases: number;
+  scoredCases: number;
+  passedCases: number;
+  failedCases: number;
+  requestedBy: string;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ExperimentDetail extends ExperimentSummary {
+  promptSnapshot: PromptSnapshotSummary | null;
+  traceSelector: EvaluationTraceSelector;
+  evaluations: EvaluationDetail[];
+}
+
+export interface PromptSnapshotSummary {
+  name: string;
+  contentHash: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface ExperimentScoreComparison {
+  name: string;
+  experimentMeans: Array<number | null>;
+  experimentPassRates: Array<number | null>;
+  deltas: Array<number | null>;
+}
+
+export interface ExperimentCaseComparisonResult {
+  experimentId: string;
+  evaluatorName: string;
+  traceId: string | null;
+  status: EvaluationCaseStatus;
+  score: number | null;
+  passed: boolean | null;
+  reason: string | null;
+}
+
+export interface ExperimentCaseComparison {
+  caseId: string;
+  results: ExperimentCaseComparisonResult[];
+}
+
+export interface ExperimentComparison {
+  experiments: ExperimentSummary[];
+  scores: ExperimentScoreComparison[];
+  cases: ExperimentCaseComparison[];
+  promptSnapshots: Array<PromptSnapshotSummary | null>;
 }
 
 export interface EvaluationComparisonCase {
@@ -920,6 +1215,98 @@ export interface EvaluationComparison {
   baselineOnlyCases: number;
   candidateOnlyCases: number;
   cases: EvaluationComparisonCase[];
+}
+
+export type AlertMetric =
+  | "failure_rate"
+  | "p95_latency_ms"
+  | "cost_micros_per_hour"
+  | "online_eval_pass_rate";
+
+export type AlertComparison = "gt" | "gte" | "lt" | "lte";
+
+export interface AlertRule {
+  ruleId: string;
+  projectId: string;
+  name: string;
+  metric: AlertMetric;
+  comparison: AlertComparison;
+  threshold: number;
+  windowMinutes: number;
+  appName: string | null;
+  environment: Environment | null;
+  taskType: string | null;
+  enabled: boolean;
+  lastEvaluatedAt: string | null;
+  lastEvaluationError: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertRuleCreateRequest {
+  name: string;
+  metric: AlertMetric;
+  comparison: AlertComparison;
+  threshold: number;
+  windowMinutes: number;
+  appName?: string | null;
+  environment?: Environment | null;
+  taskType?: string | null;
+  enabled?: boolean;
+}
+
+export interface AlertRuleUpdateRequest {
+  name?: string;
+  metric?: AlertMetric;
+  comparison?: AlertComparison;
+  threshold?: number;
+  windowMinutes?: number;
+  appName?: string | null;
+  environment?: Environment | null;
+  taskType?: string | null;
+  enabled?: boolean;
+}
+
+export type AlertEventState = "firing" | "resolved";
+export type AlertNotificationStatus = "pending" | "sent" | "failed";
+
+export interface AlertEvent {
+  eventId: string;
+  ruleId: string;
+  ruleName: string;
+  state: AlertEventState;
+  windowStart: string;
+  windowEnd: string;
+  observedValue: number;
+  threshold: number;
+  sampleTraceIds: string[];
+  notificationStatus: AlertNotificationStatus;
+  lastError: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  notifiedAt: string | null;
+}
+
+export interface AlertNotificationConfig {
+  configured: boolean;
+  enabled: boolean;
+  webhookDomain: string | null;
+  lastDeliveryAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+export interface AlertNotificationConfigUpdateRequest {
+  webhookUrl: string;
+  signingSecret: string;
+  enabled?: boolean;
+}
+
+export interface AlertOverview {
+  rules: AlertRule[];
+  notification: AlertNotificationConfig;
+  events: AlertEvent[];
 }
 
 export interface HealthResponse {

@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+
 import type {
   PromptRegistryResponse,
+  PromptRegistryGroup,
   PromptRegistryEvent,
   PromptRegistryStatus,
   PromptVersionDetail,
@@ -20,13 +23,15 @@ export function createPostgresPromptRegistryRepository(
   pool: Pool,
 ): PromptRegistryRepository {
   return {
-    async list() {
+    async list(projectId) {
       const [entries, observed] = await Promise.all([
         pool.query<PromptVersionRow>(
           `${promptVersionQuery()}
+           where p.project_id = $1
            order by
              case when p.status = 'active' then 0 else 1 end,
              p.prompt_version`,
+          [projectId],
         ),
         pool.query<ObservedPromptRow>(
           `select
@@ -36,17 +41,21 @@ export function createPostgresPromptRegistryRepository(
            from traces t
            where prompt_version is not null
              and prompt_version <> ''
+             and t.project_id = $1
              and not exists (
                select 1 from prompt_registry p
-               where p.prompt_version = t.prompt_version
+               where p.project_id = $1
+                 and p.prompt_version = t.prompt_version
              )
            group by prompt_version
            order by trace_count desc, prompt_version
            limit 100`,
+          [projectId],
         ),
       ]);
       return {
         entries: entries.rows.map(mapPromptVersion),
+        groups: groupPromptVersions(entries.rows.map(mapPromptVersion)),
         observedUnregistered: observed.rows.map((row) => ({
           promptVersion: row.prompt_version,
           traceCount: row.trace_count,
@@ -55,20 +64,21 @@ export function createPostgresPromptRegistryRepository(
       };
     },
 
-    async get(promptVersion) {
+    async get(projectId, promptVersion) {
       const [promptResult, historyResult] = await Promise.all([
         pool.query<PromptVersionRow>(
-          `${promptVersionQuery()} where p.prompt_version = $1`,
-          [promptVersion],
+          `${promptVersionQuery()}
+           where p.project_id = $1 and p.prompt_version = $2`,
+          [projectId, promptVersion],
         ),
         pool.query<PromptRegistryEventRow>(
           `select
              id, prompt_version, event_type, actor_name,
              before_state, after_state, created_at
            from prompt_registry_events
-           where prompt_version = $1
+           where project_id = $1 and prompt_version = $2
            order by created_at desc, id desc`,
-          [promptVersion],
+          [projectId, promptVersion],
         ),
       ]);
       const row = promptResult.rows[0];
@@ -77,35 +87,66 @@ export function createPostgresPromptRegistryRepository(
       }
       return {
         prompt: mapPromptVersion(row),
+        content: row.content,
         history: historyResult.rows.map(mapPromptEvent),
       };
     },
 
-    async create(principal, input) {
+    async create(projectId, principal, input) {
       const client = await pool.connect();
       try {
         await client.query("begin");
+        let promptSnapshotId: string | null = null;
+        if (input.content !== null) {
+          const contentHash = createHash("sha256")
+            .update(input.content, "utf8")
+            .digest("hex");
+          const snapshot = await client.query<{ id: string }>(
+            `insert into prompt_snapshots (
+              project_id, name, content_hash, content,
+              created_by_subject, created_by_name
+            ) values ($1, $2, $3, $4, $5, $6)
+            on conflict (project_id, name, content_hash) do update set
+              name = excluded.name
+            returning id`,
+            [
+              projectId,
+              input.name,
+              contentHash,
+              input.content,
+              principal.subject,
+              principal.displayName,
+            ],
+          );
+          promptSnapshotId = snapshot.rows[0]?.id ?? null;
+          if (promptSnapshotId === null) {
+            throw new Error("Prompt snapshot insert did not return an id");
+          }
+        }
         await client.query(
           `insert into prompt_registry (
-             prompt_version, name, owner, description, status,
-             created_by_subject, created_by_name
-           ) values ($1, $2, $3, $4, $5, $6, $7)`,
+             project_id, prompt_version, name, owner, description, status,
+             prompt_snapshot_id, created_by_subject, created_by_name
+           ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           [
+            projectId,
             input.promptVersion,
             input.name,
             input.owner,
             input.description,
             input.status,
+            promptSnapshotId,
             principal.subject,
             principal.displayName,
           ],
         );
         await client.query(
           `insert into prompt_registry_events (
-             prompt_version, event_type, actor_subject, actor_name,
+             project_id, prompt_version, event_type, actor_subject, actor_name,
              before_state, after_state
-           ) values ($1, 'created', $2, $3, '{}'::jsonb, $4::jsonb)`,
+           ) values ($1, $2, 'created', $3, $4, '{}'::jsonb, $5::jsonb)`,
           [
+            projectId,
             input.promptVersion,
             principal.subject,
             principal.displayName,
@@ -114,12 +155,16 @@ export function createPostgresPromptRegistryRepository(
               owner: input.owner,
               description: input.description,
               status: input.status,
+              ...(promptSnapshotId === null
+                ? {}
+                : { promptSnapshotId }),
             }),
           ],
         );
         const result = await client.query<PromptVersionRow>(
-          `${promptVersionQuery()} where p.prompt_version = $1`,
-          [input.promptVersion],
+          `${promptVersionQuery()}
+           where p.project_id = $1 and p.prompt_version = $2`,
+          [projectId, input.promptVersion],
         );
         await client.query("commit");
         const row = result.rows[0];
@@ -138,7 +183,7 @@ export function createPostgresPromptRegistryRepository(
       }
     },
 
-    async update(principal, promptVersion, input) {
+    async update(projectId, principal, promptVersion, input) {
       const client = await pool.connect();
       try {
         await client.query("begin");
@@ -146,9 +191,9 @@ export function createPostgresPromptRegistryRepository(
           `select
              prompt_version, name, owner, description, status
            from prompt_registry
-           where prompt_version = $1
+           where project_id = $1 and prompt_version = $2
            for update`,
-          [promptVersion],
+          [projectId, promptVersion],
         );
         const before = existing.rows[0];
         if (before === undefined) {
@@ -170,8 +215,9 @@ export function createPostgresPromptRegistryRepository(
              description = $4,
              status = $5,
              updated_at = now()
-           where prompt_version = $1`,
+           where project_id = $1 and prompt_version = $2`,
           [
+            projectId,
             promptVersion,
             after.name,
             after.owner,
@@ -181,10 +227,11 @@ export function createPostgresPromptRegistryRepository(
         );
         await client.query(
           `insert into prompt_registry_events (
-             prompt_version, event_type, actor_subject, actor_name,
+             project_id, prompt_version, event_type, actor_subject, actor_name,
              before_state, after_state
-           ) values ($1, 'updated', $2, $3, $4::jsonb, $5::jsonb)`,
+           ) values ($1, $2, 'updated', $3, $4, $5::jsonb, $6::jsonb)`,
           [
+            projectId,
             promptVersion,
             principal.subject,
             principal.displayName,
@@ -199,7 +246,7 @@ export function createPostgresPromptRegistryRepository(
       } finally {
         client.release();
       }
-      const detail = await this.get(promptVersion);
+      const detail = await this.get(projectId, promptVersion);
       if (detail === null) {
         throw new PromptVersionNotFoundError();
       }
@@ -211,19 +258,33 @@ export function createPostgresPromptRegistryRepository(
 function promptVersionQuery(): string {
   return `select
     p.prompt_version, p.name, p.owner, p.description, p.status,
-    p.created_at, p.updated_at,
+    p.prompt_snapshot_id, p.created_at, p.updated_at,
+    s.content_hash, s.content,
     (select count(*) from traces t
-     where t.prompt_version = p.prompt_version)::integer as trace_count,
+     where t.project_id = p.project_id
+       and t.prompt_version = p.prompt_version)::integer as trace_count,
     (select count(distinct r.dataset_id)
      from dataset_items i
      join dataset_revisions r on r.id = i.dataset_revision_id
-     where i.prompt_version = p.prompt_version)::integer as dataset_count,
+     join datasets d on d.id = r.dataset_id
+     where d.project_id = p.project_id
+       and i.prompt_version = p.prompt_version)::integer as dataset_count,
     (select count(*) from evaluation_runs e
-     where e.trace_selector->>'promptVersion' = p.prompt_version)
+     where e.project_id = p.project_id
+       and e.trace_selector->>'promptVersion' = p.prompt_version)
       ::integer as evaluation_count,
     (select max(t.start_time) from traces t
-     where t.prompt_version = p.prompt_version) as last_seen_at
-  from prompt_registry p`;
+     where t.project_id = p.project_id
+       and t.prompt_version = p.prompt_version) as last_seen_at
+  from prompt_registry p
+  left join prompt_snapshots s
+    on s.id = p.prompt_snapshot_id
+    or (
+      p.prompt_snapshot_id is null
+      and s.project_id = p.project_id
+      and s.name = p.name
+      and s.content_hash = p.prompt_version
+    )`;
 }
 
 interface PromptVersionRow {
@@ -232,6 +293,9 @@ interface PromptVersionRow {
   owner: string | null;
   description: string | null;
   status: PromptRegistryStatus;
+  prompt_snapshot_id: string | null;
+  content_hash: string | null;
+  content: string | null;
   created_at: Date;
   updated_at: Date;
   trace_count: number;
@@ -274,10 +338,49 @@ function mapPromptVersion(row: PromptVersionRow): PromptVersionSummary {
     traceCount: row.trace_count,
     datasetCount: row.dataset_count,
     evaluationCount: row.evaluation_count,
+    promptSnapshotId: row.prompt_snapshot_id,
+    contentHash: row.content_hash,
+    contentAvailable: row.content !== null,
     lastSeenAt: row.last_seen_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+function groupPromptVersions(
+  versions: PromptVersionSummary[],
+): PromptRegistryGroup[] {
+  const groups = new Map<string, PromptVersionSummary[]>();
+  for (const version of versions) {
+    const group = groups.get(version.name) ?? [];
+    group.push(version);
+    groups.set(version.name, group);
+  }
+  return [...groups.entries()]
+    .map(([name, group]) => {
+      const ordered = [...group].sort(
+        (left, right) =>
+          right.createdAt.localeCompare(left.createdAt) ||
+          right.promptVersion.localeCompare(left.promptVersion),
+      );
+      const active = ordered.find((version) => version.status === "active");
+      return {
+        name,
+        owner: ordered[0]?.owner ?? null,
+        activeVersion: active?.promptVersion ?? null,
+        versions: ordered,
+        updatedAt:
+          ordered
+            .map((version) => version.updatedAt)
+            .sort()
+            .at(-1) ?? new Date(0).toISOString(),
+      };
+    })
+    .sort(
+      (left, right) =>
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        left.name.localeCompare(right.name),
+    );
 }
 
 function mapPromptEvent(row: PromptRegistryEventRow): PromptRegistryEvent {

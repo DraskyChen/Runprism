@@ -2,8 +2,10 @@
 
 [English](architecture.md)
 
-状态：实施中（运维审查阶段）
+状态：生产运行（外部试点与运维闭环待验收）
 范围：私有化 Agent 可观测平台，以及轻量 TypeScript/Python SDK
+
+最后更新：2026-12-12
 
 代码模块边界和可执行约束见 [代码架构](code-architecture.zh-CN.md)。
 
@@ -24,6 +26,20 @@ Runprism 要让一次 Agent 运行成为一条可完整查看的 Trace，包含�
 ```text
 追踪 -> 排障 -> 沉淀数据集 -> 评测 -> 对比 -> 发布 -> 线上监控
 ```
+
+### 1.1 当前实现边界
+
+截至 2026-12-12，以下能力已在生产迁移 `001–027` 和工作区实现：
+
+- 项目级数据归属、Project API Token + scope、人类界面项目切换和跨项目越权测试。
+- OTLP 接入、内容捕获、Trace/Session 查询、候选池、Review、数据集、实验、CI API、CLI 和 GitHub Action。
+- 规则、工具轨迹和 LLM Judge 评测；人工分数、通过阈值、Judge 校准与分歧样本。
+- 运行质量指标：成功率、负反馈率、在线评测通过率、平均分数与版本分组比较。
+- 账号级 Prompt 多版本分组、不可变内容快照、版本 diff、线上入口和审计。
+- 项目级失败率 / P95 / 成本 / 在线通过率告警、加密飞书通知、去重和恢复。
+- 900,000 Trace / 9,000,000 Span 的 30 天容量基线，以及同规模数据库备份和恢复演练。
+
+仍待外部或运维验收：真实飞书群与真实 CI 试点、异地加密备份、定时与责任人、备份 RPO 承诺、并发 OTLP 与全部 worker 的联合压测、全量内容保留模拟。
 
 ## 2. 第一里程碑不做的事
 
@@ -127,14 +143,14 @@ Agent 应用
   └─ Runprism Python SDK
        |
        +-- OTLP/HTTP --> Ingest API
-       |                    ├─ 校验机器身份和执行限制
+       |                    ├─ 校验 Project API Token / scope / 速率
        |                    ├─ 解码并校验 OTLP
        |                    ├─ 脱敏并限制属性大小
-       |                    └─ 持久化原始事实
+       |                    └─ 按 Token 项目持久化原始事实
        |                         |
        |                         v
        |                     PostgreSQL
-       |                     Span、Trace 投影、反馈、评分
+       |                     Span、Trace 投影、反馈、评分、项目
        |
        +-- 有界内容上传 --> Content API
                               ├─ 校验脱敏状态和捕获策略
@@ -144,9 +160,13 @@ Agent 应用
                                    v
                               兼容 S3 的对象存储
 
-Web UI -> Query API -> PostgreSQL
+Web UI -> 项目上下文 -> Query API -> PostgreSQL
+                    |
+                    +-> Dataset / Evaluation / Prompt / Alert / CI API
 
-Score API <-- 评测 Worker
+PostgreSQL <--> Trace / Metrics / Evaluation / Alert Worker
+
+GitHub Actions / CLI -> CI API -> Dataset + Experiment -> PostgreSQL
 ```
 
 也可以在 SDK 和 Ingest 之间增加 OTel Collector：
@@ -564,11 +584,25 @@ price_versions
   notes                  text nullable
 ```
 
+### 7.1 当前生产扩展
+
+初始逻辑表仍是查询和接入的核心，生产迁移在此之上增加了项目与质量闭环：
+
+- 项目域：`projects`、`project_ingest_tokens`、`project_capture_policies`、`trace_ownership`。`sessions` 使用 `(project_id, session_id)` 主键；Trace、Feedback、Review、内容、批次、指标和任务均带 `project_id`。
+- 候选与人工校准：`trace_candidate_dismissals`；`trace_reviews.score_id` 指向 `source=human` 的 Score，用于与同一评估器版本的最新自动分数比较。
+- 评测域：`datasets`、`dataset_revisions`、`dataset_items`、`evaluator_versions`、`score_configs`、`evaluation_runs`、`evaluation_cases`、`judge_calls`。评测器支持输出规则、工具轨迹规则和 LLM Judge。
+- 实验与 Prompt：`experiments`、`experiment_evaluator_versions`、`prompt_snapshots`、`prompt_registry`。Prompt 按名称分组版本，快照按 `(project_id, name, content_hash)` 去重。
+- 告警：`alert_rules`、`alert_notification_configs`、`alert_events`。Webhook 与签名密钥加密存储，事件按 firing/resolved 去重。
+- 指标：`trace_metrics_hourly` 存储 50ms–30min 延迟直方图；负反馈、在线评测通过率和均分从项目内 Trace、Feedback、Evaluation 实时聚合，不复制业务状态。
+
 数据集修订不可变，条目保存独立的输入、基线和期望内容快照。评测运行固定
 数据集修订和评测器版本，通过 `agent.eval.case_id` 严格匹配候选 Trace；
-确定性规则和经管理员显式启用的 DeepSeek Judge 由 Worker 异步执行。
-Judge 只接受固定 `score/pass/reason/category` 结构，并将脱敏后的
+确定性规则、工具轨迹规则和经管理员显式启用的 Judge 由 Worker 异步执行。
+Judge 可选择把按时间排序的工具名、参数摘要、状态、错误和耗时加入 Prompt，
+只接受固定 `score/pass/reason/category` 结构，并将脱敏后的
 Prompt 与原始响应作为独立内容对象审计，结果追加写入 `scores`。
+通过阈值读取 `score_configs.pass_threshold`。人工 Review 写入相同评估器维度的
+`source=human` Score，校准查询对比双方最新结果，输出一致率、混淆矩阵和分歧样本。
 两个运行只有在数据集修订和评测器版本一致时才能比较；对比服务返回
 质量、平均成本、P95 延迟和逐用例差值。
 
@@ -584,13 +618,24 @@ traces(environment, run_status, start_time desc)
 traces(app_name, service_version, start_time desc)
 traces(model, start_time desc)
 traces(session_id, start_time desc)
+traces(project_id, start_time desc, trace_id)
+traces(project_id, environment, run_status, start_time desc)
+traces gin_trgm(run_name / trace_id / task_type / model / session_id / app_name)
+spans gin_trgm(root attributes: input summary / output summary / user id)
 content_objects(status, expires_at)
 ingest_rejects(batch_id, created_at)
 ```
 
-`spans(trace_id, span_id)` 主键已经覆盖 Trace 树查询。其他索引只根据实测查询模式增加。
+`spans(trace_id, span_id)` 主键覆盖 Trace 树查询。Trace 列表通过
+`(trace_id, root_span_id)` 直连根 Span；根摘要和可搜索文本使用 trigram GIN，
+避免在 900 万 Span 上做逐 Trace 横向扫描或全表 ILIKE。
 
-初始容量基线为每天 100 万 Span、热元数据保留 30 天。这些数值是压测目标，不是永久限制。生产流量接入前必须对该容量做压测并记录查询与接入延迟。遇到扩展瓶颈时先做 Trace 预聚合；只有在索引和查询优化后仍无法达到约定目标时，才考虑 ClickHouse。
+容量目标为每天 30 万 Span、保留 30 天，共 900 万 Span。2026-12-11 的干净临时
+PostgreSQL 16 验收已加载 900,000 Trace / 9,000,000 Span：预热后 Trace 列表 P95
+6.2ms、宽泛搜索 13.8ms、10 Span 详情 50.2ms，数据库 7.33GB，直接装载约
+48,337 Span/s。首次未加索引测试为 1.31s / 0.90s，因此保留 trigram 与根 Span
+直连优化。遇到扩展瓶颈时先做 Trace 预聚合；只有索引和查询优化后仍无法达到约定
+目标时才考虑 ClickHouse。
 
 元数据和内容采用独立保留策略。数据集条目复制所需数据，不长期引用可能过期的 Trace 内容对象。
 
@@ -631,11 +676,14 @@ ingest_rejects(batch_id, created_at)
 - 未知 Span 属性受到大小限制并经过脱敏；“保留未知字段”不代表未经检查原样保留。
 - 用户 ID 使用哈希或其他假名标识。
 - Agent SDK 使用按应用授权的机器凭证，与面向人的 SSO 凭证分离。
+- Project API Token 只保存哈希，支持 scope、最近使用时间和吊销；Trace 的项目归属由 Token 决定，不能由客户端自报。
+- 人员会话通过项目 ID 绑定查询上下文；所有项目级资源 ID、更新、删除和内容读取都必须验证项目归属，跨项目结果与不存在一致。
 - 对象存储引用不能包含可长期使用的访问凭证。
 - 内容对象静态加密，对外只暴露不透明内容 ID，对象存储 Key 保持内部可见。
 - 面向人的 UI 和查询 API 置于内网认证之后，第一阶段使用公司 SSO。
 - 普通日志不得包含捕获的 Prompt 内容或授权信息。
 - 内容查看与元数据查看使用不同权限，并记录内容访问审计。
+- 告警 Webhook URL 与签名密钥使用应用层加密，不在 API、日志或页面历史中回显明文。
 
 ## 11. 部署
 
@@ -652,6 +700,12 @@ web + server + worker
   + 托管 PostgreSQL
   + MinIO 或兼容 OSS/S3 的对象存储
 ```
+
+生产 Compose 还包含一次性 `migrate` 容器；Server/Worker 依赖迁移完成，Web
+依赖 Server 健康。生产备份包含 PostgreSQL、对象 Bucket、manifest 和 SHA-256
+校验。900 万 Span 同规模演练中，269MB 压缩数据库备份耗时 54.8s，单线程恢复到
+第二个 PostgreSQL 耗时 149.4s，恢复后 900,000 Trace / 9,000,000 Span 和索引完整。
+异地加密复制、定时、保留责任人和 RPO 承诺仍需外部运维配置。
 
 SDK 和内容请求使用 TLS。应用机器凭证保存在 Agent 运行时的密钥管理系统中，按应用授权并支持轮换。
 
@@ -691,10 +745,10 @@ SDK 和内容请求使用 TLS。应用机器凭证保存在 Agent 运行时的�
 - 基于实测查询计划的索引和分区决策。
 - 存储保留期和归档任务。
 
-Phase 3 已实现共享指标定义、小时汇总、估算延迟直方图、总览/分布 API，以及
-可下钻 Trace 的 Dashboard。当前已在独立数据库记录每天 100 万 Span 的
-写入、列表、宽泛搜索、详情和存储基线，见
-[容量基线](capacity.md)；30 天热数据、并发 OTLP 和归档仍属于上线前工作。
+Phase 3 已实现共享指标定义、小时汇总、50ms–30min 延迟直方图、总览/分布 API、
+负反馈率、在线评测通过率、平均分数、版本质量比较，以及可下钻 Trace 的
+Dashboard。900 万 Span 的 30 天写入、列表、搜索、详情、备份和恢复基线见
+[容量基线](capacity.md)。并发 OTLP、全 worker 并行和全量内容保留仍待联合验收。
 
 退出标准：成本、状态、延迟和工具失败率均使用同一套经过确认的定义，并且可以从图表进入对应的 Trace。
 
@@ -705,31 +759,36 @@ Phase 3 已实现共享指标定义、小时汇总、估算延迟直方图、总
 - 按应用版本和 Prompt 版本进行实验对比。
 - 线上抽样评测和告警。
 
+当前已落地：项目 Token CI API、TS/Python 数据集执行器、CLI 和 GitHub Action；
+多评测器实验、Prompt 快照与多版本 diff；规则 / 轨迹 / Judge；候选池分页和自动
+移出；人工分数与 Judge 校准；项目级告警规则和飞书签名卡片。真实 20 条 CI 试点、
+GitHub PR 评论和真实飞书群仍待外部账号验收。
+
 退出标准：在发布前，可以基于带版本的数据集比较 Prompt 变更在质量、成本和延迟三个方面的表现。
 
-## 13. 待定设计项
+## 13. 剩余生产决策
 
-以下事项不会阻塞第一阶段的纵向骨架：
+早期设计项已收敛：Contracts `agent.span.type` 仍为语义分类；官方
+`gen_ai.*` 在边界映射；运行状态由业务显式给出；Web 使用 React、Vite 和
+shadcn/ui；PostgreSQL 已通过 900 万 Span 查询验收，当前规模不需要 ClickHouse；
+封口宽限期、空闲超时和内容保留都已有配置默认值。
 
-1. 是否继续只用 `agent.span.type` 表达语义分类，或者为子 Agent 增加独立层级属性。
-2. LLM Span 直接使用官方 `gen_ai.*` 命名，还是先使用内部统一模型，再在边界处映射。
-3. `success`、`partial` 和 `failed` 的权威判定标准。
-4. Trace 元数据和捕获内容的默认保留期。
-5. 价目表维护方和需要支持的币种。
-6. Web 应用使用的具体框架和组件库。
-7. 实测 PostgreSQL 性能后，指标是否确实需要迁移到 ClickHouse。
-8. 延迟测试后确定的 Trace 封口宽限期和空闲超时默认值。
-9. Node.js SDK 上线后是否需要浏览器 TypeScript SDK。
+仍需外部或运维决定：
 
-## 14. 第一批工程任务
+1. 备份计划、保留责任人、异地加密存储和可承诺的 RPO。
+2. 真实飞书群、真实 CI 仓库、20 条试点用例和 PR 评论验收窗口。
+3. 内容全量捕获下的平均对象大小、保留成本与隔离扫描负责人。
+4. 并发 OTLP、全部 Worker 并行、故障恢复的固定发布门禁阈值。
+5. 出现浏览器端 Agent 时，是否新增专用 Web SDK 和采样策略。
 
-1. 将草案属性规范转换为可校验的 Contracts Schema。
-2. 搭建 TypeScript Monorepo 和 Python 包骨架。
-3. 实现不依赖 OTLP protobuf 类型的统一 Span 和 Resource 模型。
-4. 实现 Ingest 机器认证、请求限制、配额和批次审计。
-5. 为 TypeScript 和 Python 实现 Trace Context 冒烟测试，以及共享一致性测试样例。
-6. 实现 PostgreSQL 幂等写入、聚合任务、Trace 封口和迟到 Span 处理。
-7. 实现服务端代理的内容链路和内容对象生命周期。
-8. 基于种子数据构建 Trace 列表和 Trace 树页面。
-9. 用一个真实测试 Agent 跑通完整链路。
+## 14. 后续工程任务
+
+第一批纵向骨架任务（Contracts、SDK、OTLP、PostgreSQL、内容链路、Trace 界面）
+均已完成，不再作为待办重复排期。当前后续任务以生产闭环为主：
+
+1. 完成真实飞书群告警和真实 GitHub CI 试点，记录 5 分钟时限与门禁误报率。
+2. 配置异地加密备份、定时、保留和恢复责任人，基于演练数据承诺 RPO/RTO。
+3. 执行并发 OTLP、全 worker 并行和全量内容保留联合压测。
+4. 用真实人工标注批次建立 Judge 一致率基线，并持续跟踪分歧样本。
+5. 扩展第二个正式项目时直接复用双项目集成测试，禁止跳过跨项目越权验收。
 

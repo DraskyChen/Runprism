@@ -39,11 +39,12 @@ export async function persistBatch(
     await client.query("begin");
     await client.query(
       `insert into ingest_batches (
-        batch_id, owner_app, received_at, request_bytes, payload_digest,
+        batch_id, project_id, owner_app, received_at, request_bytes, payload_digest,
         span_count, accepted_count, rejected_count, status
-      ) values ($1, $2, now(), $3, $4, $5, 0, 0, 'processing')`,
+      ) values ($1, $2, $3, now(), $4, $5, $6, 0, 0, 'processing')`,
       [
         batchId,
+        input.projectId,
         ownerApp,
         input.payload.byteLength,
         payloadDigest,
@@ -74,16 +75,47 @@ export async function persistBatch(
         lateCount += 1;
         await client.query(
           `insert into ingest_rejects (
-            batch_id, trace_id, span_id, reason
-          ) values ($1, $2, $3, $4)`,
+            batch_id, project_id, trace_id, span_id, reason
+          ) values ($1, $2, $3, $4, $5)`,
           [
             batchId,
+            input.projectId,
             span.traceId,
             span.spanId,
             `span exceeded maximum lateness of ${options.maxLatenessHours} hour(s)`,
           ],
         );
         continue;
+      }
+
+      const claimed = await client.query<{ project_id: string }>(
+        `insert into trace_ownership (trace_id, project_id)
+         values ($1, $2)
+         on conflict (trace_id) do nothing
+         returning project_id`,
+        [span.traceId, input.projectId],
+      );
+      if ((claimed.rowCount ?? 0) === 0) {
+        const owner = await client.query<{ project_id: string }>(
+          "select project_id from trace_ownership where trace_id = $1",
+          [span.traceId],
+        );
+        if (owner.rows[0]?.project_id !== input.projectId) {
+          conflictCount += 1;
+          await client.query(
+            `insert into ingest_rejects (
+              batch_id, project_id, trace_id, span_id, reason
+            ) values ($1, $2, $3, $4, $5)`,
+            [
+              batchId,
+              input.projectId,
+              span.traceId,
+              span.spanId,
+              "trace_id belongs to another project",
+            ],
+          );
+          continue;
+        }
       }
 
       const inserted = await client.query<{ trace_id: string }>(
@@ -139,10 +171,11 @@ export async function persistBatch(
         conflictCount += 1;
         await client.query(
           `insert into ingest_rejects (
-            batch_id, trace_id, span_id, reason
-          ) values ($1, $2, $3, $4)`,
+            batch_id, project_id, trace_id, span_id, reason
+          ) values ($1, $2, $3, $4, $5)`,
           [
             batchId,
+            input.projectId,
             span.traceId,
             span.spanId,
             "conflicting duplicate span rejected (first-write-wins)",
@@ -177,16 +210,16 @@ export async function persistBatch(
         if (sessionId !== undefined) {
           await client.query(
             `insert into sessions (
-              session_id, first_seen_at, last_seen_at, redacted_user_id
-            ) values ($1, $2, $2, $3)
-            on conflict (session_id) do update set
+              project_id, session_id, first_seen_at, last_seen_at, redacted_user_id
+            ) values ($1, $2, $3, $3, $4)
+            on conflict (project_id, session_id) do update set
               first_seen_at = least(sessions.first_seen_at, excluded.first_seen_at),
               last_seen_at = greatest(sessions.last_seen_at, excluded.last_seen_at),
               redacted_user_id = coalesce(
                 excluded.redacted_user_id,
                 sessions.redacted_user_id
               )`,
-            [sessionId, startTime, userId ?? null],
+            [input.projectId, sessionId, startTime, userId ?? null],
           );
         }
       }
@@ -195,8 +228,8 @@ export async function persistBatch(
     for (const traceId of traceIds) {
       await client.query(
         `insert into trace_aggregation_jobs (
-          trace_id, state, requested_at, not_before
-        ) values ($1, 'pending', now(), now())
+          trace_id, project_id, state, requested_at, not_before
+        ) values ($1, $2, 'pending', now(), now())
         on conflict (trace_id) do update set
           state = 'pending',
           requested_at = now(),
@@ -204,7 +237,7 @@ export async function persistBatch(
           completed_at = null,
           attempt_count = 0,
           last_error = null`,
-        [traceId],
+        [traceId, input.projectId],
       );
     }
 
@@ -212,10 +245,11 @@ export async function persistBatch(
     for (const rejected of input.rejected) {
       await client.query(
         `insert into ingest_rejects (
-          batch_id, trace_id, span_id, reason
-        ) values ($1, $2, $3, $4)`,
+          batch_id, project_id, trace_id, span_id, reason
+        ) values ($1, $2, $3, $4, $5)`,
         [
           batchId,
+          input.projectId,
           rejected.traceId ?? null,
           rejected.spanId ?? null,
           rejected.reason,

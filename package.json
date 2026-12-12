@@ -40,7 +40,7 @@
     "test": "pnpm -r --if-present test",
     "test:integration": "pnpm --filter @runprism/server test:integration",
     "test:python": "uv run --project packages/sdk-python --extra dev pytest -q packages/sdk-python/tests",
-    "typecheck": "pnpm contracts:build && pnpm --filter @runprism/evaluators build && pnpm --filter @runprism/metrics build && pnpm --filter runprism-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
+    "typecheck": "pnpm contracts:build && pnpm --filter @runprism/alerts build && pnpm --filter @runprism/evaluators build && pnpm --filter @runprism/metrics build && pnpm --filter runprism-otel-sdk build && pnpm -r --workspace-concurrency=1 --if-present typecheck",
     "typecheck:python": "uv run --project packages/sdk-python --extra dev mypy packages/sdk-python/src/runprism"
   }
 }

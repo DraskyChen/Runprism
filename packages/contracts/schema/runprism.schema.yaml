@@ -407,5 +407,5 @@ external_mapping:
     - otel_genai
     - openinference
     - openllmetry
-  status: "planned"
+  status: "active"
 

@@ -11,9 +11,10 @@ import {
   Search,
   Timer,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type {
+  EvaluatorTemplate,
   MeResponse,
   ReviewIssueArea,
   ReviewStatus,
@@ -25,6 +26,7 @@ import type {
   TraceSpanView,
   TraceView,
 } from "./model.js";
+import { fetchEvaluatorTemplates } from "../evaluations/api.js";
 import {
   formatCost,
   formatDuration,
@@ -471,6 +473,34 @@ export function ReviewPanel({
   const [status, setStatus] = useState<ReviewStatus>("open");
   const [issueArea, setIssueArea] = useState<ReviewIssueArea | "">("");
   const [comment, setComment] = useState("");
+  const [evaluators, setEvaluators] = useState<EvaluatorTemplate[]>([]);
+  const [judgmentEvaluatorId, setJudgmentEvaluatorId] = useState("");
+  const [humanScore, setHumanScore] = useState("");
+
+  useEffect(() => {
+    if (!me.canReview) {
+      return;
+    }
+    let active = true;
+    void fetchEvaluatorTemplates()
+      .then((templates) => {
+        if (active) {
+          setEvaluators(
+            templates.filter(
+              (template) => template.evaluator.kind === "llm_judge",
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setEvaluators([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [me.canReview]);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -478,8 +508,17 @@ export function ReviewPanel({
       status,
       ...(issueArea === "" ? {} : { issueArea }),
       ...(comment.trim() === "" ? {} : { comment: comment.trim() }),
+      ...(judgmentEvaluatorId !== "" && humanScore.trim() !== ""
+        ? {
+            humanJudgment: {
+              evaluatorVersionId: judgmentEvaluatorId,
+              score: Number(humanScore),
+            },
+          }
+        : {}),
     });
     setComment("");
+    setHumanScore("");
   };
 
   return (
@@ -547,6 +586,39 @@ export function ReviewPanel({
                 ]}
               />
             </label>
+            <div className="review-judgment-fields">
+              <label>
+                <span>{t("traceDetail.judgmentEvaluator")}</span>
+                <SelectControl
+                  value={judgmentEvaluatorId}
+                  ariaLabel={t("traceDetail.judgmentEvaluator")}
+                  onValueChange={setJudgmentEvaluatorId}
+                  options={[
+                    {
+                      value: "",
+                      label: t("traceDetail.noJudgment"),
+                    },
+                    ...evaluators.map((template) => ({
+                      value: template.evaluatorId,
+                      label: `${template.evaluator.name} v${template.evaluator.version}`,
+                    })),
+                  ]}
+                />
+              </label>
+              <label>
+                <span>{t("traceDetail.humanScore")}</span>
+                <Input
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={humanScore}
+                  disabled={judgmentEvaluatorId === ""}
+                  onChange={(event) => setHumanScore(event.target.value)}
+                  placeholder="0.00–1.00"
+                />
+              </label>
+            </div>
             <label className="review-comment">
               <span>{t("traceDetail.reviewerNote")}</span>
               <Textarea
@@ -666,6 +738,17 @@ export function ReviewPanel({
                   </Badge>
                   {review.issueArea === null ? null : (
                     <code>{issueAreaLabel(review.issueArea, t)}</code>
+                  )}
+                  {review.humanJudgment === null ? null : (
+                    <Badge
+                      variant="outline"
+                      className={`score-source ${
+                        review.humanJudgment.passed ? "human" : "failed"
+                      }`}
+                    >
+                      {review.humanJudgment.evaluatorName} ·{" "}
+                      {review.humanJudgment.score.toFixed(2)}
+                    </Badge>
                   )}
                 </p>
                 {review.comment === null ? null : <small>{review.comment}</small>}

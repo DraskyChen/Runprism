@@ -1,0 +1,82 @@
+version: 1
+prices:
+  - provider: deepseek
+    modelPattern: deepseek-flash
+    currency: USD
+    pricingTier: off_peak
+    inputMicrosPerMillionTokens: 150000
+    outputMicrosPerMillionTokens: 600000
+    cachedInputMicrosPerMillionTokens: 3000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Official price captured 2026-11-21; cache-miss input, cache-hit input, and output rates per 1M tokens.
+  - provider: deepseek
+    modelPattern: deepseek-flash
+    currency: USD
+    pricingTier: peak
+    inputMicrosPerMillionTokens: 300000
+    outputMicrosPerMillionTokens: 1200000
+    cachedInputMicrosPerMillionTokens: 6000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Peak hours are double the off-peak rates.
+  - provider: deepseek
+    modelPattern: deepseek-v4-pro
+    currency: USD
+    pricingTier: off_peak
+    inputMicrosPerMillionTokens: 660000
+    outputMicrosPerMillionTokens: 1980000
+    cachedInputMicrosPerMillionTokens: 22000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Official price captured 2026-11-21; cache-miss input, cache-hit input, and output rates per 1M tokens.
+  - provider: deepseek
+    modelPattern: deepseek-v4-pro
+    currency: USD
+    pricingTier: peak
+    inputMicrosPerMillionTokens: 1320000
+    outputMicrosPerMillionTokens: 3960000
+    cachedInputMicrosPerMillionTokens: 44000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Peak hours are double the off-peak rates.
+  - provider: deepseek
+    modelPattern: deepseek-v4-flash
+    currency: USD
+    pricingTier: off_peak
+    inputMicrosPerMillionTokens: 150000
+    outputMicrosPerMillionTokens: 600000
+    cachedInputMicrosPerMillionTokens: 3000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Legacy alias served by DeepSeek-V4.1-Flash and billed at Flash rates.
+  - provider: deepseek
+    modelPattern: deepseek-v4-flash
+    currency: USD
+    pricingTier: peak
+    inputMicrosPerMillionTokens: 300000
+    outputMicrosPerMillionTokens: 1200000
+    cachedInputMicrosPerMillionTokens: 6000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Legacy alias served by DeepSeek-V4.1-Flash and billed at Flash rates.
+  - provider: deepseek
+    modelPattern: deepseek-v4-flash-vision-exp
+    currency: USD
+    pricingTier: off_peak
+    inputMicrosPerMillionTokens: 150000
+    outputMicrosPerMillionTokens: 600000
+    cachedInputMicrosPerMillionTokens: 3000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Legacy alias served by DeepSeek-V4.1-Flash and billed at Flash rates.
+  - provider: deepseek
+    modelPattern: deepseek-v4-flash-vision-exp
+    currency: USD
+    pricingTier: peak
+    inputMicrosPerMillionTokens: 300000
+    outputMicrosPerMillionTokens: 1200000
+    cachedInputMicrosPerMillionTokens: 6000
+    effectiveFrom: "2026-11-21T00:00:00+08:00"
+    sourceUrl: https://api-docs.deepseek.com/quick_start/pricing/
+    notes: Legacy alias served by DeepSeek-V4.1-Flash and billed at Flash rates.

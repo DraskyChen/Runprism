@@ -4,6 +4,8 @@ import type {
   EvaluationPreflightRequest,
   EvaluationTrialRequest,
   EvaluatorTemplateCreateRequest,
+  ExperimentCreateRequest,
+  ScoreConfigCreateRequest,
 } from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 
@@ -28,7 +30,7 @@ export function registerEvaluationRoutes(
     if (principal === null) {
       return;
     }
-    return evaluations.list();
+    return evaluations.list(request.projectId);
   });
 
   app.get("/api/v1/evaluators", async (request, reply) => {
@@ -36,8 +38,139 @@ export function registerEvaluationRoutes(
     if (principal === null) {
       return;
     }
-    return evaluations.listEvaluators();
+    return evaluations.listEvaluators(request.projectId);
   });
+
+  app.get<{ Params: { evaluatorId: string } }>(
+    "/api/v1/evaluators/:evaluatorId/calibration",
+    async (request, reply) => {
+      const principal = await requirePrincipal(humanAuth, request, reply);
+      if (principal === null) {
+        return;
+      }
+      const calibration = await evaluations.getCalibration(
+        request.params.evaluatorId,
+        request.projectId,
+      );
+      if (calibration === null) {
+        return reply.code(404).send({
+          code: "EVALUATOR_NOT_FOUND",
+          message: "Evaluator not found",
+        } satisfies ApiErrorResponse);
+      }
+      return calibration;
+    },
+  );
+
+  app.get("/api/v1/score-configs", async (request, reply) => {
+    const principal = await requirePrincipal(humanAuth, request, reply);
+    return principal === null
+      ? undefined
+      : evaluations.listScoreConfigs(request.projectId);
+  });
+
+  app.post<{ Body: ScoreConfigCreateRequest }>(
+    "/api/v1/score-configs",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return reply.code(201).send(
+          await evaluations.createScoreConfig(
+            principal,
+            request.body,
+            request.projectId,
+          ),
+        );
+      } catch (error) {
+        return sendEvaluationError(reply, error);
+      }
+    },
+  );
+
+  app.get("/api/v1/experiments", async (request, reply) => {
+    const principal = await requirePrincipal(humanAuth, request, reply);
+    return principal === null
+      ? undefined
+      : evaluations.listExperiments(request.projectId);
+  });
+
+  app.get<{ Params: { experimentId: string } }>(
+    "/api/v1/experiments/:experimentId",
+    async (request, reply) => {
+      const principal = await requirePrincipal(humanAuth, request, reply);
+      if (principal === null) {
+        return;
+      }
+      const experiment = await evaluations.getExperiment(
+        request.params.experimentId,
+        request.projectId,
+      );
+      if (experiment === null) {
+        return reply.code(404).send({
+          code: "EXPERIMENT_NOT_FOUND",
+          message: "Experiment not found",
+        } satisfies ApiErrorResponse);
+      }
+      return experiment;
+    },
+  );
+
+  app.post<{ Body: ExperimentCreateRequest }>(
+    "/api/v1/experiments",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return reply.code(201).send(
+          await evaluations.createExperiment(
+            principal,
+            request.body,
+            request.projectId,
+          ),
+        );
+      } catch (error) {
+        return sendEvaluationError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Body: { experimentIds?: unknown } }>(
+    "/api/v1/experiments/compare",
+    async (request, reply) => {
+      const principal = await requirePrincipal(
+        humanAuth,
+        request,
+        reply,
+        "reviewer",
+      );
+      if (principal === null) {
+        return;
+      }
+      try {
+        return await evaluations.compareExperiments(
+          request.body?.experimentIds,
+          request.projectId,
+        );
+      } catch (error) {
+        return sendEvaluationError(reply, error);
+      }
+    },
+  );
 
   app.post<{ Body: EvaluatorTemplateCreateRequest }>(
     "/api/v1/evaluators",
@@ -53,7 +186,11 @@ export function registerEvaluationRoutes(
       }
       try {
         return reply.code(201).send(
-          await evaluations.createEvaluator(principal, request.body),
+          await evaluations.createEvaluator(
+            principal,
+            request.body,
+            request.projectId,
+          ),
         );
       } catch (error) {
         return sendEvaluationError(reply, error);
@@ -70,6 +207,7 @@ export function registerEvaluationRoutes(
       }
       const evaluation = await evaluations.get(
         request.params.evaluationId,
+        request.projectId,
       );
       if (evaluation === null) {
         return reply.code(404).send({
@@ -95,7 +233,11 @@ export function registerEvaluationRoutes(
       }
       try {
         return reply.code(201).send(
-          await evaluations.create(principal, request.body),
+          await evaluations.create(
+            principal,
+            request.body,
+            request.projectId,
+          ),
         );
       } catch (error) {
         return sendEvaluationError(reply, error);
@@ -116,7 +258,10 @@ export function registerEvaluationRoutes(
         return;
       }
       try {
-        return await evaluations.preflight(request.body);
+        return await evaluations.preflight(
+          request.body,
+          request.projectId,
+        );
       } catch (error) {
         return sendEvaluationError(reply, error);
       }
@@ -136,7 +281,11 @@ export function registerEvaluationRoutes(
         return;
       }
       try {
-        return await evaluations.trial(principal, request.body);
+        return await evaluations.trial(
+          principal,
+          request.body,
+          request.projectId,
+        );
       } catch (error) {
         return sendEvaluationError(reply, error);
       }
@@ -158,6 +307,7 @@ export function registerEvaluationRoutes(
       try {
         const evaluation = await evaluations.cancel(
           request.params.evaluationId,
+          request.projectId,
         );
         if (evaluation === null) {
           throw new EvaluationNotFoundError();
@@ -182,6 +332,7 @@ export function registerEvaluationRoutes(
         return await evaluations.compare(
           request.params.baselineId,
           request.params.candidateId,
+          request.projectId,
         );
       } catch (error) {
         return sendEvaluationError(reply, error);

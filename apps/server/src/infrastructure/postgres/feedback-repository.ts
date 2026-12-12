@@ -16,10 +16,10 @@ export function createPostgresFeedbackRepository(
   pool: Pool,
 ): FeedbackRepository {
   return {
-    async create(input) {
+    async create(input, projectId) {
       const exists = await pool.query(
-        "select 1 from traces where trace_id = $1",
-        [input.traceId],
+        "select 1 from traces where trace_id = $1 and project_id = $2",
+        [input.traceId, projectId],
       );
       if (exists.rowCount === 0) {
         throw new FeedbackTraceNotFoundError();
@@ -27,12 +27,13 @@ export function createPostgresFeedbackRepository(
 
       const inserted = await pool.query<FeedbackRow>(
         `insert into feedback (
-          trace_id, span_id, event_id, type, actor_ref, comment
-        ) values ($1, $2, $3, $4, $5, $6)
+          project_id, trace_id, span_id, event_id, type, actor_ref, comment
+        ) values ($1, $2, $3, $4, $5, $6, $7)
         on conflict (trace_id, event_id) where event_id is not null do nothing
         returning
           id, trace_id, span_id, event_id, type, actor_ref, comment, created_at`,
         [
+          projectId,
           input.traceId,
           input.spanId,
           input.eventId,
@@ -50,8 +51,8 @@ export function createPostgresFeedbackRepository(
         `select
           id, trace_id, span_id, event_id, type, actor_ref, comment, created_at
         from feedback
-        where trace_id = $1 and event_id = $2`,
-        [input.traceId, input.eventId],
+        where project_id = $1 and trace_id = $2 and event_id = $3`,
+        [projectId, input.traceId, input.eventId],
       );
       const row = existing.rows[0];
       if (row === undefined || !sameFeedback(row, input)) {
