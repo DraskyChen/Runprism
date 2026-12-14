@@ -210,10 +210,10 @@ export function createPostgresPromptRegistryRepository(
         };
         await client.query(
           `update prompt_registry set
-             name = $2,
-             owner = $3,
-             description = $4,
-             status = $5,
+             name = $3,
+             owner = $4,
+             description = $5,
+             status = $6,
              updated_at = now()
            where project_id = $1 and prompt_version = $2`,
           [
