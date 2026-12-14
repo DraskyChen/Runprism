@@ -25,7 +25,10 @@ export function registerOperationsRoute(
           request.query.windowHours === undefined
             ? 24
             : Number(request.query.windowHours);
-        return await operations.ingestHealth(windowHours);
+        return await operations.ingestHealth(
+          windowHours,
+          request.projectId,
+        );
       } catch (error) {
         if (error instanceof InvalidOperationsQueryError) {
           return reply.code(400).send({

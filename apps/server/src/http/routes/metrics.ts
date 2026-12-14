@@ -25,7 +25,7 @@ export function registerMetricsRoutes(
         return;
       }
       try {
-        return await metrics.overview(request.query);
+        return await metrics.overview(request.query, request.projectId);
       } catch (error) {
         return metricsError(reply, error);
       }
@@ -40,7 +40,7 @@ export function registerMetricsRoutes(
         return;
       }
       try {
-        return await metrics.breakdown(request.query);
+        return await metrics.breakdown(request.query, request.projectId);
       } catch (error) {
         return metricsError(reply, error);
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  aggregateQualityRows,
   aggregateRollupRows,
   buildHourlyRollupRows,
   granularityForRange,
@@ -57,6 +58,23 @@ describe("trace metrics", () => {
     expect(totals.p95LatencyMs).toBeNull();
   });
 
+  it("keeps long-running agents in distinct latency buckets", () => {
+    const rows = buildHourlyRollupRows(
+      [
+        fact({ durationMs: 90_000 }),
+        fact({ durationMs: 240_000 }),
+        fact({ durationMs: 1_200_000 }),
+      ],
+      new Date("2026-11-22T00:00:00.000Z"),
+    );
+    const totals = aggregateRollupRows(rows);
+
+    expect(totals.p95LatencyMs).toBeGreaterThan(600_000);
+    expect(rows[0]?.latencyLe120000).toBe(1);
+    expect(rows[0]?.latencyLe300000).toBe(2);
+    expect(rows[0]?.latencyLe1800000).toBe(3);
+  });
+
   it("chooses hour, six-hour, and day granularity from range size", () => {
     const start = new Date("2026-11-01T00:00:00.000Z");
     expect(
@@ -68,6 +86,35 @@ describe("trace metrics", () => {
     expect(
       granularityForRange(start, new Date("2026-11-29T00:00:00.000Z")),
     ).toBe("day");
+  });
+
+  it("aggregates feedback and online quality denominators", () => {
+    const totals = aggregateQualityRows([
+      {
+        bucketStart: new Date("2026-11-22T00:00:00.000Z"),
+        appName: "agent",
+        environment: "prod",
+        taskType: "support",
+        model: "deepseek-flash",
+        promptVersion: "v1",
+        serviceVersion: "1.0.0",
+        traceCount: 4,
+        negativeFeedbackTraceCount: 1,
+        onlineEvaluationCount: 3,
+        passedEvaluationCount: 2,
+        scoreCount: 2,
+        scoreSum: 1.5,
+      },
+    ]);
+
+    expect(totals).toEqual({
+      traceCount: 4,
+      negativeFeedbackTraceCount: 1,
+      onlineEvaluationCount: 3,
+      passedEvaluationCount: 2,
+      scoreCount: 2,
+      scoreSum: 1.5,
+    });
   });
 });
 

@@ -1,8 +1,21 @@
 from ._version import __version__
+from .capture_policy import CapturePolicy, resolve_capture_policy
+from .dataset import (
+    DatasetRunCase,
+    DatasetRunContext,
+    DatasetRunItem,
+    DatasetRunResult,
+    run_dataset,
+)
 from .generated import Attr, Environment, RunStatus, SpanType, TaskType
+from .health import get_telemetry_health, reset_telemetry_health
+from .openai import StreamedOutput, trace_tool, wrap_openai
 from .runtime import (
     TracingConfig,
     configure_tracing,
+    force_flush_tracing,
+    get_configured_base_url,
+    get_configured_service_version,
     get_tracer,
     shutdown_tracing,
 )
@@ -27,10 +40,16 @@ from .tracing import (
 __all__ = [
     "AgentRunHandle",
     "Attr",
+    "CapturePolicy",
+    "DatasetRunCase",
+    "DatasetRunContext",
+    "DatasetRunItem",
+    "DatasetRunResult",
     "Environment",
     "LlmCallHandle",
     "RunStatus",
     "SpanType",
+    "StreamedOutput",
     "TaskType",
     "ToolCallHandle",
     "TracingConfig",
@@ -45,10 +64,18 @@ __all__ = [
     "current_span_id",
     "current_trace_id",
     "get_tracer",
+    "force_flush_tracing",
+    "get_configured_base_url",
+    "get_configured_service_version",
+    "get_telemetry_health",
     "llm_call",
     "retrieval",
+    "resolve_capture_policy",
+    "reset_telemetry_health",
+    "run_dataset",
     "shutdown_tracing",
     "sub_agent",
     "tool_call",
+    "trace_tool",
+    "wrap_openai",
 ]
-

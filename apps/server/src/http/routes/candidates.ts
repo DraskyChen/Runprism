@@ -1,6 +1,7 @@
 import type {
   ApiErrorResponse,
   TraceCandidateDismissRequest,
+  TraceCandidateListQuery,
 } from "@runprism/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 
@@ -19,13 +20,20 @@ export function registerCandidateRoutes(
   candidates: CandidateService,
   humanAuth: HumanAuth,
 ): void {
-  app.get("/api/v1/candidates", async (request, reply) => {
-    const principal = await requirePrincipal(humanAuth, request, reply);
-    if (principal === null) {
-      return;
-    }
-    return candidates.list();
-  });
+  app.get<{ Querystring: TraceCandidateListQuery }>(
+    "/api/v1/candidates",
+    async (request, reply) => {
+      const principal = await requirePrincipal(humanAuth, request, reply);
+      if (principal === null) {
+        return;
+      }
+      try {
+        return await candidates.list(request.query, request.projectId);
+      } catch (error) {
+        return sendCandidateError(reply, error);
+      }
+    },
+  );
 
   app.post<{
     Params: { traceId: string };
@@ -47,6 +55,7 @@ export function registerCandidateRoutes(
           request.params.traceId,
           principal,
           request.body ?? {},
+          request.projectId,
         );
       } catch (error) {
         return sendCandidateError(reply, error);
@@ -67,7 +76,10 @@ export function registerCandidateRoutes(
         return;
       }
       try {
-        return await candidates.restore(request.params.traceId);
+        return await candidates.restore(
+          request.params.traceId,
+          request.projectId,
+        );
       } catch (error) {
         return sendCandidateError(reply, error);
       }

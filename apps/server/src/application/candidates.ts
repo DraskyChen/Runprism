@@ -1,31 +1,66 @@
 import type {
   TraceCandidate,
   TraceCandidateActionResponse,
+  TraceCandidateCounts,
   TraceCandidateDismissRequest,
+  TraceCandidateFilter,
+  TraceCandidateListQuery,
   TraceCandidateListResponse,
 } from "@runprism/contracts";
 
 import type { HumanPrincipal } from "./auth.js";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
+export interface CandidateCursor {
+  startedAt: string;
+  traceId: string;
+}
+
+export interface NormalizedCandidateListQuery {
+  projectId: string;
+  startedAfter: string;
+  filter: TraceCandidateFilter;
+  search?: string;
+  cursor?: CandidateCursor;
+  limit: number;
+}
+
+export interface CandidateRepositoryPage {
+  counts: TraceCandidateCounts;
+  total: number;
+  items: TraceCandidate[];
+  nextCursor: CandidateCursor | null;
+}
 
 export interface CandidateRepository {
-  list(startedAfter: string): Promise<TraceCandidate[]>;
+  list(
+    query: NormalizedCandidateListQuery,
+  ): Promise<CandidateRepositoryPage>;
   dismiss(
+    projectId: string,
     traceId: string,
     principal: HumanPrincipal,
     reason: string | null,
     now: Date,
   ): Promise<boolean>;
-  restore(traceId: string): Promise<boolean>;
+  restore(projectId: string, traceId: string): Promise<boolean>;
 }
 
 export interface CandidateService {
-  list(): Promise<TraceCandidateListResponse>;
+  list(
+    query: TraceCandidateListQuery,
+    projectId?: string,
+  ): Promise<TraceCandidateListResponse>;
   dismiss(
     traceId: string,
     principal: HumanPrincipal,
     input: TraceCandidateDismissRequest,
+    projectId?: string,
   ): Promise<TraceCandidateActionResponse>;
-  restore(traceId: string): Promise<TraceCandidateActionResponse>;
+  restore(
+    traceId: string,
+    projectId?: string,
+  ): Promise<TraceCandidateActionResponse>;
 }
 
 export interface CandidateServiceOptions {
@@ -54,43 +89,41 @@ export function createCandidateService(
   const now = options.now ?? (() => new Date());
   const windowHours = options.windowHours ?? 24 * 30;
   return {
-    async list() {
+    async list(query, projectId = DEFAULT_PROJECT_ID) {
       const generatedAt = now();
-      const items = await repository.list(isoBefore(generatedAt, windowHours));
-      const active = items.filter((item) => item.dismissedAt === null);
+      const normalized = normalizeCandidateListQuery(
+        query,
+        generatedAt,
+        windowHours,
+        projectId,
+      );
+      const page = await repository.list(normalized);
       return {
         windowHours,
         generatedAt: generatedAt.toISOString(),
-        counts: {
-          active: active.length,
-          negativeFeedback: active.filter((item) =>
-            item.reasons.includes("negative_feedback"),
-          ).length,
-          reviewOpen: active.filter((item) =>
-            item.reasons.includes("review_open"),
-          ).length,
-          runtimeFailure: active.filter((item) =>
-            item.reasons.includes("runtime_failure"),
-          ).length,
-          evaluationFailed: active.filter((item) =>
-            item.reasons.includes("evaluation_failed"),
-          ).length,
-          evaluationBlocked: active.filter((item) =>
-            item.reasons.includes("evaluation_blocked"),
-          ).length,
-          dismissed: items.length - active.length,
-        },
-        items,
+        counts: page.counts,
+        total: page.total,
+        items: page.items,
+        nextCursor:
+          page.nextCursor === null
+            ? null
+            : encodeCandidateCursor(page.nextCursor),
       };
     },
 
-    async dismiss(traceId, principal, input) {
+    async dismiss(
+      traceId,
+      principal,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const normalizedTraceId = traceId.trim();
       if (normalizedTraceId === "" || normalizedTraceId.length > 256) {
         throw new CandidateValidationError("traceId must be 1-256 characters");
       }
       const reason = optionalText(input?.reason, "reason", 1000);
       const updated = await repository.dismiss(
+        projectId,
         normalizedTraceId,
         principal,
         reason,
@@ -102,12 +135,15 @@ export function createCandidateService(
       return { traceId: normalizedTraceId, dismissed: true };
     },
 
-    async restore(traceId) {
+    async restore(traceId, projectId = DEFAULT_PROJECT_ID) {
       const normalizedTraceId = traceId.trim();
       if (normalizedTraceId === "" || normalizedTraceId.length > 256) {
         throw new CandidateValidationError("traceId must be 1-256 characters");
       }
-      const restored = await repository.restore(normalizedTraceId);
+      const restored = await repository.restore(
+        projectId,
+        normalizedTraceId,
+      );
       if (!restored) {
         throw new CandidateNotFoundError();
       }
@@ -116,8 +152,73 @@ export function createCandidateService(
   };
 }
 
-function isoBefore(value: Date, hours: number): string {
-  return new Date(value.getTime() - hours * 60 * 60 * 1000).toISOString();
+const CANDIDATE_FILTERS = new Set<TraceCandidateFilter>([
+  "active",
+  "negative_feedback",
+  "review_open",
+  "runtime_failure",
+  "evaluation_failed",
+  "evaluation_blocked",
+  "dismissed",
+]);
+
+export function normalizeCandidateListQuery(
+  query: TraceCandidateListQuery,
+  now: Date,
+  windowHours: number,
+  projectId = DEFAULT_PROJECT_ID,
+): NormalizedCandidateListQuery {
+  const filter = query.filter ?? "active";
+  if (!CANDIDATE_FILTERS.has(filter)) {
+    throw new CandidateValidationError("Invalid candidate filter");
+  }
+  const search = optionalText(query.search, "search", 256);
+  const requestedLimit = Number(query.limit ?? 50);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100)
+    : 50;
+  return {
+    projectId,
+    startedAfter: new Date(
+      now.getTime() - windowHours * 60 * 60 * 1000,
+    ).toISOString(),
+    filter,
+    ...(search === null ? {} : { search }),
+    ...(query.cursor === undefined
+      ? {}
+      : { cursor: decodeCandidateCursor(query.cursor) }),
+    limit,
+  };
+}
+
+export function encodeCandidateCursor(cursor: CandidateCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+export function decodeCandidateCursor(value: string): CandidateCursor {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    ) as unknown;
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("startedAt" in parsed) ||
+      !("traceId" in parsed) ||
+      typeof parsed.startedAt !== "string" ||
+      typeof parsed.traceId !== "string" ||
+      Number.isNaN(new Date(parsed.startedAt).getTime()) ||
+      parsed.traceId === ""
+    ) {
+      throw new Error("invalid candidate cursor");
+    }
+    return {
+      startedAt: new Date(parsed.startedAt).toISOString(),
+      traceId: parsed.traceId,
+    };
+  } catch {
+    throw new CandidateValidationError("Invalid candidate cursor");
+  }
 }
 
 function optionalText(

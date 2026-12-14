@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
+import type { ExperimentDetail } from "@runprism/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { HumanPrincipal } from "../src/application/auth.js";
@@ -20,6 +22,288 @@ const principal: HumanPrincipal = {
 };
 
 describe("evaluation service", () => {
+  it("creates one experiment request with multiple evaluator versions", async () => {
+    const createExperiment = vi.fn().mockResolvedValue({
+      ...experimentDetail(),
+    });
+    const evaluations = createEvaluationService(
+      repository({ createExperiment }),
+    );
+
+    await evaluations.createExperiment(principal, {
+      name: " release comparison ",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      evaluatorIds: [
+        "00000000-0000-4000-8000-000000000010",
+        "00000000-0000-4000-8000-000000000011",
+        "00000000-0000-4000-8000-000000000012",
+      ],
+      traceSelector: {
+        promptVersion: " prompt-v3 ",
+      },
+    });
+
+    expect(createExperiment).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      principal,
+      expect.objectContaining({
+        name: "release comparison",
+        evaluatorIds: [
+          "00000000-0000-4000-8000-000000000010",
+          "00000000-0000-4000-8000-000000000011",
+          "00000000-0000-4000-8000-000000000012",
+        ],
+        traceSelector: expect.objectContaining({
+          promptVersion: "prompt-v3",
+        }),
+      }),
+    );
+  });
+
+  it("normalizes and fingerprints an immutable prompt snapshot", async () => {
+    const promptContent =
+      "You are a support agent.\nUse only the supplied evidence.\n";
+    const createExperiment = vi.fn().mockResolvedValue({
+      ...experimentDetail(),
+    });
+    const evaluations = createEvaluationService(
+      repository({ createExperiment }),
+    );
+
+    await evaluations.createExperiment(principal, {
+      name: "prompt-variant",
+      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+      evaluatorIds: ["00000000-0000-4000-8000-000000000010"],
+      traceSelector: {},
+      prompt: {
+        name: " support-agent ",
+        content: promptContent,
+      },
+    });
+
+    expect(createExperiment).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      principal,
+      expect.objectContaining({
+        prompt: {
+          name: "support-agent",
+          content: promptContent,
+          contentHash: createHash("sha256")
+            .update(promptContent, "utf8")
+            .digest("hex"),
+        },
+      }),
+    );
+  });
+
+  it("compares 2-5 experiments with score deltas, cases, and prompt snapshots", async () => {
+    const baseline = experimentDetail({
+      experimentId: "00000000-0000-4000-8000-000000000040",
+      name: "baseline",
+      evaluations: [
+        evaluationDetail({
+          evaluatorName: "quality",
+          averageScore: 0.5,
+          scoredCases: 2,
+          passedCases: 1,
+          cases: [
+            evaluationCase(0.25, false, 100, 50, { caseId: "case-1" }),
+            evaluationCase(0.75, true, 90, 40, { caseId: "case-2" }),
+          ],
+        }),
+      ],
+      promptSnapshot: promptSnapshot("baseline prompt"),
+    });
+    const candidate = experimentDetail({
+      experimentId: "00000000-0000-4000-8000-000000000041",
+      name: "candidate",
+      evaluations: [
+        evaluationDetail({
+          evaluatorName: "quality",
+          averageScore: 0.75,
+          scoredCases: 2,
+          passedCases: 2,
+          cases: [
+            evaluationCase(0.5, false, 80, 45, { caseId: "case-1" }),
+            evaluationCase(1, true, 70, 35, { caseId: "case-2" }),
+          ],
+        }),
+      ],
+      promptSnapshot: promptSnapshot("candidate prompt"),
+    });
+    const safety = experimentDetail({
+      experimentId: "00000000-0000-4000-8000-000000000042",
+      name: "safety variant",
+      evaluations: [
+        evaluationDetail({
+          evaluatorName: "safety",
+          averageScore: 0.8,
+          scoredCases: 1,
+          passedCases: 1,
+          cases: [evaluationCase(0.8, true, 60, 30, { caseId: "case-1" })],
+        }),
+      ],
+      promptSnapshot: promptSnapshot("safety prompt"),
+    });
+    const experiments = new Map(
+      [baseline, candidate, safety].map((experiment) => [
+        experiment.experimentId,
+        experiment,
+      ]),
+    );
+    const evaluations = createEvaluationService(
+      repository({
+        getExperimentForProject: vi.fn(
+          async (_projectId: string, id: string) =>
+            experiments.get(id) ?? null,
+        ),
+      }),
+    );
+
+    const comparison = await evaluations.compareExperiments([
+      baseline.experimentId,
+      candidate.experimentId,
+      safety.experimentId,
+    ]);
+
+    expect(comparison.experiments.map((experiment) => experiment.name)).toEqual(
+      ["baseline", "candidate", "safety variant"],
+    );
+    expect(comparison.scores).toEqual([
+      {
+        name: "quality",
+        experimentMeans: [0.5, 0.75, null],
+        experimentPassRates: [0.5, 1, null],
+        deltas: [null, 0.25, null],
+      },
+      {
+        name: "safety",
+        experimentMeans: [null, null, 0.8],
+        experimentPassRates: [null, null, 1],
+        deltas: [null, null, null],
+      },
+    ]);
+    expect(comparison.cases.find((item) => item.caseId === "case-1")).toEqual({
+      caseId: "case-1",
+      results: [
+        expect.objectContaining({
+          experimentId: baseline.experimentId,
+          evaluatorName: "quality",
+          score: 0.25,
+        }),
+        expect.objectContaining({
+          experimentId: candidate.experimentId,
+          evaluatorName: "quality",
+          score: 0.5,
+        }),
+        expect.objectContaining({
+          experimentId: safety.experimentId,
+          evaluatorName: "safety",
+          score: 0.8,
+        }),
+      ],
+    });
+    expect(
+      comparison.promptSnapshots.map((snapshot) => snapshot?.content),
+    ).toEqual(["baseline prompt", "candidate prompt", "safety prompt"]);
+  });
+
+  it("rejects invalid or cross-revision experiment comparisons", async () => {
+    const getExperimentForProject = vi.fn(async (_projectId: string, id: string) =>
+      experimentDetail({
+        experimentId: id,
+        datasetRevisionId:
+          id === "00000000-0000-4000-8000-000000000052"
+            ? "00000000-0000-4000-8000-000000000002"
+            : "00000000-0000-4000-8000-000000000001",
+      }),
+    );
+    const evaluations = createEvaluationService(
+      repository({ getExperimentForProject }),
+    );
+
+    await expect(
+      evaluations.compareExperiments(undefined),
+    ).rejects.toBeInstanceOf(EvaluationComparisonError);
+    await expect(
+      evaluations.compareExperiments([
+        "00000000-0000-4000-8000-000000000051",
+        "00000000-0000-4000-8000-000000000051",
+      ]),
+    ).rejects.toBeInstanceOf(EvaluationComparisonError);
+    await expect(
+      evaluations.compareExperiments([
+        "00000000-0000-4000-8000-000000000051",
+        "not-an-experiment-id",
+      ]),
+    ).rejects.toBeInstanceOf(EvaluationComparisonError);
+    await expect(
+      evaluations.compareExperiments([
+        "00000000-0000-4000-8000-000000000051",
+        "00000000-0000-4000-8000-000000000052",
+      ]),
+    ).rejects.toBeInstanceOf(EvaluationComparisonError);
+  });
+
+  it("loads project-scoped experiment comparisons through the project repository", async () => {
+    const baseline = experimentDetail({
+      experimentId: "00000000-0000-4000-8000-000000000061",
+    });
+    const candidate = experimentDetail({
+      experimentId: "00000000-0000-4000-8000-000000000062",
+    });
+    const getExperimentForProject = vi.fn(async (_projectId, id: string) =>
+      id === baseline.experimentId ? baseline : candidate,
+    );
+    const evaluations = createEvaluationService(
+      repository({ getExperimentForProject }),
+    );
+
+    const comparison = await evaluations.compareExperimentsForProject(
+      "00000000-0000-4000-8000-000000000001",
+      [baseline.experimentId, candidate.experimentId],
+    );
+
+    expect(comparison.experiments).toHaveLength(2);
+    expect(getExperimentForProject).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      baseline.experimentId,
+    );
+  });
+
+  it("normalizes a configurable score dimension", async () => {
+    const createScoreConfig = vi.fn().mockResolvedValue({
+      scoreConfigId: "00000000-0000-4000-8000-000000000030",
+      name: "tool-success",
+      dataType: "boolean",
+      config: {},
+      passThreshold: 1,
+      createdBy: "Reviewer One",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    const evaluations = createEvaluationService(
+      repository({ createScoreConfig }),
+    );
+
+    await evaluations.createScoreConfig(principal, {
+      name: " tool-success ",
+      dataType: "boolean",
+      passThreshold: 1,
+    });
+
+    expect(createScoreConfig).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      principal,
+      {
+      name: "tool-success",
+      dataType: "boolean",
+      config: {},
+      passThreshold: 1,
+      },
+    );
+  });
+
   it("normalizes a bounded trace selector and evaluator version", () => {
     const normalized = normalizeEvaluationCreate(
       {
@@ -58,6 +342,93 @@ describe("evaluation service", () => {
       },
       candidateSelections: new Map(),
     });
+  });
+
+  it("normalizes trajectory-aware rules and Judge options", () => {
+    const normalized = normalizeEvaluationCreate(
+      {
+        datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+        evaluator: {
+          name: "duplicate-tools",
+          version: 1,
+          kind: "max_duplicate_tool_calls",
+          config: {
+            maxRepeats: 2,
+            toolName: " search_orders ",
+          },
+        },
+        traceSelector: {},
+      },
+      new Date("2026-11-22T13:00:00.000Z"),
+    );
+
+    expect(normalized.evaluator).toMatchObject({
+      kind: "max_duplicate_tool_calls",
+      config: {
+        maxRepeats: 2,
+        toolName: "search_orders",
+      },
+    });
+    expect(
+      normalizeEvaluationCreate(
+        {
+          datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+          evaluator: {
+            name: "trajectory-judge",
+            version: 1,
+            kind: "llm_judge",
+            config: {
+              model: "deepseek-flash",
+              rubric:
+                "Require a valid tool sequence and a grounded final answer.",
+              allowExternalContent: true,
+              includeTrajectory: true,
+            },
+          },
+          traceSelector: {},
+        },
+        new Date("2026-11-22T13:00:00.000Z"),
+      ).evaluator,
+    ).toMatchObject({
+      kind: "llm_judge",
+      config: { includeTrajectory: true },
+    });
+  });
+
+  it("loads project-scoped evaluator calibration", async () => {
+    const getCalibration = vi.fn().mockResolvedValue({
+      evaluatorId: "00000000-0000-4000-8000-000000000010",
+      evaluatorName: "quality",
+      evaluatorVersion: 1,
+      evaluatorKind: "llm_judge",
+      scoreConfigId: "00000000-0000-4000-8000-000000000020",
+      scoreConfigName: "quality",
+      passThreshold: 0.8,
+      totalJudged: 4,
+      agreed: 3,
+      agreementRate: 0.75,
+      confusionMatrix: {
+        humanPassJudgePass: 2,
+        humanPassJudgeFail: 0,
+        humanFailJudgePass: 1,
+        humanFailJudgeFail: 1,
+      },
+      disagreementSamples: [],
+    });
+    const evaluations = createEvaluationService(
+      repository({ getCalibration }),
+    );
+
+    await expect(
+      evaluations.getCalibration(
+        "00000000-0000-4000-8000-000000000010",
+        "00000000-0000-4000-8000-000000000001",
+      ),
+    ).resolves.toMatchObject({ agreementRate: 0.75, totalJudged: 4 });
+    expect(getCalibration).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000010",
+    );
   });
 
   it("applies a 24 hour candidate window by default", () => {
@@ -127,12 +498,16 @@ describe("evaluation service", () => {
       },
     });
 
-    expect(createEvaluator).toHaveBeenCalledWith(principal, {
+    expect(createEvaluator).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      principal,
+      {
       name: "contains-refund",
       version: 1,
       kind: "contains",
       config: { value: "refund" },
-    });
+      },
+    );
   });
 
   it("delegates run creation with the requesting principal", async () => {
@@ -154,6 +529,7 @@ describe("evaluation service", () => {
     });
 
     expect(create).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       principal,
       expect.objectContaining({
         datasetRevisionId: "00000000-0000-4000-8000-000000000001",
@@ -205,15 +581,19 @@ describe("evaluation service", () => {
       ],
     });
 
-    expect(preflight).toHaveBeenCalledWith({
-      datasetRevisionId: "00000000-0000-4000-8000-000000000001",
-      traceSelector: {
-        promptVersion: "refund-v3",
-        startedAfter: "2026-11-21T13:00:00.000Z",
-        startedBefore: "2026-11-22T13:00:00.000Z",
+    expect(preflight).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      {
+        datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+        traceSelector: {
+          promptVersion: "refund-v3",
+          startedAfter: "2026-11-21T13:00:00.000Z",
+          startedBefore: "2026-11-22T13:00:00.000Z",
+        },
       },
-    });
+    );
     expect(create).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       principal,
       expect.objectContaining({
         candidateSelections: new Map([["case-1", "trace-1"]]),
@@ -280,6 +660,7 @@ describe("evaluation service", () => {
       costMicros: 80,
     });
     expect(loadTrialWork).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       datasetRevisionId: "00000000-0000-4000-8000-000000000001",
       caseId: "refund-case-1",
       candidateTraceId: "trace-candidate-1",
@@ -346,7 +727,7 @@ describe("evaluation service", () => {
     });
     const evaluations = createEvaluationService(
       repository({
-        get: vi.fn(async (id: string) => {
+        get: vi.fn(async (_projectId: string, id: string) => {
           if (id === baseline.evaluationId) {
             return baseline;
           }
@@ -410,7 +791,57 @@ function repository(
     }),
     create: async () => evaluationDetail(),
     cancel: async () => evaluationDetail(),
+    listScoreConfigs: async () => [],
+    createScoreConfig: async (_principal, input) => ({
+      scoreConfigId: "00000000-0000-4000-8000-000000000030",
+      ...input,
+      config: input.config,
+      createdBy: "Reviewer One",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    }),
+    listExperiments: async () => [],
+    getExperiment: async () => null,
+    getExperimentForProject: async () => null,
+    createExperiment: async () => experimentDetail(),
     ...overrides,
+  };
+}
+
+function experimentDetail(
+  overrides: Partial<ExperimentDetail> = {},
+): ExperimentDetail {
+  return {
+    experimentId: "00000000-0000-4000-8000-000000000040",
+    name: "release comparison",
+    datasetId: "00000000-0000-4000-8000-000000000003",
+    datasetName: "Refund regressions",
+    datasetRevisionId: "00000000-0000-4000-8000-000000000001",
+    datasetRevision: 1,
+    promptVersion: "prompt-v3",
+    serviceVersion: null,
+    status: "queued" as const,
+    evaluatorCount: 3,
+    totalCases: 3,
+    scoredCases: 0,
+    passedCases: 0,
+    failedCases: 0,
+    requestedBy: "Reviewer One",
+    createdAt: "2026-12-10T00:00:00.000Z",
+    completedAt: null,
+    promptSnapshot: null,
+    traceSelector: {},
+    evaluations: [],
+    ...overrides,
+  };
+}
+
+function promptSnapshot(content: string) {
+  return {
+    name: "support-agent",
+    contentHash: createHash("sha256").update(content).digest("hex"),
+    content,
+    createdAt: "2026-12-10T00:00:00.000Z",
   };
 }
 
@@ -489,9 +920,22 @@ function evaluationCase(
   passed: boolean,
   latencyMs: number,
   costMicros: number,
+  overrides: Partial<ReturnType<typeof baseEvaluationCase>> = {},
 ) {
   return {
-    evaluationCaseId: "case-result-1",
+    ...baseEvaluationCase(score, passed, latencyMs, costMicros),
+    ...overrides,
+  };
+}
+
+function baseEvaluationCase(
+  score: number,
+  passed: boolean,
+  latencyMs: number,
+  costMicros: number,
+) {
+  return {
+    evaluationCaseId: `case-result-${score}-${passed}`,
     datasetItemId: "item-1",
     caseId: "case-1",
     candidateTraceId: "trace-1",

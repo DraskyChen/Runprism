@@ -18,20 +18,21 @@ export function createPostgresAutomationRepository(
   pool: Pool,
 ): AutomationRepository {
   return {
-    async list() {
+    async list(projectId) {
       const result = await pool.query<AutomationRow>(
-        automationQuery("where true"),
+        automationQuery("where a.project_id = $1"),
+        [projectId],
       );
       return result.rows.map(mapAutomation);
     },
 
-    async getEvaluator(evaluatorId) {
+    async getEvaluator(projectId, evaluatorId) {
       const result = await pool.query<EvaluatorRow>(
         `select
           id, name, version, kind, config, created_by_name, created_at
          from evaluator_versions
-         where id = $1`,
-        [evaluatorId],
+         where id = $1 and project_id = $2`,
+        [evaluatorId, projectId],
       );
       const row = result.rows[0];
       return row === undefined ? null : mapEvaluator(row);
@@ -45,10 +46,14 @@ export function createPostgresAutomationRepository(
       const result = await pool.query<EvaluatorRow & AutomationRow>(
         `with saved as (
           insert into evaluation_automations (
-            evaluator_version_id, mode, selector, target_type, span_selector,
+            project_id, evaluator_version_id, mode, selector, target_type, span_selector,
             sample_rate, enabled,
             created_by_subject, created_by_name
-          ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          )
+          select
+            v.project_id, v.id, $2, $3, $4, $5, $6, $7, $8, $9
+          from evaluator_versions v
+          where v.id = $1 and v.project_id = $10
           on conflict (evaluator_version_id) do update set
             mode = excluded.mode,
             selector = excluded.selector,
@@ -88,6 +93,7 @@ export function createPostgresAutomationRepository(
           input.enabled,
           input.principal.subject,
           input.principal.displayName,
+          input.projectId,
         ],
       );
       const row = result.rows[0];
@@ -97,10 +103,10 @@ export function createPostgresAutomationRepository(
       return mapAutomation(row);
     },
 
-    async setEnabled(automationId, enabled) {
+    async setEnabled(projectId, automationId, enabled) {
       const result = await pool.query<AutomationRow>(
-        `${automationQuery("where a.id = $1")}`,
-        [automationId],
+        `${automationQuery("where a.id = $1 and a.project_id = $2")}`,
+        [automationId, projectId],
       );
       const current = result.rows[0];
       if (current === undefined) {
@@ -111,12 +117,12 @@ export function createPostgresAutomationRepository(
       }
       await pool.query(
         `update evaluation_automations set enabled = $2, updated_at = now()
-         where id = $1`,
-        [automationId, enabled],
+         where id = $1 and project_id = $3`,
+        [automationId, enabled, projectId],
       );
       const after = await pool.query<AutomationRow>(
-        `${automationQuery("where a.id = $1")}`,
-        [automationId],
+        `${automationQuery("where a.id = $1 and a.project_id = $2")}`,
+        [automationId, projectId],
       );
       return after.rows[0] === undefined
         ? null
@@ -130,6 +136,7 @@ export function createPostgresAutomationRepository(
         const automation = await loadAutomationForUpdate(
           client,
           input.automationId,
+          input.projectId,
         );
         if (automation === null) {
           await client.query("commit");
@@ -139,13 +146,17 @@ export function createPostgresAutomationRepository(
           startedAfter: input.startedAfter,
           startedBefore: input.startedBefore,
           limit: 1000,
-        });
+        }, input.projectId);
         let queued = 0;
         for (const traceId of traces) {
           const result = await client.query(
             `insert into evaluation_automation_executions (
-              automation_id, evaluator_version_id, trace_id, subject_key, trigger_source
-            ) values ($1, $2, $3, $3, 'backfill')
+              project_id, automation_id, evaluator_version_id,
+              trace_id, subject_key, trigger_source
+            )
+            select a.project_id, a.id, a.evaluator_version_id, $3, $3, 'backfill'
+            from evaluation_automations a
+            where a.id = $1 and a.evaluator_version_id = $2
             on conflict (
               automation_id, evaluator_version_id, subject_key
             ) do update set
@@ -185,12 +196,13 @@ export function createPostgresAutomationRepository(
       }
     },
 
-    async listDeepReviewRules(sourceAutomationId) {
-      const values: unknown[] = [];
+    async listDeepReviewRules(projectId, sourceAutomationId) {
+      const values: unknown[] = [projectId];
       const where =
         sourceAutomationId === undefined
-          ? ""
-          : (values.push(sourceAutomationId), "where r.source_automation_id = $1");
+          ? "where r.project_id = $1"
+          : (values.push(sourceAutomationId),
+            "where r.project_id = $1 and r.source_automation_id = $2");
       const result = await pool.query<DeepReviewRuleRow>(
         `${deepReviewRuleQuery(where)}`,
         values,
@@ -202,9 +214,16 @@ export function createPostgresAutomationRepository(
       const result = await pool.query<DeepReviewRuleRow>(
         `with saved as (
           insert into evaluation_deep_review_rules (
-            source_automation_id, evaluator_version_id, trigger_on,
+            project_id, source_automation_id, evaluator_version_id, trigger_on,
             sample_rate, enabled, created_by_subject, created_by_name
-          ) values ($1, $2, $3, $4, true, $5, $6)
+          )
+          select
+            a.project_id, a.id, v.id, $3, $4, true, $5, $6
+          from evaluation_automations a
+          join evaluator_versions v on v.id = $2
+          where a.id = $1
+            and a.project_id = $7
+            and a.project_id = v.project_id
           on conflict (source_automation_id, evaluator_version_id) do update set
             trigger_on = excluded.trigger_on,
             sample_rate = excluded.sample_rate,
@@ -224,6 +243,7 @@ export function createPostgresAutomationRepository(
           input.sampleRate,
           input.principal.subject,
           input.principal.displayName,
+          input.projectId,
         ],
       );
       const row = result.rows[0];
@@ -233,10 +253,10 @@ export function createPostgresAutomationRepository(
       return mapDeepReviewRule(row);
     },
 
-    async deleteDeepReviewRule(ruleId) {
+    async deleteDeepReviewRule(projectId, ruleId) {
       const result = await pool.query(
-        "delete from evaluation_deep_review_rules where id = $1",
-        [ruleId],
+        "delete from evaluation_deep_review_rules where id = $1 and project_id = $2",
+        [ruleId, projectId],
       );
       return (result.rowCount ?? 0) > 0;
     },
@@ -244,10 +264,12 @@ export function createPostgresAutomationRepository(
     async preview(input) {
       const values: unknown[] = [
         new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+        input.projectId,
       ];
       const traceConditions = [
         "t.ingest_state = 'sealed_complete'",
         "t.start_time >= $1",
+        "t.project_id = $2",
       ];
       addSelectorConditions(input.selector, traceConditions, values);
       let matched: number;
@@ -284,9 +306,10 @@ export function createPostgresAutomationRepository(
         `select avg(cost_micros)::text as average
          from evaluation_automation_executions
          where evaluator_version_id = $1
+           and project_id = $2
            and status = 'completed'
            and cost_micros is not null`,
-        [input.evaluatorId],
+        [input.evaluatorId, input.projectId],
       );
       const average = cost.rows[0]?.average;
       return {
@@ -300,7 +323,7 @@ export function createPostgresAutomationRepository(
       } satisfies EvaluationAutomationPreviewResponse;
     },
 
-    async listExecutions(automationId, limit) {
+    async listExecutions(projectId, automationId, limit) {
       const result = await pool.query<ExecutionRow>(
         `select
           x.id, x.trace_id, x.span_id, v.name, v.version, x.trigger_source,
@@ -308,15 +331,15 @@ export function createPostgresAutomationRepository(
           x.created_at, x.started_at, x.completed_at
          from evaluation_automation_executions x
          join evaluator_versions v on v.id = x.evaluator_version_id
-         where x.automation_id = $1
+         where x.project_id = $1 and x.automation_id = $2
          order by x.created_at desc, x.id desc
-         limit $2`,
-        [automationId, limit],
+         limit $3`,
+        [projectId, automationId, limit],
       );
       return result.rows.map(mapExecution);
     },
 
-    async retryExecution(executionId) {
+    async retryExecution(projectId, executionId) {
       const result = await pool.query(
         `update evaluation_automation_executions set
           status = 'pending',
@@ -327,8 +350,9 @@ export function createPostgresAutomationRepository(
           started_at = null,
           completed_at = null,
           attempt_count = 0
-         where id = $1 and status in ('failed', 'unscorable')`,
-        [executionId],
+         where id = $1 and project_id = $2
+           and status in ('failed', 'unscorable')`,
+        [executionId, projectId],
       );
       return (result.rowCount ?? 0) > 0;
     },
@@ -553,21 +577,24 @@ function mapExecution(row: ExecutionRow): EvaluationExecutionSummary {
 async function loadAutomationForUpdate(
   client: PoolClient,
   automationId: string,
+  projectId: string,
 ): Promise<{
   id: string;
   evaluator_version_id: string;
   selector: NormalizedAutomationSelector;
+  project_id: string;
 } | null> {
   const result = await client.query<{
     id: string;
     evaluator_version_id: string;
     selector: NormalizedAutomationSelector;
+    project_id: string;
   }>(
-    `select id, evaluator_version_id, selector
+    `select id, evaluator_version_id, selector, project_id
      from evaluation_automations
-     where id = $1
+     where id = $1 and project_id = $2
      for update`,
-    [automationId],
+    [automationId, projectId],
   );
   return result.rows[0] ?? null;
 }
@@ -582,12 +609,18 @@ async function loadMatchingTraces(
     startedBefore: Date;
     limit: number;
   },
+  projectId: string,
 ): Promise<string[]> {
-  const values: unknown[] = [window.startedAfter, window.startedBefore];
+  const values: unknown[] = [
+    window.startedAfter,
+    window.startedBefore,
+    projectId,
+  ];
   const conditions = [
     "t.start_time >= $1",
     "t.start_time < $2",
     "t.ingest_state = 'sealed_complete'",
+    "t.project_id = $3",
   ];
   for (const [column, value] of [
     ["t.app_name", automation.selector.appName],

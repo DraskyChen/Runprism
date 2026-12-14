@@ -1,5 +1,8 @@
+import { DEFAULT_PROJECT_ID } from "@runprism/contracts";
+
 export interface StoredTraceSpan {
   trace_id: string;
+  project_id?: string;
   span_id: string;
   parent_span_id: string | null;
   service_name: string | null;
@@ -21,6 +24,7 @@ export interface StoredTraceSpan {
 
 export interface AggregatedTrace {
   traceId: string;
+  projectId: string;
   sessionId: string | null;
   rootSpanId: string | null;
   appName: string | null;
@@ -64,8 +68,13 @@ export function aggregateTraceSpans(
   spans: StoredTraceSpan[],
   clock: TraceAggregationClock,
 ): AggregatedTrace {
+  const spanIds = new Set(spans.map((span) => span.span_id));
   const root =
-    spans.find((span) => span.span_type === "agent.run") ?? undefined;
+    spans.find((span) => span.span_type === "agent.run") ??
+    spans.find(
+      (span) =>
+        span.parent_span_id === null || !spanIds.has(span.parent_span_id),
+    );
   const llmSpans = spans.filter((span) => span.span_type === "llm.call");
   const toolSpans = spans.filter((span) => span.span_type === "tool.call");
   const firstSpan = spans[0];
@@ -104,6 +113,7 @@ export function aggregateTraceSpans(
 
   return {
     traceId,
+    projectId: root?.project_id ?? firstSpan.project_id ?? DEFAULT_PROJECT_ID,
     sessionId: stringValue(rootAttributes["agent.session.id"]) ?? null,
     rootSpanId: root?.span_id ?? null,
     appName:

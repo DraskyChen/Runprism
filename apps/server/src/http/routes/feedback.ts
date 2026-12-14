@@ -21,20 +21,28 @@ export function registerFeedbackRoute(
     "/api/v1/feedback",
     async (request, reply) => {
       const apiKey = request.headers["x-api-key"];
-      if (
-        !authorizeIngest({
-          authorization: request.headers.authorization,
-          apiKey: typeof apiKey === "string" ? apiKey : apiKey?.[0],
-        })
-      ) {
+      const principal = await authorizeIngest({
+        authorization: request.headers.authorization,
+        apiKey: typeof apiKey === "string" ? apiKey : apiKey?.[0],
+      });
+      if (principal === null) {
         return reply.code(401).send({
           code: "FEEDBACK_UNAUTHORIZED",
           message: "Invalid application credential",
         } satisfies ApiErrorResponse);
       }
+      if (!principal.scopes.includes("ingest")) {
+        return reply.code(403).send({
+          code: "FEEDBACK_SCOPE_REQUIRED",
+          message: "The ingest scope is required",
+        } satisfies ApiErrorResponse);
+      }
 
       try {
-        const result = await feedback.create(request.body);
+        const result = await feedback.create(
+          request.body,
+          principal.projectId,
+        );
         return reply.code(result.created ? 201 : 200).send(result);
       } catch (error) {
         if (error instanceof FeedbackValidationError) {

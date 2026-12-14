@@ -16,120 +16,75 @@ import {
 import type { Pool } from "pg";
 
 import type { HumanPrincipal } from "../../application/auth.js";
-import type { CandidateRepository } from "../../application/candidates.js";
+import type {
+  CandidateRepository,
+  CandidateRepositoryPage,
+} from "../../application/candidates.js";
 
 export function createPostgresCandidateRepository(
   pool: Pool,
 ): CandidateRepository {
   return {
-    async list(startedAfter) {
-      const result = await pool.query<CandidateRow>(
-        `with negative_feedback as (
-           select trace_id, array_agg(distinct type order by type) as feedback_types
-           from feedback
-           where type in ('thumbs_down', 'retry', 'abandon')
-           group by trace_id
-         ),
-         latest_review as (
-           select distinct on (trace_id)
-             trace_id, status, issue_area
-           from trace_reviews
-           order by trace_id, created_at desc, id desc
-         ),
-         evaluation_summary as (
+    async list(query): Promise<CandidateRepositoryPage> {
+      const [countsResult, pageResult] = await Promise.all([
+        pool.query<CandidateCountsRow>(
+          `${CANDIDATE_ROWS_CTE}
            select
-             candidate_trace_id as trace_id,
              count(*) filter (
-               where status = 'failed'
-                 or (status = 'completed' and passed = false)
-             )::integer as evaluation_failure_count,
+               where ${ACTIVE_CANDIDATE_CONDITION}
+             )::integer as active,
              count(*) filter (
-               where status in ('missing', 'unscorable')
-             )::integer as evaluation_blocked_count
-           from evaluation_cases
-           where candidate_trace_id is not null
-           group by candidate_trace_id
-         ),
-         dataset_membership as (
-           select
-             i.source_trace_id as trace_id,
-             count(distinct r.dataset_id)::integer as dataset_count
-           from dataset_items i
-           join dataset_revisions r on r.id = i.dataset_revision_id
-           group by i.source_trace_id
-         ),
-         root_content as (
-           select
-             t.trace_id, s.input_content_ref, s.output_content_ref
-           from traces t
-           join spans s
-             on s.trace_id = t.trace_id and s.span_id = t.root_span_id
-         ),
-         candidate_rows as (
-           select
-             t.trace_id, t.run_name, t.session_id, t.app_name,
-             t.service_version, t.task_type, t.model, t.prompt_version,
-             t.eval_case_id, t.environment, t.run_status, t.duration_ms,
-             t.cost_micros, t.input_tokens, t.output_tokens, t.step_count,
-             t.tool_error_count, t.start_time, t.ingest_state,
-             coalesce(nf.feedback_types, '{}'::text[]) as feedback_types,
-             lr.status as review_status, lr.issue_area as review_issue_area,
-             coalesce(es.evaluation_failure_count, 0)::integer
-               as evaluation_failure_count,
-             coalesce(es.evaluation_blocked_count, 0)::integer
-               as evaluation_blocked_count,
-             coalesce(dm.dataset_count, 0)::integer as dataset_count,
-             (
-               t.ingest_state = 'sealed_complete'
-               and rc.input_content_ref is not null
-               and rc.output_content_ref is not null
-             ) as dataset_eligible,
-             d.created_at as dismissed_at,
-             d.dismissed_by_name,
-             array_remove(array[
-               case when nf.trace_id is not null then 'negative_feedback' end,
-               case when lr.status = 'open' then 'review_open' end,
-               case
-                 when coalesce(t.tool_error_count, 0) > 0
-                   or t.run_status in ('failed', 'timeout', 'partial')
-                 then 'runtime_failure'
-               end,
-               case
-                 when coalesce(es.evaluation_failure_count, 0) > 0
-                 then 'evaluation_failed'
-               end,
-               case
-                 when coalesce(es.evaluation_blocked_count, 0) > 0
-                 then 'evaluation_blocked'
-               end
-             ], null) as reasons
-           from traces t
-           left join negative_feedback nf on nf.trace_id = t.trace_id
-           left join latest_review lr on lr.trace_id = t.trace_id
-           left join evaluation_summary es on es.trace_id = t.trace_id
-           left join dataset_membership dm on dm.trace_id = t.trace_id
-           left join root_content rc on rc.trace_id = t.trace_id
-           left join trace_candidate_dismissals d on d.trace_id = t.trace_id
-           where t.start_time >= $1
-         )
-         select *
-         from candidate_rows
-         where cardinality(reasons) > 0
-         order by dismissed_at nulls first, start_time desc, trace_id desc
-         limit 500`,
-        [startedAfter],
-      );
-      return result.rows.map(mapCandidate);
+               where ${ACTIVE_CANDIDATE_CONDITION}
+                 and 'negative_feedback' = any(reasons)
+             )::integer as negative_feedback,
+             count(*) filter (
+               where ${ACTIVE_CANDIDATE_CONDITION}
+                 and 'review_open' = any(reasons)
+             )::integer as review_open,
+             count(*) filter (
+               where ${ACTIVE_CANDIDATE_CONDITION}
+                 and 'runtime_failure' = any(reasons)
+             )::integer as runtime_failure,
+             count(*) filter (
+               where ${ACTIVE_CANDIDATE_CONDITION}
+                 and 'evaluation_failed' = any(reasons)
+             )::integer as evaluation_failed,
+             count(*) filter (
+               where ${ACTIVE_CANDIDATE_CONDITION}
+                 and 'evaluation_blocked' = any(reasons)
+             )::integer as evaluation_blocked,
+             count(*) filter (
+               where dismissed_at is not null
+             )::integer as dismissed
+           from candidate_rows`,
+          [query.projectId, query.startedAfter],
+        ),
+        candidatePage(pool, query),
+      ]);
+      const hasNextPage = pageResult.rows.length > query.limit;
+      const rows = pageResult.rows.slice(0, query.limit);
+      return {
+        counts: mapCandidateCounts(
+          countsResult.rows[0] ?? emptyCandidateCounts(),
+        ),
+        total: pageResult.total,
+        items: rows.map(mapCandidate),
+        nextCursor:
+          hasNextPage
+            ? candidateCursor(rows.at(-1))
+            : null,
+      };
     },
 
-    async dismiss(traceId, principal, reason, now) {
+    async dismiss(projectId, traceId, principal, reason, now) {
       const result = await pool.query(
         `insert into trace_candidate_dismissals (
-           trace_id, dismissed_by_subject, dismissed_by_name, reason, created_at
+           project_id, trace_id, dismissed_by_subject, dismissed_by_name,
+           reason, created_at
          )
-         select trace_id, $2, $3, $4, $5
+         select project_id, trace_id, $2, $3, $4, $5
          from traces
-         where trace_id = $1
+         where trace_id = $1 and project_id = $6
          on conflict (trace_id) do update set
            dismissed_by_subject = excluded.dismissed_by_subject,
            dismissed_by_name = excluded.dismissed_by_name,
@@ -141,19 +96,219 @@ export function createPostgresCandidateRepository(
           principal.displayName,
           reason,
           now,
+          projectId,
         ],
       );
       return (result.rowCount ?? 0) > 0;
     },
 
-    async restore(traceId) {
+    async restore(projectId, traceId) {
       const result = await pool.query(
         `delete from trace_candidate_dismissals
-         where trace_id = $1`,
-        [traceId],
+         where project_id = $1 and trace_id = $2`,
+        [projectId, traceId],
       );
       return (result.rowCount ?? 0) > 0;
     },
+  };
+}
+
+const ACTIVE_CANDIDATE_CONDITION = `
+  dismissed_at is null
+  and dataset_count = 0
+  and review_status is distinct from 'resolved'
+  and cardinality(reasons) > 0
+`;
+
+const CANDIDATE_ROWS_CTE = `with negative_feedback as (
+  select trace_id, array_agg(distinct type order by type) as feedback_types
+  from feedback
+  where type in ('thumbs_down', 'retry', 'abandon')
+  group by trace_id
+),
+latest_review as (
+  select distinct on (trace_id)
+    trace_id, status, issue_area
+  from trace_reviews
+  order by trace_id, created_at desc, id desc
+),
+evaluation_summary as (
+  select
+    candidate_trace_id as trace_id,
+    count(*) filter (
+      where status = 'failed'
+        or (status = 'completed' and passed = false)
+    )::integer as evaluation_failure_count,
+    count(*) filter (
+      where status in ('missing', 'unscorable')
+    )::integer as evaluation_blocked_count
+  from evaluation_cases
+  where candidate_trace_id is not null
+  group by candidate_trace_id
+),
+dataset_membership as (
+  select
+    i.source_trace_id as trace_id,
+    count(distinct r.dataset_id)::integer as dataset_count
+  from dataset_items i
+  join dataset_revisions r on r.id = i.dataset_revision_id
+  join datasets ds on ds.id = r.dataset_id
+  where ds.project_id = $1
+  group by i.source_trace_id
+),
+root_content as (
+  select
+    t.trace_id, s.input_content_ref, s.output_content_ref
+  from traces t
+  join spans s
+    on s.trace_id = t.trace_id and s.span_id = t.root_span_id
+),
+candidate_rows as (
+  select
+    t.trace_id, t.run_name, t.session_id, t.app_name,
+    t.service_version, t.task_type, t.model, t.prompt_version,
+    t.eval_case_id, t.environment, t.run_status, t.duration_ms,
+    t.cost_micros, t.input_tokens, t.output_tokens, t.step_count,
+    t.tool_error_count, t.start_time, t.ingest_state,
+    coalesce(nf.feedback_types, '{}'::text[]) as feedback_types,
+    lr.status as review_status, lr.issue_area as review_issue_area,
+    coalesce(es.evaluation_failure_count, 0)::integer
+      as evaluation_failure_count,
+    coalesce(es.evaluation_blocked_count, 0)::integer
+      as evaluation_blocked_count,
+    coalesce(dm.dataset_count, 0)::integer as dataset_count,
+    (
+      t.ingest_state = 'sealed_complete'
+      and rc.input_content_ref is not null
+      and rc.output_content_ref is not null
+    ) as dataset_eligible,
+    d.created_at as dismissed_at,
+    d.dismissed_by_name,
+    array_remove(array[
+      case when nf.trace_id is not null then 'negative_feedback' end,
+      case when lr.status = 'open' then 'review_open' end,
+      case
+        when coalesce(t.tool_error_count, 0) > 0
+          or t.run_status in ('failed', 'timeout', 'partial')
+        then 'runtime_failure'
+      end,
+      case
+        when coalesce(es.evaluation_failure_count, 0) > 0
+        then 'evaluation_failed'
+      end,
+      case
+        when coalesce(es.evaluation_blocked_count, 0) > 0
+        then 'evaluation_blocked'
+      end
+    ], null) as reasons
+  from traces t
+  left join negative_feedback nf on nf.trace_id = t.trace_id
+  left join latest_review lr on lr.trace_id = t.trace_id
+  left join evaluation_summary es on es.trace_id = t.trace_id
+  left join dataset_membership dm on dm.trace_id = t.trace_id
+  left join root_content rc on rc.trace_id = t.trace_id
+  left join trace_candidate_dismissals d
+    on d.trace_id = t.trace_id and d.project_id = t.project_id
+  where t.project_id = $1 and t.start_time >= $2
+)`;
+
+async function candidatePage(
+  pool: Pool,
+  query: Parameters<CandidateRepository["list"]>[0],
+): Promise<{ rows: CandidateRow[]; total: number }> {
+  const values: unknown[] = [query.projectId, query.startedAfter];
+  const conditions: string[] = [];
+  if (query.filter === "dismissed") {
+    conditions.push("dismissed_at is not null");
+  } else if (query.filter === "active") {
+    conditions.push(ACTIVE_CANDIDATE_CONDITION);
+  } else {
+    values.push(query.filter);
+    conditions.push(
+      `${ACTIVE_CANDIDATE_CONDITION}
+       and $${values.length} = any(reasons)`,
+    );
+  }
+  if (query.search !== undefined) {
+    values.push(`%${query.search}%`);
+    const search = `$${values.length}`;
+    conditions.push(`(
+      coalesce(run_name, '') ilike ${search}
+      or coalesce(app_name, '') ilike ${search}
+      or coalesce(prompt_version, '') ilike ${search}
+      or coalesce(environment, '') ilike ${search}
+      or trace_id ilike ${search}
+    )`);
+  }
+  const filteredWhere = conditions.join(" and ");
+  if (query.cursor !== undefined) {
+    values.push(query.cursor.startedAt, query.cursor.traceId);
+    conditions.push(
+      `(start_time, trace_id) < ($${values.length - 1}, $${values.length})`,
+    );
+  }
+  values.push(query.limit + 1);
+  const [page, total] = await Promise.all([
+    pool.query<CandidateRow>(
+      `${CANDIDATE_ROWS_CTE}
+       select *
+       from candidate_rows
+       where ${conditions.join(" and ")}
+       order by start_time desc, trace_id desc
+       limit $${values.length}`,
+      values,
+    ),
+    pool.query<{ total: number }>(
+      `${CANDIDATE_ROWS_CTE}
+       select count(*)::integer as total
+       from candidate_rows
+       where ${filteredWhere}`,
+      values.slice(0, values.length - 1 - (query.cursor === undefined ? 0 : 2)),
+    ),
+  ]);
+  return { rows: page.rows, total: total.rows[0]?.total ?? 0 };
+}
+
+function candidateCursor(row: CandidateRow | undefined) {
+  return row?.start_time === null || row?.start_time === undefined
+    ? null
+    : {
+        startedAt: row.start_time.toISOString(),
+        traceId: row.trace_id,
+      };
+}
+
+interface CandidateCountsRow {
+  active: number;
+  negative_feedback: number;
+  review_open: number;
+  runtime_failure: number;
+  evaluation_failed: number;
+  evaluation_blocked: number;
+  dismissed: number;
+}
+
+function emptyCandidateCounts(): CandidateCountsRow {
+  return {
+    active: 0,
+    negative_feedback: 0,
+    review_open: 0,
+    runtime_failure: 0,
+    evaluation_failed: 0,
+    evaluation_blocked: 0,
+    dismissed: 0,
+  };
+}
+
+function mapCandidateCounts(row: CandidateCountsRow) {
+  return {
+    active: row.active,
+    negativeFeedback: row.negative_feedback,
+    reviewOpen: row.review_open,
+    runtimeFailure: row.runtime_failure,
+    evaluationFailed: row.evaluation_failed,
+    evaluationBlocked: row.evaluation_blocked,
+    dismissed: row.dismissed,
   };
 }
 

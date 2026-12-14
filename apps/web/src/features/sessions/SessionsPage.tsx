@@ -27,6 +27,7 @@ import {
   type SessionTimeRange,
 } from "./api.js";
 import { useI18n } from "../../i18n.js";
+import { withProjectContext } from "../../shared/console-url.js";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -458,7 +459,9 @@ export function SessionsPage({
                           className="session-table-name"
                         >
                           <a
-                            href={`/console?view=session&sessionId=${encodeURIComponent(session.sessionId)}`}
+                            href={withProjectContext(
+                              `/console?view=session&sessionId=${encodeURIComponent(session.sessionId)}`,
+                            )}
                             onClick={(event) => {
                               if (
                                 event.button !== 0 ||

@@ -26,7 +26,7 @@ export function registerAutomationRoutes(
     if (principal === null) {
       return;
     }
-    return automations.list();
+    return automations.list(request.projectId);
   });
 
   app.post<{ Body: EvaluationAutomationCreateRequest }>(
@@ -44,7 +44,13 @@ export function registerAutomationRoutes(
       try {
         return reply
           .code(201)
-          .send(await automations.upsert(principal, request.body));
+          .send(
+            await automations.upsert(
+              principal,
+              request.body,
+              request.projectId,
+            ),
+          );
       } catch (error) {
         return sendAutomationError(reply, error);
       }
@@ -71,6 +77,7 @@ export function registerAutomationRoutes(
           principal,
           request.params.automationId,
           request.body?.enabled as boolean,
+          request.projectId,
         );
       } catch (error) {
         return sendAutomationError(reply, error);
@@ -91,7 +98,11 @@ export function registerAutomationRoutes(
         return;
       }
       try {
-        return await automations.preview(principal, request.body);
+        return await automations.preview(
+          principal,
+          request.body,
+          request.projectId,
+        );
       } catch (error) {
         return sendAutomationError(reply, error);
       }
@@ -114,6 +125,7 @@ export function registerAutomationRoutes(
           request.query.limit === undefined
             ? 50
             : Number(request.query.limit),
+          request.projectId,
         );
       } catch (error) {
         return sendAutomationError(reply, error);
@@ -131,6 +143,7 @@ export function registerAutomationRoutes(
       try {
         return await automations.listDeepReviewRules(
           request.query.sourceAutomationId,
+          request.projectId,
         );
       } catch (error) {
         return sendAutomationError(reply, error);
@@ -157,6 +170,7 @@ export function registerAutomationRoutes(
             await automations.createDeepReviewRule(
               principal,
               request.body,
+              request.projectId,
             ),
           );
       } catch (error) {
@@ -181,6 +195,7 @@ export function registerAutomationRoutes(
         await automations.deleteDeepReviewRule(
           principal,
           request.params.ruleId,
+          request.projectId,
         );
         return reply.code(204).send();
       } catch (error) {
@@ -205,6 +220,7 @@ export function registerAutomationRoutes(
         await automations.retryExecution(
           principal,
           request.params.executionId,
+          request.projectId,
         );
         return reply.code(204).send();
       } catch (error) {
@@ -233,6 +249,7 @@ export function registerAutomationRoutes(
           principal,
           request.params.automationId,
           request.body ?? {},
+          request.projectId,
         );
       } catch (error) {
         return sendAutomationError(reply, error);

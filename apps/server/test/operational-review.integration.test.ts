@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import {
+  DEFAULT_PROJECT_ID,
+  type DatasetRevisionDetail,
+} from "@runprism/contracts";
 import { metricBucketStart } from "@runprism/metrics";
-import type { DatasetRevisionDetail } from "@runprism/contracts";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import {
@@ -76,7 +79,10 @@ describe.skipIf(!enabled)("operational review integration", () => {
       )`,
       [contentId, `integration/${contentId}.txt`, new Date(Date.now() - 1000)],
     );
-    await createPostgresMetricsRollupStore(pool).rebuildBucket(metricBucket);
+    await createPostgresMetricsRollupStore(pool).rebuildBucket(
+      DEFAULT_PROJECT_ID,
+      metricBucket,
+    );
 
     const dependencies = await createServerDependencies({
       pool,
@@ -274,12 +280,12 @@ describe.skipIf(!enabled)("operational review integration", () => {
       }
       await pool.query(
         `delete from trace_metrics_hourly
-         where bucket_start = $1 and app_name = 'integration-app'`,
-        [metricBucket],
+         where project_id = $1 and bucket_start = $2 and app_name = 'integration-app'`,
+        [DEFAULT_PROJECT_ID, metricBucket],
       );
       await pool.query(
-        "delete from trace_metric_rollup_jobs where bucket_start = $1",
-        [metricBucket],
+        "delete from trace_metric_rollup_jobs where project_id = $1 and bucket_start = $2",
+        [DEFAULT_PROJECT_ID, metricBucket],
       );
       await pool.end();
     }

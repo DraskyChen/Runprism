@@ -23,6 +23,7 @@ import {
   type ContentService,
 } from "./content.js";
 import type { HumanPrincipal } from "./auth.js";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
 
 export interface DatasetTraceSnapshot {
   traceId: string;
@@ -96,27 +97,44 @@ export interface DatasetRevisionSnapshot {
 }
 
 export interface DatasetRepository {
-  list(): Promise<DatasetSummary[]>;
-  get(datasetId: string): Promise<DatasetDetail | null>;
+  list(projectId: string): Promise<DatasetSummary[]>;
+  get(projectId: string, datasetId: string): Promise<DatasetDetail | null>;
   getRevision(
+    projectId: string,
     datasetId: string,
     revisionId: string,
   ): Promise<DatasetRevisionDetail | null>;
+  getRevisionForProject(
+    projectId: string,
+    datasetId: string,
+    revisionId: string,
+  ): Promise<DatasetRevisionDetail | null>;
+  hasRevisionForProject(
+    projectId: string,
+    revisionId: string,
+  ): Promise<boolean>;
   getRevisionSnapshot(
+    projectId: string,
     datasetId: string,
     revisionId: string,
   ): Promise<DatasetRevisionSnapshot | null>;
   create(
+    projectId: string,
     principal: HumanPrincipal,
     input: NormalizedDatasetCreate,
   ): Promise<DatasetSummary>;
-  loadTraceSnapshots(traceIds: string[]): Promise<DatasetTraceSnapshot[]>;
+  loadTraceSnapshots(
+    projectId: string,
+    traceIds: string[],
+  ): Promise<DatasetTraceSnapshot[]>;
   createRevision(
+    projectId: string,
     datasetId: string,
     principal: HumanPrincipal,
     input: NormalizedDatasetRevision,
   ): Promise<DatasetRevisionDetail>;
   createNewWithRevision(
+    projectId: string,
     principal: HumanPrincipal,
     dataset: NormalizedDatasetCreate,
     input: NormalizedDatasetRevision,
@@ -124,29 +142,43 @@ export interface DatasetRepository {
 }
 
 export interface DatasetService {
-  list(): Promise<DatasetSummary[]>;
-  get(datasetId: string): Promise<DatasetDetail | null>;
+  list(projectId?: string): Promise<DatasetSummary[]>;
+  get(datasetId: string, projectId?: string): Promise<DatasetDetail | null>;
   getRevision(
     datasetId: string,
     revisionId: string,
+    projectId?: string,
   ): Promise<DatasetRevisionDetail | null>;
+  getRevisionForProject(
+    projectId: string,
+    datasetId: string,
+    revisionId: string,
+  ): Promise<DatasetRevisionDetail | null>;
+  hasRevisionForProject(
+    projectId: string,
+    revisionId: string,
+  ): Promise<boolean>;
   compareRevisions(
     datasetId: string,
     baselineRevisionId: string,
     candidateRevisionId: string,
+    projectId?: string,
   ): Promise<DatasetRevisionDiff | null>;
   create(
     principal: HumanPrincipal,
     input: DatasetCreateRequest,
+    projectId?: string,
   ): Promise<DatasetSummary>;
   createRevision(
     datasetId: string,
     principal: HumanPrincipal,
     input: DatasetRevisionCreateRequest,
+    projectId?: string,
   ): Promise<DatasetRevisionDetail>;
   importRevision(
     principal: HumanPrincipal,
     input: DatasetRevisionImportRequest,
+    projectId?: string,
   ): Promise<DatasetRevisionDetail>;
 }
 
@@ -209,6 +241,7 @@ export function createDatasetService(
 ): DatasetService {
   const contentRetentionDays = options.contentRetentionDays ?? 180;
   const prepareAndPersistRevision = async (
+    projectId: string,
     principal: HumanPrincipal,
     normalized: NormalizedRevisionInput,
     baseRevision: DatasetRevisionDetail | null,
@@ -226,6 +259,7 @@ export function createDatasetService(
       traceDrafts.length === 0
         ? []
         : await repository.loadTraceSnapshots(
+            projectId,
             traceDrafts.map((item) => item.traceId as string),
           );
     const snapshotByTraceId = new Map(
@@ -382,7 +416,7 @@ export function createDatasetService(
               redactionRuleVersion: DATASET_CONTENT_RULE_VERSION,
               body: Buffer.from(draft.expectedOutput, "utf8"),
             },
-            { retentionDays: contentRetentionDays },
+            { retentionDays: contentRetentionDays, projectId },
           );
         }
         copiedContentIds.push(
@@ -439,28 +473,55 @@ export function createDatasetService(
     }
   };
   return {
-    list() {
-      return repository.list();
+    list(projectId = DEFAULT_PROJECT_ID) {
+      return repository.list(projectId);
     },
 
-    get(datasetId) {
+    get(datasetId, projectId = DEFAULT_PROJECT_ID) {
       if (!UUID_PATTERN.test(datasetId)) {
         return Promise.resolve(null);
       }
-      return repository.get(datasetId);
+      return repository.get(projectId, datasetId);
     },
 
-    getRevision(datasetId, revisionId) {
+    getRevision(
+      datasetId,
+      revisionId,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       if (!UUID_PATTERN.test(datasetId) || !UUID_PATTERN.test(revisionId)) {
         return Promise.resolve(null);
       }
-      return repository.getRevision(datasetId, revisionId);
+      return repository.getRevision(projectId, datasetId, revisionId);
+    },
+
+    getRevisionForProject(projectId, datasetId, revisionId) {
+      if (
+        !UUID_PATTERN.test(projectId) ||
+        !UUID_PATTERN.test(datasetId) ||
+        !UUID_PATTERN.test(revisionId)
+      ) {
+        return Promise.resolve(null);
+      }
+      return repository.getRevisionForProject(
+        projectId,
+        datasetId,
+        revisionId,
+      );
+    },
+
+    hasRevisionForProject(projectId, revisionId) {
+      if (!UUID_PATTERN.test(projectId) || !UUID_PATTERN.test(revisionId)) {
+        return Promise.resolve(false);
+      }
+      return repository.hasRevisionForProject(projectId, revisionId);
     },
 
     async compareRevisions(
       datasetId,
       baselineRevisionId,
       candidateRevisionId,
+      projectId = DEFAULT_PROJECT_ID,
     ) {
       if (
         !UUID_PATTERN.test(datasetId) ||
@@ -475,8 +536,16 @@ export function createDatasetService(
         );
       }
       const [baseline, candidate] = await Promise.all([
-        repository.getRevisionSnapshot(datasetId, baselineRevisionId),
-        repository.getRevisionSnapshot(datasetId, candidateRevisionId),
+        repository.getRevisionSnapshot(
+          projectId,
+          datasetId,
+          baselineRevisionId,
+        ),
+        repository.getRevisionSnapshot(
+          projectId,
+          datasetId,
+          candidateRevisionId,
+        ),
       ]);
       if (baseline === null || candidate === null) {
         return null;
@@ -484,16 +553,25 @@ export function createDatasetService(
       return compareDatasetRevisionSnapshots(datasetId, baseline, candidate);
     },
 
-    create(principal, input) {
-      return repository.create(principal, normalizeDatasetCreate(input));
+    create(principal, input, projectId = DEFAULT_PROJECT_ID) {
+      return repository.create(
+        projectId,
+        principal,
+        normalizeDatasetCreate(input),
+      );
     },
 
-    async createRevision(datasetId, principal, input) {
+    async createRevision(
+      datasetId,
+      principal,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       if (!UUID_PATTERN.test(datasetId)) {
         throw new DatasetNotFoundError();
       }
       const normalized = normalizeRevisionInput(input);
-      const dataset = await repository.get(datasetId);
+      const dataset = await repository.get(projectId, datasetId);
       if (dataset === null) {
         throw new DatasetNotFoundError();
       }
@@ -502,6 +580,7 @@ export function createDatasetService(
         normalized.baseRevisionId === null
           ? null
           : await repository.getRevision(
+              projectId,
               datasetId,
               normalized.baseRevisionId,
             );
@@ -523,6 +602,7 @@ export function createDatasetService(
         traceDrafts.length === 0
           ? []
           : await repository.loadTraceSnapshots(
+              projectId,
               traceDrafts.map((item) => item.traceId as string),
             );
       const snapshotByTraceId = new Map(
@@ -686,7 +766,7 @@ export function createDatasetService(
                 redactionRuleVersion: DATASET_CONTENT_RULE_VERSION,
                 body: Buffer.from(draft.expectedOutput, "utf8"),
               },
-              { retentionDays: contentRetentionDays },
+              { retentionDays: contentRetentionDays, projectId },
             );
           }
           copiedContentIds.push(
@@ -733,7 +813,7 @@ export function createDatasetService(
       }
 
       try {
-        return await repository.createRevision(datasetId, principal, {
+        return await repository.createRevision(projectId, datasetId, principal, {
           note: normalized.note,
           items,
         });
@@ -743,16 +823,22 @@ export function createDatasetService(
       }
     },
 
-    async importRevision(principal, input) {
+    async importRevision(
+      principal,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const normalized = normalizeImportInput(input);
       const target = normalized.target;
       if (target.kind === "new") {
         return prepareAndPersistRevision(
+          projectId,
           principal,
           normalized.revision,
           null,
           (revision) =>
             repository.createNewWithRevision(
+              projectId,
               principal,
               target.dataset,
               revision,
@@ -761,7 +847,7 @@ export function createDatasetService(
       }
 
       const datasetId = target.datasetId;
-      const dataset = await repository.get(datasetId);
+      const dataset = await repository.get(projectId, datasetId);
       if (dataset === null) {
         throw new DatasetNotFoundError();
       }
@@ -769,6 +855,7 @@ export function createDatasetService(
         normalized.revision.baseRevisionId === null
           ? null
           : await repository.getRevision(
+              projectId,
               datasetId,
               normalized.revision.baseRevisionId,
             );
@@ -781,11 +868,17 @@ export function createDatasetService(
         );
       }
       return prepareAndPersistRevision(
+        projectId,
         principal,
         normalized.revision,
         baseRevision,
         (revision) =>
-          repository.createRevision(datasetId, principal, revision),
+          repository.createRevision(
+            projectId,
+            datasetId,
+            principal,
+            revision,
+          ),
       );
     },
   };

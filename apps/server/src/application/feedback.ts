@@ -5,17 +5,25 @@ import type {
   FeedbackWriteResponse,
 } from "@runprism/contracts";
 
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
 export interface FeedbackCreateResult {
   feedback: FeedbackItem;
   created: boolean;
 }
 
 export interface FeedbackRepository {
-  create(input: NormalizedFeedback): Promise<FeedbackCreateResult>;
+  create(
+    input: NormalizedFeedback,
+    projectId: string,
+  ): Promise<FeedbackCreateResult>;
 }
 
 export interface FeedbackService {
-  create(input: FeedbackWriteRequest): Promise<FeedbackWriteResponse>;
+  create(
+    input: FeedbackWriteRequest,
+    projectId?: string,
+  ): Promise<FeedbackWriteResponse>;
 }
 
 export interface NormalizedFeedback {
@@ -60,8 +68,11 @@ export function createFeedbackService(
   repository: FeedbackRepository,
 ): FeedbackService {
   return {
-    async create(input) {
-      return repository.create(normalizeFeedback(input));
+    async create(input, projectId) {
+      return repository.create(
+        normalizeFeedback(input),
+        projectId ?? DEFAULT_PROJECT_ID,
+      );
     },
   };
 }

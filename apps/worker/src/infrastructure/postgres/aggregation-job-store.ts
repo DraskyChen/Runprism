@@ -80,13 +80,15 @@ function createTransaction(client: PoolClient): AggregationTransaction {
     async loadSpans(traceId): Promise<StoredTraceSpan[]> {
       const result = await client.query<StoredTraceSpan>(
         `select
-          trace_id, span_id, parent_span_id, service_name, service_version,
-          environment, span_type, name, start_time, end_time, duration_ms,
-          status, resource_attributes, attributes, input_tokens, output_tokens,
-          cached_input_tokens, cost_micros
-        from spans
-        where trace_id = $1
-        order by start_time asc, span_id asc`,
+          s.trace_id, o.project_id, s.span_id, s.parent_span_id,
+          s.service_name, s.service_version,
+          s.environment, s.span_type, s.name, s.start_time, s.end_time,
+          s.duration_ms, s.status, s.resource_attributes, s.attributes,
+          s.input_tokens, s.output_tokens, s.cached_input_tokens, s.cost_micros
+        from spans s
+        join trace_ownership o on o.trace_id = s.trace_id
+        where s.trace_id = $1
+        order by s.start_time asc, s.span_id asc`,
         [traceId],
       );
       return result.rows;
@@ -103,7 +105,7 @@ function createTransaction(client: PoolClient): AggregationTransaction {
       );
       await client.query(
         `insert into traces (
-          trace_id, session_id, root_span_id, app_name, run_name, service_name,
+          trace_id, project_id, session_id, root_span_id, app_name, run_name, service_name,
           service_version, environment, task_type, prompt_version,
           eval_case_id, model, run_status, stop_reason, first_span_at,
           last_span_at, start_time, end_time, root_ended_at, duration_ms,
@@ -111,12 +113,13 @@ function createTransaction(client: PoolClient): AggregationTransaction {
           input_tokens, output_tokens, cost_micros, currency, completeness,
           ingest_state, sealed_at, aggregation_revision
         ) values (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-          $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28,
-          $29, $30, $31, 1
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+          $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
+          $28, $29, $30, $31, $32, 1
         )
         on conflict (trace_id) do update set
           session_id = excluded.session_id,
+          project_id = excluded.project_id,
           root_span_id = excluded.root_span_id,
           app_name = excluded.app_name,
           run_name = excluded.run_name,
@@ -158,15 +161,15 @@ function createTransaction(client: PoolClient): AggregationTransaction {
       for (const bucket of affectedBuckets) {
         await client.query(
           `insert into trace_metric_rollup_jobs (
-            bucket_start, state, requested_at
-          ) values ($1, 'pending', now())
-          on conflict (bucket_start) do update set
+            project_id, bucket_start, state, requested_at
+          ) values ($1, $2, 'pending', now())
+          on conflict (project_id, bucket_start) do update set
             state = 'pending',
             requested_at = now(),
             completed_at = null,
             attempt_count = 0,
             last_error = null`,
-          [new Date(bucket)],
+          [trace.projectId, new Date(bucket)],
         );
       }
     },
@@ -289,6 +292,7 @@ function numberValue(value: string | null): number {
 function traceValues(trace: AggregatedTrace): unknown[] {
   return [
     trace.traceId,
+    trace.projectId,
     trace.sessionId,
     trace.rootSpanId,
     trace.appName,

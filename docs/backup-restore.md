@@ -45,9 +45,35 @@ drill.
 
 ## Remaining Production Work
 
-- Measure backup duration and restore/RTO against a warmed 30-day database.
 - Define and automate backup scheduling, retention, deletion approval, and
   offsite encrypted replication.
 - Measure the recovery point objective using real ingestion traffic.
 - Run a restore drill against an isolated copy of the production deployment.
 - Document the operational approval and access procedure for restore.
+
+## 9M-Span Drill
+
+On 2026-12-11 a disposable 30-day dataset with 900,000 traces and 9,000,000
+spans was dumped and restored:
+
+| Measurement | Result |
+| --- | ---: |
+| Source database size | 7.33 GB |
+| Compressed database dump | 269 MB |
+| Database backup | 54.8 s |
+| Single-threaded database restore | 149.4 s |
+| Restored database size | 6.93 GB |
+| Restored rows | 900,000 traces / 9,000,000 spans |
+
+Checksums and the archive table of contents were verified before restore.
+The temporary database and dump were removed after the drill.
+
+For scheduling, run `pnpm backup` and then:
+
+```bash
+CONFIRM_PRUNE=yes KEEP_LATEST=14 sh infra/backup/prune.sh
+```
+
+The prune script refuses to run without the confirmation variable and retains
+incomplete snapshots. A production RPO number cannot be set until the schedule
+and offsite target are assigned.

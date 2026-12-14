@@ -8,7 +8,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   CandidateReason,
@@ -28,6 +28,7 @@ import {
   formatTime,
 } from "../traces/TracePrimitives.js";
 import { useI18n, type TranslationKey } from "../../i18n.js";
+import { withProjectContext } from "../../shared/console-url.js";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -88,27 +89,45 @@ export function CandidatesPage({
     Set<string>
   >(() => new Set());
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [actionTraceId, setActionTraceId] = useState<string | null>(null);
   const [datasetTrace, setDatasetTrace] =
     useState<TraceCandidate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const requestGeneration = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const generation = ++requestGeneration.current;
     setLoading(true);
     try {
-      setData(await fetchCandidates());
-      setError(null);
+      const page = await fetchCandidates({
+        filter,
+        search,
+        limit: 50,
+      });
+      if (generation === requestGeneration.current) {
+        setData(page);
+        setError(null);
+      }
     } catch (loadError) {
-      setError(message(loadError, "Unable to load candidate traces"));
+      if (generation === requestGeneration.current) {
+        setError(message(loadError, "Unable to load candidate traces"));
+      }
     } finally {
-      setLoading(false);
+      if (generation === requestGeneration.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [filter, search]);
 
   useEffect(() => {
-    void load();
-  }, []);
+    const timeout = window.setTimeout(
+      () => void load(),
+      search.trim() === "" ? 0 : 250,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [load, search]);
 
   useEffect(() => {
     setSelectedCandidateIds(new Set());
@@ -132,11 +151,40 @@ export function CandidatesPage({
     }
   };
 
-  const items = (data?.items ?? []).filter(
-    (candidate) =>
-      matchesFilter(candidate, filter) &&
-      matchesCandidateSearch(candidate, search),
-  );
+  const loadMore = async () => {
+    if (data?.nextCursor === null || data === null || loadingMore) {
+      return;
+    }
+    const generation = requestGeneration.current;
+    setLoadingMore(true);
+    try {
+      const page = await fetchCandidates({
+        filter,
+        search,
+        cursor: data.nextCursor,
+        limit: 50,
+      });
+      if (generation === requestGeneration.current) {
+        setData((current) =>
+          current === null
+            ? page
+            : {
+                ...page,
+                items: [...current.items, ...page.items],
+              },
+        );
+        setError(null);
+      }
+    } catch (loadError) {
+      if (generation === requestGeneration.current) {
+        setError(message(loadError, "Unable to load more candidate traces"));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const items = data?.items ?? [];
   const selectedCandidates = items.filter((candidate) =>
     selectedCandidateIds.has(candidate.traceId),
   );
@@ -294,9 +342,11 @@ export function CandidatesPage({
             ? `${t("candidates.selectedCount", {
                 count: selectedCandidates.length,
               })} · ${t("candidates.resultCount", {
-                count: items.length,
+                count: data?.total ?? 0,
               })}`
-            : t("candidates.resultCount", { count: items.length })}
+            : t("candidates.resultCount", {
+                count: data?.total ?? 0,
+              })}
         </span>
       </div>
         <CollapsibleContent className="candidate-filter-panel">
@@ -381,7 +431,9 @@ export function CandidatesPage({
                       className="candidate-table-name"
                     >
                       <a
-                        href={`/console?view=traces&traceId=${encodeURIComponent(candidate.traceId)}`}
+                        href={withProjectContext(
+                          `/console?view=traces&traceId=${encodeURIComponent(candidate.traceId)}`,
+                        )}
                         onClick={(event) => {
                           if (
                             event.button !== 0 ||
@@ -520,6 +572,9 @@ export function CandidatesPage({
             totalItems={items.length}
             onPageChange={pagination.setPageIndex}
             onPageSizeChange={pagination.setPageSize}
+            hasMore={(data?.nextCursor ?? null) !== null}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
           />
           </>
         )}
@@ -542,37 +597,6 @@ export function CandidatesPage({
       )}
     </div>
   );
-}
-
-function matchesFilter(
-  candidate: TraceCandidate,
-  filter: CandidateFilter,
-): boolean {
-  if (filter === "dismissed") {
-    return candidate.dismissedAt !== null;
-  }
-  if (candidate.dismissedAt !== null) {
-    return false;
-  }
-  return filter === "active" || candidate.reasons.includes(filter);
-}
-
-function matchesCandidateSearch(
-  candidate: TraceCandidate,
-  search: string,
-): boolean {
-  const query = search.trim().toLowerCase();
-  if (query === "") {
-    return true;
-  }
-  return [
-    candidate.runName,
-    candidate.appName,
-    candidate.promptVersion,
-    candidate.environment,
-  ]
-    .filter((value): value is string => value !== null)
-    .some((value) => value.toLowerCase().includes(query));
 }
 
 function reasonLabel(

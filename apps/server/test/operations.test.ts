@@ -40,7 +40,10 @@ describe("operations service", () => {
       windowHours: 24,
       generatedAt: "2026-11-21T12:00:00.000Z",
     });
-    expect(ingestHealth).toHaveBeenCalledWith(24);
+    expect(ingestHealth).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
+      24,
+    );
   });
 
   it("rejects windows outside one week", async () => {

@@ -7,7 +7,7 @@ export function createPostgresOperationsRepository(
   pool: Pool,
 ): OperationsRepository {
   return {
-    async ingestHealth(windowHours): Promise<IngestHealthResponse> {
+    async ingestHealth(projectId, windowHours): Promise<IngestHealthResponse> {
       const since = new Date(Date.now() - windowHours * 60 * 60 * 1000);
       const [batches, rejects, aggregation, content] = await Promise.all([
         pool.query<BatchSummaryRow>(
@@ -22,17 +22,17 @@ export function createPostgresOperationsRepository(
             coalesce(sum(accepted_count), 0)::bigint as accepted_spans,
             coalesce(sum(rejected_count), 0)::bigint as rejected_spans
           from ingest_batches
-          where received_at >= $1`,
-          [since],
+          where project_id = $1 and received_at >= $2`,
+          [projectId, since],
         ),
         pool.query<ReasonCountRow>(
           `select reason, count(*)::int as count
            from ingest_rejects
-           where created_at >= $1
+           where project_id = $1 and created_at >= $2
            group by reason
            order by count desc, reason asc
            limit 20`,
-          [since],
+          [projectId, since],
         ),
         pool.query<AggregationRow>(
           `select
@@ -40,7 +40,9 @@ export function createPostgresOperationsRepository(
             count(*) filter (where state = 'processing')::int as processing,
             count(*) filter (where state = 'failed')::int as failed,
             min(requested_at) filter (where state = 'pending') as oldest_pending_at
-           from trace_aggregation_jobs`,
+           from trace_aggregation_jobs
+           where project_id = $1`,
+          [projectId],
         ),
         pool.query<ContentSummaryRow>(
           `select
@@ -49,7 +51,9 @@ export function createPostgresOperationsRepository(
             count(*) filter (
               where status not in ('available', 'expired')
             )::int as unavailable
-           from content_objects`,
+           from content_objects
+           where project_id = $1`,
+          [projectId],
         ),
       ]);
 

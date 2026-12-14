@@ -1,6 +1,11 @@
 import pg from "pg";
 
 import { createTraceAggregationWorker } from "./application/aggregate-trace-job.js";
+import { createAlertEvaluationWorker } from "./application/alert-evaluation.js";
+import {
+  createAlertNotificationWorker,
+  createFeishuSender,
+} from "./application/alert-notification.js";
 import { createContentRetentionWorker } from "./application/content-retention.js";
 import { createEvaluationWorker } from "./application/evaluate-rule-run.js";
 import { createMetricsRollupWorker } from "./application/metrics-rollup.js";
@@ -8,10 +13,15 @@ import { createOnlineEvaluationWorker } from "./application/online-evaluation.js
 import { loadWorkerConfig } from "./config.js";
 import { createDeepSeekJudgeClient } from "./infrastructure/deepseek/judge-client.js";
 import { createPostgresAggregationJobStore } from "./infrastructure/postgres/aggregation-job-store.js";
+import {
+  createPostgresAlertEvaluationStore,
+  createPostgresAlertNotificationStore,
+} from "./infrastructure/postgres/alert-store.js";
 import { createPostgresContentRetentionRepository } from "./infrastructure/postgres/content-retention-repository.js";
 import { createPostgresEvaluationWorkerStore } from "./infrastructure/postgres/evaluation-worker-store.js";
 import { createPostgresMetricsRollupStore } from "./infrastructure/postgres/metrics-rollup-store.js";
 import { createPostgresOnlineEvaluationStore } from "./infrastructure/postgres/online-evaluation-store.js";
+import { syncPricingFile } from "./infrastructure/postgres/pricing-sync.js";
 import { createMinioContentDeleter } from "./infrastructure/minio/content-deleter.js";
 import { createObjectTextReader } from "./infrastructure/minio/object-reader.js";
 import { createObjectTextWriter } from "./infrastructure/minio/object-writer.js";
@@ -21,6 +31,7 @@ const pool = new pg.Pool({
   connectionString: config.databaseUrl,
   max: config.databasePoolSize,
 });
+const syncedPrices = await syncPricingFile(pool, config.pricingFile);
 const jobStore = createPostgresAggregationJobStore(pool);
 const worker = createTraceAggregationWorker(jobStore, {
   rootSealGraceMs: config.rootSealGraceMs,
@@ -34,11 +45,11 @@ const metricsRollup = createMetricsRollupWorker(
   createPostgresMetricsRollupStore(pool),
 );
 const judgeClient =
-  config.evaluationJudgeEnabled && config.deepseek.apiKey !== null
+  config.evaluationJudgeEnabled && config.judge.apiKey !== null
     ? createDeepSeekJudgeClient({
-        apiKey: config.deepseek.apiKey,
-        baseUrl: config.deepseek.baseUrl,
-        timeoutMs: config.deepseek.timeoutMs,
+        apiKey: config.judge.apiKey,
+        baseUrl: config.judge.baseUrl,
+        timeoutMs: config.judge.timeoutMs,
       })
     : undefined;
 const evaluationWorker = createEvaluationWorker(
@@ -47,6 +58,7 @@ const evaluationWorker = createEvaluationWorker(
     createObjectTextReader(config.content),
     createObjectTextWriter(config.content),
     config.judgeContentRetentionDays,
+    config.judge.provider,
   ),
   {
     ...(judgeClient === undefined ? {} : { judgeClient }),
@@ -58,25 +70,45 @@ const onlineEvaluationWorker = createOnlineEvaluationWorker(
     createObjectTextReader(config.content),
     createObjectTextWriter(config.content),
     config.judgeContentRetentionDays,
+    config.judge.provider,
   ),
   judgeClient === undefined ? {} : { judgeClient },
+);
+const alertEvaluationWorker = createAlertEvaluationWorker(
+  createPostgresAlertEvaluationStore(pool),
+  { intervalMs: config.alertEvaluationIntervalMs },
+);
+const alertNotificationWorker = createAlertNotificationWorker(
+  createPostgresAlertNotificationStore(pool),
+  createFeishuSender(),
+  {
+    encryptionKey: config.alertEncryptionKey,
+    publicBaseUrl: config.publicBaseUrl,
+  },
 );
 let stopping = false;
 let nextContentCleanupAt = 0;
 
 async function run(): Promise<void> {
-  process.stdout.write("Runprism worker connected and waiting for jobs.\n");
+  process.stdout.write(
+    `Runprism worker connected, synced ${syncedPrices} price rows, and is waiting for jobs.\n`,
+  );
   while (!stopping) {
     try {
       const processed = await worker.processNextJob();
       const metricsProcessed = await metricsRollup.processNextJob();
       const evaluationProcessed = await evaluationWorker.processNextRun();
       const onlineProcessed = await onlineEvaluationWorker.processNextJob();
+      const alertProcessed = await alertEvaluationWorker.processNextRule();
+      const notificationProcessed =
+        await alertNotificationWorker.processNextNotification();
       if (
         !processed &&
         !metricsProcessed &&
         !evaluationProcessed &&
-        !onlineProcessed
+        !onlineProcessed &&
+        !alertProcessed &&
+        !notificationProcessed
       ) {
         if (Date.now() >= nextContentCleanupAt) {
           const result = await contentRetention.runOnce();
@@ -93,7 +125,9 @@ async function run(): Promise<void> {
         !processed &&
         !metricsProcessed &&
         !evaluationProcessed &&
-        !onlineProcessed
+        !onlineProcessed &&
+        !alertProcessed &&
+        !notificationProcessed
       ) {
         await sleep(config.pollIntervalMs);
       }

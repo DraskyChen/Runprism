@@ -1,4 +1,5 @@
 import type {
+  HumanReviewJudgmentRequest,
   ReviewIssueArea,
   ReviewItem,
   ReviewStatus,
@@ -6,9 +7,11 @@ import type {
 } from "@runprism/contracts";
 
 import type { HumanPrincipal } from "./auth.js";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
 
 export interface ReviewRepository {
   create(
+    projectId: string,
     traceId: string,
     principal: HumanPrincipal,
     input: NormalizedReview,
@@ -20,6 +23,7 @@ export interface ReviewService {
     traceId: string,
     principal: HumanPrincipal,
     input: ReviewWriteRequest,
+    projectId?: string,
   ): Promise<ReviewItem>;
 }
 
@@ -27,6 +31,7 @@ export interface NormalizedReview {
   status: ReviewStatus;
   issueArea: ReviewIssueArea | null;
   comment: string | null;
+  humanJudgment: HumanReviewJudgmentRequest | null;
 }
 
 export class ReviewValidationError extends Error {
@@ -57,12 +62,19 @@ const ISSUE_AREAS = new Set<ReviewIssueArea>([
   "infrastructure",
   "other",
 ]);
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function createReviewService(
   repository: ReviewRepository,
 ): ReviewService {
   return {
-    async create(traceId, principal, input) {
+    async create(
+      traceId,
+      principal,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const normalizedTraceId = traceId.trim();
       if (normalizedTraceId === "" || normalizedTraceId.length > 256) {
         throw new ReviewValidationError("Invalid traceId");
@@ -79,11 +91,48 @@ export function createReviewService(
           "comment must be at most 4000 characters",
         );
       }
-      return repository.create(normalizedTraceId, principal, {
-        status: input.status,
-        issueArea: input.issueArea ?? null,
-        comment: comment === "" ? null : comment,
-      });
+      const humanJudgment = normalizeHumanJudgment(input.humanJudgment);
+      return repository.create(
+        projectId,
+        normalizedTraceId,
+        principal,
+        {
+          status: input.status,
+          issueArea: input.issueArea ?? null,
+          comment: comment === "" ? null : comment,
+          humanJudgment,
+        },
+      );
     },
+  };
+}
+
+function normalizeHumanJudgment(
+  input: HumanReviewJudgmentRequest | undefined,
+): HumanReviewJudgmentRequest | null {
+  if (input === undefined) {
+    return null;
+  }
+  if (typeof input !== "object" || input === null) {
+    throw new ReviewValidationError("humanJudgment must be an object");
+  }
+  if (!UUID_PATTERN.test(input.evaluatorVersionId)) {
+    throw new ReviewValidationError(
+      "humanJudgment.evaluatorVersionId must be a UUID",
+    );
+  }
+  if (
+    typeof input.score !== "number" ||
+    !Number.isFinite(input.score) ||
+    input.score < 0 ||
+    input.score > 1
+  ) {
+    throw new ReviewValidationError(
+      "humanJudgment.score must be between 0 and 1",
+    );
+  }
+  return {
+    evaluatorVersionId: input.evaluatorVersionId,
+    score: input.score,
   };
 }

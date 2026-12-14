@@ -1,6 +1,13 @@
+import { createHash } from "node:crypto";
+
 import type {
+  AgentTrajectoryStep,
   Environment,
   EvaluationComparison,
+  ExperimentCreateRequest,
+  ExperimentComparison,
+  ExperimentDetail,
+  ExperimentSummary,
   EvaluationPreflight,
   EvaluationPreflightRequest,
   EvaluationCreateRequest,
@@ -10,10 +17,14 @@ import type {
   EvaluationTrialRequest,
   EvaluationTrialResult,
   EvaluatorDefinition,
+  EvaluatorCalibration,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,
   LlmJudgeDefinition,
   RuleEvaluatorDefinition,
+  ScoreConfig,
+  ScoreConfigCreateRequest,
+  ScoreDataType,
 } from "@runprism/contracts";
 import {
   evaluateRule,
@@ -21,6 +32,7 @@ import {
 } from "@runprism/evaluators";
 
 import type { HumanPrincipal } from "./auth.js";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
 import {
   ContentExpiredError,
   ContentNotFoundError,
@@ -49,6 +61,26 @@ export interface NormalizedEvaluationPreflight {
   traceSelector: NormalizedEvaluationTraceSelector;
 }
 
+export interface NormalizedExperimentCreate {
+  name: string;
+  datasetRevisionId: string;
+  evaluatorIds: string[];
+  traceSelector: NormalizedEvaluationTraceSelector;
+  candidateSelections: Map<string, string>;
+  prompt?: {
+    name: string;
+    content: string;
+    contentHash: string;
+  };
+}
+
+export interface NormalizedScoreConfigCreate {
+  name: string;
+  dataType: ScoreDataType;
+  config: Record<string, unknown>;
+  passThreshold: number | null;
+}
+
 export interface EvaluationTrialWork {
   datasetRevisionId: string;
   caseId: string;
@@ -58,51 +90,134 @@ export interface EvaluationTrialWork {
   latencyMs: number | null;
   costMicros: number | null;
   toolErrorCount: number | null;
+  stepCount: number | null;
+  trajectory: AgentTrajectoryStep[];
 }
 
 export interface EvaluationRepository {
-  list(): Promise<EvaluationSummary[]>;
-  listEvaluators(): Promise<EvaluatorTemplate[]>;
+  list(projectId: string): Promise<EvaluationSummary[]>;
+  listEvaluators(projectId: string): Promise<EvaluatorTemplate[]>;
+  getCalibration(
+    projectId: string,
+    evaluatorId: string,
+  ): Promise<EvaluatorCalibration | null>;
   createEvaluator(
+    projectId: string,
     principal: HumanPrincipal,
     evaluator: EvaluatorDefinition,
   ): Promise<EvaluatorTemplate>;
-  get(evaluationId: string): Promise<EvaluationDetail | null>;
-  preflight(input: NormalizedEvaluationPreflight): Promise<EvaluationPreflight>;
+  get(
+    projectId: string,
+    evaluationId: string,
+  ): Promise<EvaluationDetail | null>;
+  preflight(
+    projectId: string,
+    input: NormalizedEvaluationPreflight,
+  ): Promise<EvaluationPreflight>;
   loadTrialWork(input: {
+    projectId: string;
     datasetRevisionId: string;
     caseId: string;
     candidateTraceId: string;
   }): Promise<EvaluationTrialWork | null>;
   create(
+    projectId: string,
     principal: HumanPrincipal,
     input: NormalizedEvaluationCreate,
   ): Promise<EvaluationDetail>;
-  cancel(evaluationId: string): Promise<EvaluationDetail | null>;
+  cancel(
+    projectId: string,
+    evaluationId: string,
+  ): Promise<EvaluationDetail | null>;
+  listScoreConfigs(projectId: string): Promise<ScoreConfig[]>;
+  createScoreConfig(
+    projectId: string,
+    principal: HumanPrincipal,
+    input: NormalizedScoreConfigCreate,
+  ): Promise<ScoreConfig>;
+  listExperiments(projectId: string): Promise<ExperimentSummary[]>;
+  getExperiment(
+    projectId: string,
+    experimentId: string,
+  ): Promise<ExperimentDetail | null>;
+  getExperimentForProject(
+    projectId: string,
+    experimentId: string,
+  ): Promise<ExperimentDetail | null>;
+  createExperiment(
+    projectId: string,
+    principal: HumanPrincipal,
+    input: NormalizedExperimentCreate,
+  ): Promise<ExperimentDetail>;
 }
 
 export interface EvaluationService {
-  list(): Promise<EvaluationSummary[]>;
-  listEvaluators(): Promise<EvaluatorTemplate[]>;
+  list(projectId?: string): Promise<EvaluationSummary[]>;
+  listEvaluators(projectId?: string): Promise<EvaluatorTemplate[]>;
+  getCalibration(
+    evaluatorId: string,
+    projectId?: string,
+  ): Promise<EvaluatorCalibration | null>;
   createEvaluator(
     principal: HumanPrincipal,
     input: EvaluatorTemplateCreateRequest,
+    projectId?: string,
   ): Promise<EvaluatorTemplate>;
-  get(evaluationId: string): Promise<EvaluationDetail | null>;
-  preflight(input: EvaluationPreflightRequest): Promise<EvaluationPreflight>;
+  get(
+    evaluationId: string,
+    projectId?: string,
+  ): Promise<EvaluationDetail | null>;
+  preflight(
+    input: EvaluationPreflightRequest,
+    projectId?: string,
+  ): Promise<EvaluationPreflight>;
   trial(
     principal: HumanPrincipal,
     input: EvaluationTrialRequest,
+    projectId?: string,
   ): Promise<EvaluationTrialResult>;
   create(
     principal: HumanPrincipal,
     input: EvaluationCreateRequest,
+    projectId?: string,
   ): Promise<EvaluationDetail>;
-  cancel(evaluationId: string): Promise<EvaluationDetail | null>;
+  cancel(
+    evaluationId: string,
+    projectId?: string,
+  ): Promise<EvaluationDetail | null>;
   compare(
     baselineId: string,
     candidateId: string,
+    projectId?: string,
   ): Promise<EvaluationComparison>;
+  listScoreConfigs(projectId?: string): Promise<ScoreConfig[]>;
+  createScoreConfig(
+    principal: HumanPrincipal,
+    input: ScoreConfigCreateRequest,
+    projectId?: string,
+  ): Promise<ScoreConfig>;
+  listExperiments(projectId?: string): Promise<ExperimentSummary[]>;
+  getExperiment(
+    experimentId: string,
+    projectId?: string,
+  ): Promise<ExperimentDetail | null>;
+  getExperimentForProject(
+    projectId: string,
+    experimentId: string,
+  ): Promise<ExperimentDetail | null>;
+  createExperiment(
+    principal: HumanPrincipal,
+    input: ExperimentCreateRequest,
+    projectId?: string,
+  ): Promise<ExperimentDetail>;
+  compareExperiments(
+    experimentIds: unknown,
+    projectId?: string,
+  ): Promise<ExperimentComparison>;
+  compareExperimentsForProject(
+    projectId: string,
+    experimentIds: unknown,
+  ): Promise<ExperimentComparison>;
 }
 
 export interface EvaluationServiceOptions {
@@ -156,6 +271,10 @@ const EVALUATOR_KINDS = new Set<EvaluatorDefinition["kind"]>([
   "max_latency_ms",
   "max_cost_micros",
   "max_tool_errors",
+  "max_steps",
+  "required_tool",
+  "forbidden_tool",
+  "max_duplicate_tool_calls",
   "llm_judge",
 ]);
 const ENVIRONMENTS = new Set<Environment>(["prod", "staging", "dev", "test"]);
@@ -168,37 +287,47 @@ export function createEvaluationService(
   const judgeEnabled = options.judgeEnabled ?? false;
   const content = options.content;
   return {
-    list() {
-      return repository.list();
+    list(projectId = DEFAULT_PROJECT_ID) {
+      return repository.list(projectId);
     },
 
-    listEvaluators() {
-      return repository.listEvaluators();
+    listEvaluators(projectId = DEFAULT_PROJECT_ID) {
+      return repository.listEvaluators(projectId);
+    },
+    getCalibration(evaluatorId, projectId = DEFAULT_PROJECT_ID) {
+      if (!UUID_PATTERN.test(evaluatorId)) {
+        return Promise.resolve(null);
+      }
+      return repository.getCalibration(projectId, evaluatorId);
     },
 
-    createEvaluator(principal, input) {
+    createEvaluator(principal, input, projectId = DEFAULT_PROJECT_ID) {
       if (typeof input !== "object" || input === null) {
         throw new EvaluationValidationError("Request body must be an object");
       }
       const evaluator = normalizeEvaluator(input.evaluator);
       assertEvaluatorAllowed(principal, evaluator, judgeEnabled);
-      return repository.createEvaluator(principal, evaluator);
+      return repository.createEvaluator(projectId, principal, evaluator);
     },
 
-    get(evaluationId) {
+    get(evaluationId, projectId = DEFAULT_PROJECT_ID) {
       if (!UUID_PATTERN.test(evaluationId)) {
         return Promise.resolve(null);
       }
-      return repository.get(evaluationId);
+      return repository.get(projectId, evaluationId);
     },
 
-    preflight(input) {
-      return repository.preflight(normalizeEvaluationPreflight(input, now()));
+    preflight(input, projectId = DEFAULT_PROJECT_ID) {
+      return repository.preflight(
+        projectId,
+        normalizeEvaluationPreflight(input, now()),
+      );
     },
 
-    async trial(principal, input) {
+    async trial(principal, input, projectId = DEFAULT_PROJECT_ID) {
       const normalized = normalizeEvaluationTrial(input);
       const work = await repository.loadTrialWork({
+        projectId,
         datasetRevisionId: normalized.datasetRevisionId,
         caseId: normalized.caseId,
         candidateTraceId: normalized.candidateTraceId,
@@ -232,6 +361,8 @@ export function createEvaluationService(
           latencyMs: work.latencyMs,
           costMicros: work.costMicros,
           toolErrorCount: work.toolErrorCount,
+          stepCount: work.stepCount,
+          trajectory: work.trajectory,
         });
         return {
           datasetRevisionId: normalized.datasetRevisionId,
@@ -270,25 +401,30 @@ export function createEvaluationService(
       }
     },
 
-    create(principal, input) {
+    create(principal, input, projectId = DEFAULT_PROJECT_ID) {
       if (typeof input !== "object" || input === null) {
         throw new EvaluationValidationError("Request body must be an object");
       }
       assertEvaluatorAllowed(principal, input.evaluator, judgeEnabled);
       return repository.create(
+        projectId,
         principal,
         normalizeEvaluationCreate(input, now()),
       );
     },
 
-    cancel(evaluationId) {
+    cancel(evaluationId, projectId = DEFAULT_PROJECT_ID) {
       if (!UUID_PATTERN.test(evaluationId)) {
         return Promise.resolve(null);
       }
-      return repository.cancel(evaluationId);
+      return repository.cancel(projectId, evaluationId);
     },
 
-    async compare(baselineId, candidateId) {
+    async compare(
+      baselineId,
+      candidateId,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       if (
         !UUID_PATTERN.test(baselineId) ||
         !UUID_PATTERN.test(candidateId) ||
@@ -299,8 +435,8 @@ export function createEvaluationService(
         );
       }
       const [baseline, candidate] = await Promise.all([
-        repository.get(baselineId),
-        repository.get(candidateId),
+        repository.get(projectId, baselineId),
+        repository.get(projectId, candidateId),
       ]);
       if (baseline === null || candidate === null) {
         throw new EvaluationNotFoundError();
@@ -386,6 +522,175 @@ export function createEvaluationService(
         cases,
       };
     },
+
+    listScoreConfigs(projectId = DEFAULT_PROJECT_ID) {
+      return repository.listScoreConfigs(projectId);
+    },
+
+    createScoreConfig(principal, input, projectId = DEFAULT_PROJECT_ID) {
+      return repository.createScoreConfig(
+        projectId,
+        principal,
+        normalizeScoreConfig(input),
+      );
+    },
+
+    listExperiments(projectId = DEFAULT_PROJECT_ID) {
+      return repository.listExperiments(projectId);
+    },
+
+    getExperiment(experimentId, projectId = DEFAULT_PROJECT_ID) {
+      if (!UUID_PATTERN.test(experimentId)) {
+        return Promise.resolve(null);
+      }
+      return repository.getExperiment(projectId, experimentId);
+    },
+
+    getExperimentForProject(projectId, experimentId) {
+      if (!UUID_PATTERN.test(projectId) || !UUID_PATTERN.test(experimentId)) {
+        return Promise.resolve(null);
+      }
+      return repository.getExperimentForProject(projectId, experimentId);
+    },
+
+    createExperiment(principal, input, projectId = DEFAULT_PROJECT_ID) {
+      return repository.createExperiment(
+        projectId,
+        principal,
+        normalizeExperimentCreate(input, now()),
+      );
+    },
+
+    async compareExperiments(
+      experimentIds,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
+      return this.compareExperimentsForProject(projectId, experimentIds);
+    },
+
+    async compareExperimentsForProject(projectId, experimentIds) {
+      if (!UUID_PATTERN.test(projectId)) {
+        throw new EvaluationComparisonError("projectId must be a UUID");
+      }
+      const ids = normalizeComparisonIds(experimentIds);
+      const experiments = await Promise.all(
+        ids.map((id) => repository.getExperimentForProject(projectId, id)),
+      );
+      return buildExperimentComparison(experiments);
+    },
+  };
+}
+
+function normalizeComparisonIds(experimentIds: unknown): string[] {
+  if (
+    !Array.isArray(experimentIds) ||
+    experimentIds.length < 2 ||
+    experimentIds.length > 5 ||
+    new Set(experimentIds).size !== experimentIds.length ||
+    experimentIds.some(
+      (id) => typeof id !== "string" || !UUID_PATTERN.test(id),
+    )
+  ) {
+    throw new EvaluationComparisonError(
+      "Select 2-5 distinct valid experiment IDs",
+    );
+  }
+  return experimentIds as string[];
+}
+
+function buildExperimentComparison(
+  experiments: Array<ExperimentDetail | null>,
+): ExperimentComparison {
+  if (experiments.some((experiment) => experiment === null)) {
+    throw new EvaluationNotFoundError();
+  }
+  const details = experiments as ExperimentDetail[];
+  const revisionId = details[0]?.datasetRevisionId;
+  if (
+    revisionId === undefined ||
+    details.some((experiment) => experiment.datasetRevisionId !== revisionId)
+  ) {
+    throw new EvaluationComparisonError(
+      "Experiments must use the same dataset revision",
+    );
+  }
+  const evaluatorNames = [
+    ...new Set(
+      details.flatMap((experiment) =>
+        experiment.evaluations.map((evaluation) => evaluation.evaluatorName),
+      ),
+    ),
+  ].sort();
+  const scoreComparisons = evaluatorNames.map((name) => {
+    const experimentMeans = details.map((experiment) => {
+      const evaluation = experiment.evaluations.find(
+        (candidate) => candidate.evaluatorName === name,
+      );
+      return roundScoreMetric(evaluation?.averageScore ?? null);
+    });
+    const experimentPassRates = details.map((experiment) => {
+      const evaluation = experiment.evaluations.find(
+        (candidate) => candidate.evaluatorName === name,
+      );
+      return evaluation === undefined || evaluation.scoredCases === 0
+        ? null
+        : roundScoreMetric(evaluation.passedCases / evaluation.scoredCases);
+    });
+    const baseline = experimentMeans[0] ?? null;
+    return {
+      name,
+      experimentMeans,
+      experimentPassRates,
+      deltas: experimentMeans.map((mean, meanIndex) =>
+        meanIndex === 0 || mean === null || baseline === null
+          ? null
+          : roundScoreMetric(mean - baseline),
+      ),
+    };
+  });
+  const caseIds = [
+    ...new Set(
+      details.flatMap((experiment) =>
+        experiment.evaluations.flatMap((evaluation) =>
+          evaluation.cases.map((result) => result.caseId),
+        ),
+      ),
+    ),
+  ].sort();
+  return {
+    experiments: details.map(
+      ({
+        promptSnapshot: _prompt,
+        traceSelector: _selector,
+        evaluations: _evaluations,
+        ...summary
+      }) => summary,
+    ),
+    scores: scoreComparisons,
+    cases: caseIds.map((caseId) => ({
+      caseId,
+      results: details.flatMap((experiment) =>
+        experiment.evaluations.flatMap((evaluation) => {
+          const result = evaluation.cases.find(
+            (candidate) => candidate.caseId === caseId,
+          );
+          return result === undefined
+            ? []
+            : [
+                {
+                  experimentId: experiment.experimentId,
+                  evaluatorName: evaluation.evaluatorName,
+                  traceId: result.candidateTraceId,
+                  status: result.status,
+                  score: result.score,
+                  passed: result.passed,
+                  reason: result.reason,
+                },
+              ];
+        }),
+      ),
+    })),
+    promptSnapshots: details.map((experiment) => experiment.promptSnapshot),
   };
 }
 
@@ -424,6 +729,10 @@ function delta(
     : candidate - baseline;
 }
 
+function roundScoreMetric(value: number | null): number | null {
+  return value === null ? null : Math.round(value * 1_000_000) / 1_000_000;
+}
+
 export function normalizeEvaluationCreate(
   input: EvaluationCreateRequest,
   now: Date,
@@ -457,6 +766,107 @@ export function normalizeEvaluationPreflight(
   return {
     datasetRevisionId: input.datasetRevisionId,
     traceSelector: normalizeSelector(input.traceSelector, now),
+  };
+}
+
+export function normalizeExperimentCreate(
+  input: ExperimentCreateRequest,
+  now: Date,
+): NormalizedExperimentCreate {
+  if (typeof input !== "object" || input === null) {
+    throw new EvaluationValidationError("Request body must be an object");
+  }
+  if (!UUID_PATTERN.test(input.datasetRevisionId)) {
+    throw new EvaluationValidationError("datasetRevisionId must be a UUID");
+  }
+  if (
+    !Array.isArray(input.evaluatorIds) ||
+    input.evaluatorIds.length === 0 ||
+    input.evaluatorIds.length > 10
+  ) {
+    throw new EvaluationValidationError(
+      "evaluatorIds must contain 1-10 evaluator versions",
+    );
+  }
+  const evaluatorIds = [...new Set(input.evaluatorIds)];
+  if (evaluatorIds.some((id) => !UUID_PATTERN.test(id))) {
+    throw new EvaluationValidationError(
+      "Every evaluatorId must be a UUID",
+    );
+  }
+  return {
+    name: requiredText(input.name, "name", 160),
+    datasetRevisionId: input.datasetRevisionId,
+    evaluatorIds,
+    traceSelector: normalizeSelector(input.traceSelector, now),
+    candidateSelections: normalizeCandidateSelections(
+      input.candidateSelections,
+    ),
+    ...(input.prompt === undefined
+      ? {}
+      : { prompt: normalizeExperimentPrompt(input.prompt) }),
+  };
+}
+
+function normalizeExperimentPrompt(input: {
+  name: string;
+  content: string;
+}): NormalizedExperimentCreate["prompt"] {
+  const name = requiredText(input.name, "prompt.name", 120);
+  if (typeof input.content !== "string" || input.content.trim() === "") {
+    throw new EvaluationValidationError("prompt.content must be non-empty");
+  }
+  if (Buffer.byteLength(input.content, "utf8") > 256 * 1024) {
+    throw new EvaluationValidationError(
+      "prompt.content must be at most 256 KiB",
+    );
+  }
+  return {
+    name,
+    content: input.content,
+    contentHash: createHash("sha256")
+      .update(input.content, "utf8")
+      .digest("hex"),
+  };
+}
+
+export function normalizeScoreConfig(
+  input: ScoreConfigCreateRequest,
+): NormalizedScoreConfigCreate {
+  if (typeof input !== "object" || input === null) {
+    throw new EvaluationValidationError("Request body must be an object");
+  }
+  if (
+    input.dataType !== "numeric" &&
+    input.dataType !== "boolean" &&
+    input.dataType !== "categorical"
+  ) {
+    throw new EvaluationValidationError("Unsupported score dataType");
+  }
+  const config = input.config ?? {};
+  if (
+    typeof config !== "object" ||
+    config === null ||
+    Array.isArray(config)
+  ) {
+    throw new EvaluationValidationError("config must be a JSON object");
+  }
+  const passThreshold = input.passThreshold ?? null;
+  if (
+    passThreshold !== null &&
+    (!Number.isFinite(passThreshold) ||
+      passThreshold < 0 ||
+      passThreshold > 1)
+  ) {
+    throw new EvaluationValidationError(
+      "passThreshold must be null or between 0 and 1",
+    );
+  }
+  return {
+    name: requiredText(input.name, "name", 120),
+    dataType: input.dataType,
+    config,
+    passThreshold,
   };
 }
 
@@ -612,6 +1022,63 @@ function normalizeEvaluator(
         kind: input.kind,
         config: { value: input.config.value },
       };
+    case "max_steps":
+      if (
+        typeof input.config.value !== "number" ||
+        !Number.isInteger(input.config.value) ||
+        input.config.value < 0
+      ) {
+        throw new EvaluationValidationError(
+          "evaluator.config.value must be a non-negative integer",
+        );
+      }
+      return {
+        name,
+        version: input.version,
+        kind: input.kind,
+        config: { value: input.config.value },
+      };
+    case "required_tool":
+    case "forbidden_tool":
+      return {
+        name,
+        version: input.version,
+        kind: input.kind,
+        config: {
+          toolName: requiredText(
+            input.config.toolName,
+            "evaluator.config.toolName",
+            120,
+          ),
+        },
+      };
+    case "max_duplicate_tool_calls":
+      if (
+        typeof input.config.maxRepeats !== "number" ||
+        !Number.isInteger(input.config.maxRepeats) ||
+        input.config.maxRepeats < 1
+      ) {
+        throw new EvaluationValidationError(
+          "evaluator.config.maxRepeats must be a positive integer",
+        );
+      }
+      return {
+        name,
+        version: input.version,
+        kind: input.kind,
+        config: {
+          maxRepeats: input.config.maxRepeats,
+          ...(input.config.toolName === undefined
+            ? {}
+            : {
+                toolName: requiredText(
+                  input.config.toolName,
+                  "evaluator.config.toolName",
+                  120,
+                ),
+              }),
+        },
+      };
     case "llm_judge":
       return normalizeLlmJudge({ ...input, name });
   }
@@ -644,6 +1111,14 @@ function normalizeLlmJudge(input: LlmJudgeDefinition): LlmJudgeDefinition {
       "evaluator.config.temperature must be between 0 and 2",
     );
   }
+  if (
+    input.config.includeTrajectory !== undefined &&
+    typeof input.config.includeTrajectory !== "boolean"
+  ) {
+    throw new EvaluationValidationError(
+      "evaluator.config.includeTrajectory must be boolean",
+    );
+  }
   return {
     name: input.name,
     version: input.version,
@@ -655,6 +1130,9 @@ function normalizeLlmJudge(input: LlmJudgeDefinition): LlmJudgeDefinition {
       ...(input.config.temperature === undefined
         ? {}
         : { temperature: input.config.temperature }),
+      ...(input.config.includeTrajectory === undefined
+        ? {}
+        : { includeTrajectory: input.config.includeTrajectory }),
     },
   };
 }

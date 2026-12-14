@@ -5,6 +5,8 @@ import {
   Clock3,
   Gauge,
   SlidersHorizontal,
+  Star,
+  ThumbsDown,
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -66,11 +68,15 @@ import {
 
 export function DashboardPage({
   onDrilldown,
+  initialPromptVersion = "",
 }: {
   onDrilldown: (drilldown: DashboardDrilldown) => void;
+  initialPromptVersion?: string;
 }) {
   const { locale, t } = useI18n();
-  const dashboard = useDashboard();
+  const dashboard = useDashboard({
+    promptVersion: initialPromptVersion,
+  });
   const overview = dashboard.overview;
   const summary = overview?.summary;
 
@@ -131,6 +137,29 @@ export function DashboardPage({
               label={t("dashboard.toolErrorRate")}
               value={formatPercent(summary.toolErrorRate)}
               detail={t("dashboard.toolCallRuns")}
+            />
+            <Metric
+              icon={<ThumbsDown size={16} />}
+              label={t("dashboard.negativeFeedbackRate")}
+              value={formatPercent(summary.negativeFeedbackRate)}
+              detail={t("dashboard.negativeFeedbackRuns", {
+                count: summary.negativeFeedbackTraceCount,
+              })}
+            />
+            <Metric
+              icon={<CircleCheck size={16} />}
+              label={t("dashboard.onlineEvaluationPassRate")}
+              value={formatPercent(summary.onlineEvaluationPassRate)}
+              detail={t("dashboard.evaluationsPassed", {
+                passed: summary.passedEvaluationCount,
+                total: summary.onlineEvaluationCount,
+              })}
+            />
+            <Metric
+              icon={<Star size={16} />}
+              label={t("dashboard.averageScore")}
+              value={formatScore(summary.averageScore)}
+              detail={t("dashboard.onlineJudgeScores")}
             />
           </section>
 
@@ -415,6 +444,75 @@ function DashboardCharts({
           }}
         />
       </Card>
+
+      <Card className="dashboard-chart">
+        <ChartHeading
+          title={t("dashboard.negativeFeedbackRate")}
+          detail={t("dashboard.negativeFeedbackTrend")}
+        />
+        <MetricLineChart
+          series={[
+            {
+              key: "negativeFeedback",
+              label: t("dashboard.negativeFeedback"),
+              color: "var(--dashboard-chart-failed)",
+              values: series.map((point) => point.negativeFeedbackRate),
+              format: formatPercent,
+            },
+          ]}
+          labels={series.map((point) => point.bucketStart)}
+          granularity={overview.scope.granularity}
+          locale={locale}
+          yAxisLabel={t("dashboard.negativeFeedbackRate")}
+          maxValue={1}
+          onSelect={(index) => {
+            const point = series[index];
+            if (point !== undefined) {
+              onDrilldown(
+                drilldownForRange(filters, point.bucketStart, point.bucketEnd),
+              );
+            }
+          }}
+        />
+      </Card>
+
+      <Card className="dashboard-chart">
+        <ChartHeading
+          title={t("dashboard.evaluationQuality")}
+          detail={t("dashboard.evaluationQualityHelp")}
+        />
+        <MetricLineChart
+          series={[
+            {
+              key: "evaluationPassRate",
+              label: t("dashboard.onlineEvaluationPassRate"),
+              color: "var(--dashboard-chart-success)",
+              values: series.map((point) => point.onlineEvaluationPassRate),
+              format: formatPercent,
+            },
+            {
+              key: "averageScore",
+              label: t("dashboard.averageScore"),
+              color: "var(--dashboard-chart-p50)",
+              values: series.map((point) => point.averageScore),
+              format: formatScore,
+            },
+          ]}
+          labels={series.map((point) => point.bucketStart)}
+          granularity={overview.scope.granularity}
+          locale={locale}
+          yAxisLabel={t("dashboard.evaluationQuality")}
+          maxValue={1}
+          onSelect={(index) => {
+            const point = series[index];
+            if (point !== undefined) {
+              onDrilldown(
+                drilldownForRange(filters, point.bucketStart, point.bucketEnd),
+              );
+            }
+          }}
+        />
+      </Card>
     </section>
   );
 }
@@ -437,6 +535,10 @@ function BreakdownPanel({
     costMicros: number;
     p95LatencyMs: number | null;
     toolErrorRate: number | null;
+    successRate: number | null;
+    negativeFeedbackRate: number | null;
+    onlineEvaluationPassRate: number | null;
+    averageScore: number | null;
     traceShare: number;
   }>;
   onDrilldown: (drilldown: DashboardDrilldown) => void;
@@ -503,12 +605,13 @@ function BreakdownPanel({
               <span className="breakdown-label">
                 <strong>{item.value}</strong>
                 <small>
-                  {t("dashboard.toolErrorDetail", {
-                    rate: formatPercent(item.toolErrorRate),
-                    p95:
-                      item.p95LatencyMs === null
-                        ? "—"
-                        : formatDuration(item.p95LatencyMs),
+                  {t("dashboard.qualityDetail", {
+                    success: formatPercent(item.successRate),
+                    feedback: formatPercent(item.negativeFeedbackRate),
+                    evaluation: formatPercent(
+                      item.onlineEvaluationPassRate,
+                    ),
+                    score: formatScore(item.averageScore),
                   })}
                 </small>
               </span>
@@ -890,6 +993,10 @@ function optionalText<Key extends string>(
 
 function formatPercent(value: number | null): string {
   return value === null ? "—" : `${Math.round(value * 1000) / 10}%`;
+}
+
+function formatScore(value: number | null): string {
+  return value === null ? "—" : value.toFixed(2);
 }
 
 function formatTimestamp(

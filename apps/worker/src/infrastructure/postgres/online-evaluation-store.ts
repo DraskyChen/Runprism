@@ -9,6 +9,7 @@ import type {
   OnlineEvaluationTarget,
   OnlineEvaluationWork,
 } from "../../application/online-evaluation.js";
+import { normalizeAgentTrajectory } from "../../domain/trajectory.js";
 import type { ObjectTextReader } from "../minio/object-reader.js";
 import type { ObjectTextWriter } from "../minio/object-writer.js";
 import { calculateCostMicros, pricingTier } from "../../pricing.js";
@@ -18,6 +19,7 @@ export function createPostgresOnlineEvaluationStore(
   reader: ObjectTextReader,
   writer: ObjectTextWriter,
   judgeContentRetentionDays = 180,
+  judgeProvider = "deepseek",
 ): OnlineEvaluationStore {
   return {
     async enqueueRecent(now) {
@@ -57,10 +59,13 @@ export function createPostgresOnlineEvaluationStore(
         const claimed = await client.query<OnlineEvaluationWorkRow>(
           `select
             x.id, x.automation_id, x.evaluator_version_id, x.trace_id,
-            x.span_id, x.trigger_source, v.name, v.version, v.kind, v.config
+            x.span_id, x.trigger_source, v.name, v.version, v.kind, v.config,
+            v.score_config_id,
+            coalesce(sc.pass_threshold, 0.5)::float8 as pass_threshold
           from evaluation_automation_executions x
           join evaluation_automations a on a.id = x.automation_id
           join evaluator_versions v on v.id = x.evaluator_version_id
+          left join score_configs sc on sc.id = v.score_config_id
           where x.status = 'pending' and a.enabled
           order by
             case
@@ -101,7 +106,24 @@ export function createPostgresOnlineEvaluationStore(
       const result = await pool.query<TargetRow>(
         `select
           s.input_content_ref, s.output_content_ref,
-          t.duration_ms, t.cost_micros, t.tool_error_count
+          t.duration_ms, t.cost_micros, t.tool_error_count, t.step_count,
+          coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'tool_name',
+                coalesce(ts.attributes->>'agent.tool.name', ts.name),
+                'tool_type', ts.attributes->>'agent.tool.type',
+                'arguments_summary', ts.attributes->>'agent.tool.args.summary',
+                'result_summary', ts.attributes->>'agent.tool.result.summary',
+                'status', ts.status,
+                'error_type', ts.error_type,
+                'duration_ms', ts.duration_ms
+              )
+              order by ts.start_time, ts.span_id
+            )
+            from spans ts
+            where ts.trace_id = t.trace_id and ts.span_type = 'tool.call'
+          ), '[]'::jsonb) as trajectory
          from traces t
          join spans s
            on s.trace_id = t.trace_id
@@ -120,6 +142,8 @@ export function createPostgresOnlineEvaluationStore(
         latencyMs: numberOrNull(row.duration_ms),
         costMicros: numberOrNull(row.cost_micros),
         toolErrorCount: row.tool_error_count,
+        stepCount: row.step_count,
+        trajectory: normalizeAgentTrajectory(row.trajectory),
       } satisfies OnlineEvaluationTarget;
     },
 
@@ -172,6 +196,7 @@ export function createPostgresOnlineEvaluationStore(
         result.response?.outputTokens !== undefined
           ? await onlineJudgeCost(
               pool,
+              judgeProvider,
               work.evaluator.config.model,
               result.response.inputTokens,
               result.response.outputTokens,
@@ -226,8 +251,10 @@ export function createPostgresOnlineEvaluationStore(
             `insert into scores (
               trace_id, span_id, name, value, source, evaluator_version,
               comment, evaluation_automation_id,
-              evaluation_automation_execution_id
-            ) values ($1, $9, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
+              evaluation_automation_execution_id, score_config_id, data_type
+            ) values (
+              $1, $9, $2, $3::jsonb, $4, $5, $6, $7, $8, $10, 'numeric'
+            )`,
             [
               work.traceId,
               work.evaluator.name,
@@ -242,6 +269,7 @@ export function createPostgresOnlineEvaluationStore(
               work.automationId,
               work.executionId,
               work.spanId,
+              work.scoreConfigId,
             ],
           );
         }
@@ -290,9 +318,14 @@ async function enqueueDeepReviews(
     }
     await client.query(
       `insert into evaluation_automation_executions (
-        automation_id, evaluator_version_id, trace_id, span_id, subject_key,
+        project_id, automation_id, evaluator_version_id, trace_id, span_id, subject_key,
         trigger_source, deep_review_rule_id, source_execution_id
-      ) values ($1, $2, $3, $5, $4, 'deep_review', $6, $7)
+      )
+      select
+        a.project_id, a.id, a.evaluator_version_id, $3, $5, $4,
+        'deep_review', $6, $7
+      from evaluation_automations a
+      where a.id = $1
       on conflict (
         automation_id, evaluator_version_id, subject_key
       ) do nothing`,
@@ -422,10 +455,11 @@ async function enqueueAutomation(
     }
     const inserted = await pool.query(
       `insert into evaluation_automation_executions (
-        automation_id, evaluator_version_id, trace_id, span_id,
+        project_id, automation_id, evaluator_version_id, trace_id, span_id,
         subject_key, trigger_source
       )
-      select a.id, a.evaluator_version_id, $2, $3, $4, 'online'
+      select
+        a.project_id, a.id, a.evaluator_version_id, $2, $3, $4, 'online'
       from evaluation_automations a
       where a.id = $1
       on conflict (
@@ -469,6 +503,8 @@ function mapWork(row: OnlineEvaluationWorkRow): OnlineEvaluationWork {
     traceId: row.trace_id,
     spanId: row.span_id,
     trigger: row.trigger_source,
+    scoreConfigId: row.score_config_id,
+    passThreshold: row.pass_threshold,
     evaluator: {
       name: row.name,
       version: row.version,
@@ -512,6 +548,8 @@ interface OnlineEvaluationWorkRow {
   version: number;
   kind: EvaluatorDefinition["kind"];
   config: unknown;
+  score_config_id: string | null;
+  pass_threshold: number;
 }
 
 interface DeepReviewRuleRow {
@@ -526,6 +564,8 @@ interface TargetRow {
   duration_ms: string | null;
   cost_micros: string | null;
   tool_error_count: number | null;
+  step_count: number | null;
+  trajectory: unknown;
 }
 
 interface ContentRow {
@@ -540,6 +580,7 @@ function numberOrNull(value: string | number | null): number | null {
 
 async function onlineJudgeCost(
   pool: Pool,
+  provider: string,
   model: string,
   inputTokens: number,
   outputTokens: number,
@@ -551,15 +592,15 @@ async function onlineJudgeCost(
       output_micros_per_million_tokens,
       cached_input_micros_per_million_tokens
      from price_versions
-     where lower(provider) = 'deepseek'
-       and model_pattern = $1
-       and pricing_tier = $2
+     where lower(provider) = lower($1)
+       and model_pattern = $2
+       and pricing_tier = $3
        and currency = 'USD'
-       and effective_from <= $3
-       and (effective_to is null or effective_to > $3)
+       and effective_from <= $4
+       and (effective_to is null or effective_to > $4)
      order by effective_from desc
      limit 1`,
-    [model, pricingTier("deepseek", at), at],
+    [provider, model, pricingTier(provider, at), at],
   );
   const row = result.rows[0];
   if (row === undefined) {

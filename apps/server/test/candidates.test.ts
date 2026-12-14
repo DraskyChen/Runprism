@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { HumanPrincipal } from "../src/application/auth.js";
 import {
   CandidateNotFoundError,
+  CandidateValidationError,
   createCandidateService,
   type CandidateRepository,
 } from "../src/application/candidates.js";
@@ -16,30 +17,48 @@ const principal: HumanPrincipal = {
 };
 
 describe("candidate service", () => {
-  it("aggregates active and dismissed candidate counts", async () => {
-    const list = vi.fn().mockResolvedValue([
-      candidate({
+  it("returns database counts and a cursor page", async () => {
+    const list = vi.fn().mockResolvedValue({
+      counts: {
+        active: 2,
+        negativeFeedback: 1,
+        reviewOpen: 1,
+        runtimeFailure: 1,
+        evaluationFailed: 1,
+        evaluationBlocked: 0,
+        dismissed: 1,
+      },
+      total: 2,
+      items: [
+        candidate({
+          traceId: "trace-1",
+          reasons: ["negative_feedback", "review_open"],
+        }),
+      ],
+      nextCursor: {
+        startedAt: "2026-11-24T09:00:00.000Z",
         traceId: "trace-1",
-        reasons: ["negative_feedback", "review_open"],
-      }),
-      candidate({
-        traceId: "trace-2",
-        reasons: ["runtime_failure", "evaluation_failed"],
-      }),
-      candidate({
-        traceId: "trace-3",
-        reasons: ["evaluation_blocked"],
-        dismissedAt: "2026-11-24T09:00:00.000Z",
-      }),
-    ]);
+      },
+    });
     const service = createCandidateService(repository({ list }), {
       now: () => new Date("2026-11-24T10:00:00.000Z"),
       windowHours: 720,
     });
 
-    const result = await service.list();
+    const result = await service.list({
+      filter: "negative_feedback",
+      search: "refund",
+      limit: 1,
+    });
 
-    expect(list).toHaveBeenCalledWith("2026-10-25T10:00:00.000Z");
+    expect(list).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
+      startedAfter: "2026-10-25T10:00:00.000Z",
+      filter: "negative_feedback",
+      search: "refund",
+      limit: 1,
+    });
+    expect(result.total).toBe(2);
     expect(result.counts).toEqual({
       active: 2,
       negativeFeedback: 1,
@@ -49,6 +68,17 @@ describe("candidate service", () => {
       evaluationBlocked: 0,
       dismissed: 1,
     });
+    expect(result.nextCursor).not.toBeNull();
+  });
+
+  it("rejects unknown filters and malformed cursors", async () => {
+    const service = createCandidateService(repository());
+    await expect(
+      service.list({ filter: "unknown" as "active" }),
+    ).rejects.toBeInstanceOf(CandidateValidationError);
+    await expect(
+      service.list({ cursor: "not-a-cursor" }),
+    ).rejects.toBeInstanceOf(CandidateValidationError);
   });
 
   it("records dismissals and restorations with the acting reviewer", async () => {
@@ -63,6 +93,7 @@ describe("candidate service", () => {
       service.dismiss(" trace-1 ", principal, { reason: " duplicate " }),
     ).resolves.toEqual({ traceId: "trace-1", dismissed: true });
     expect(dismiss).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000001",
       "trace-1",
       principal,
       "duplicate",
@@ -87,7 +118,20 @@ function repository(
   overrides: Partial<CandidateRepository> = {},
 ): CandidateRepository {
   return {
-    list: async () => [],
+    list: async () => ({
+      counts: {
+        active: 0,
+        negativeFeedback: 0,
+        reviewOpen: 0,
+        runtimeFailure: 0,
+        evaluationFailed: 0,
+        evaluationBlocked: 0,
+        dismissed: 0,
+      },
+      total: 0,
+      items: [],
+      nextCursor: null,
+    }),
     dismiss: async () => true,
     restore: async () => true,
     ...overrides,

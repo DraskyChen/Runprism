@@ -4,7 +4,10 @@ import type {
   MetricsRepository,
   NormalizedMetricsQuery,
 } from "../../application/metrics.js";
-import type { MetricRollupRow } from "@runprism/metrics";
+import type {
+  MetricQualityRow,
+  MetricRollupRow,
+} from "@runprism/metrics";
 
 export function createPostgresMetricsRepository(
   pool: Pool,
@@ -12,18 +15,64 @@ export function createPostgresMetricsRepository(
   return {
     async load(query) {
       const conditions = [
-        "bucket_start >= $1",
-        "bucket_start < $2",
+        "project_id = $1",
+        "bucket_start >= $2",
+        "bucket_start < $3",
       ];
-      const values: unknown[] = [query.startedAfter, query.startedBefore];
+      const values: unknown[] = [
+        query.projectId,
+        query.startedAfter,
+        query.startedBefore,
+      ];
       addFilter(conditions, values, "environment", query.environment);
       addFilter(conditions, values, "app_name", query.appName);
       addFilter(conditions, values, "task_type", query.taskType);
       addFilter(conditions, values, "model", query.model);
       addFilter(conditions, values, "prompt_version", query.promptVersion);
       addFilter(conditions, values, "service_version", query.serviceVersion);
+      const qualityConditions = [
+        "t.project_id = $1",
+        "t.start_time >= $2",
+        "t.start_time < $3",
+      ];
+      const qualityValues: unknown[] = [
+        query.projectId,
+        query.startedAfter,
+        query.startedBefore,
+      ];
+      addFilter(
+        qualityConditions,
+        qualityValues,
+        "t.environment",
+        query.environment,
+      );
+      addFilter(
+        qualityConditions,
+        qualityValues,
+        "t.app_name",
+        query.appName,
+      );
+      addFilter(
+        qualityConditions,
+        qualityValues,
+        "t.task_type",
+        query.taskType,
+      );
+      addFilter(qualityConditions, qualityValues, "t.model", query.model);
+      addFilter(
+        qualityConditions,
+        qualityValues,
+        "t.prompt_version",
+        query.promptVersion,
+      );
+      addFilter(
+        qualityConditions,
+        qualityValues,
+        "t.service_version",
+        query.serviceVersion,
+      );
 
-      const [result, freshness] = await Promise.all([
+      const [result, quality, freshness] = await Promise.all([
         pool.query<MetricRow>(
           `select
             bucket_start, app_name, environment, task_type, model,
@@ -34,22 +83,66 @@ export function createPostgresMetricsRepository(
             tool_error_trace_count, duration_count, latency_le_50,
             latency_le_100, latency_le_250, latency_le_500, latency_le_1000,
             latency_le_2000, latency_le_5000, latency_le_10000,
-            latency_le_30000, latency_le_60000
+            latency_le_30000, latency_le_60000, latency_le_120000,
+            latency_le_300000, latency_le_600000, latency_le_1800000
           from trace_metrics_hourly
           where ${conditions.join(" and ")}
           order by bucket_start asc`,
           values,
         ),
+        pool.query<QualityMetricRow>(
+          `select
+            date_trunc('hour', t.start_time) as bucket_start,
+            coalesce(t.app_name, '') as app_name,
+            coalesce(t.environment, '') as environment,
+            coalesce(t.task_type, '') as task_type,
+            coalesce(t.model, '') as model,
+            coalesce(t.prompt_version, '') as prompt_version,
+            coalesce(t.service_version, '') as service_version,
+            count(distinct t.trace_id)::integer as trace_count,
+            count(distinct t.trace_id) filter (
+              where nf.trace_id is not null
+            )::integer as negative_feedback_trace_count,
+            count(x.id)::integer as online_evaluation_count,
+            count(x.id) filter (where x.passed)::integer
+              as passed_evaluation_count,
+            count(x.score)::integer as score_count,
+            coalesce(sum(x.score), 0)::float8 as score_sum
+          from traces t
+          left join lateral (
+            select f.trace_id
+            from feedback f
+            where f.trace_id = t.trace_id
+              and f.project_id = t.project_id
+              and f.type in ('thumbs_down', 'retry', 'abandon')
+            limit 1
+          ) nf on true
+          left join evaluation_automation_executions x
+            on x.trace_id = t.trace_id
+            and x.project_id = t.project_id
+            and x.status = 'completed'
+            and x.passed is not null
+            and x.trigger_source in ('online', 'backfill')
+          where ${qualityConditions.join(" and ")}
+          group by
+            date_trunc('hour', t.start_time), t.app_name, t.environment,
+            t.task_type, t.model, t.prompt_version, t.service_version
+          order by bucket_start asc`,
+          qualityValues,
+        ),
         pool.query<{ latest_bucket: Date | null }>(
           `select max(bucket_start) as latest_bucket
            from trace_metrics_hourly
-           where bucket_start >= $1 and bucket_start < $2`,
-          [query.startedAfter, query.startedBefore],
+           where project_id = $1
+             and bucket_start >= $2
+             and bucket_start < $3`,
+          [query.projectId, query.startedAfter, query.startedBefore],
         ),
       ]);
 
       return {
         rows: result.rows.map(mapMetricRow),
+        qualityRows: quality.rows.map(mapQualityRow),
         dataThrough:
           freshness.rows[0]?.latest_bucket === null ||
           freshness.rows[0]?.latest_bucket === undefined
@@ -96,6 +189,26 @@ interface MetricRow {
   latency_le_10000: string;
   latency_le_30000: string;
   latency_le_60000: string;
+  latency_le_120000: string;
+  latency_le_300000: string;
+  latency_le_600000: string;
+  latency_le_1800000: string;
+}
+
+interface QualityMetricRow {
+  bucket_start: Date;
+  app_name: string;
+  environment: string;
+  task_type: string;
+  model: string;
+  prompt_version: string;
+  service_version: string;
+  trace_count: number;
+  negative_feedback_trace_count: number;
+  online_evaluation_count: number;
+  passed_evaluation_count: number;
+  score_count: number;
+  score_sum: number;
 }
 
 function mapMetricRow(row: MetricRow): MetricRollupRow {
@@ -132,6 +245,28 @@ function mapMetricRow(row: MetricRow): MetricRollupRow {
     latencyLe10000: Number(row.latency_le_10000),
     latencyLe30000: Number(row.latency_le_30000),
     latencyLe60000: Number(row.latency_le_60000),
+    latencyLe120000: Number(row.latency_le_120000),
+    latencyLe300000: Number(row.latency_le_300000),
+    latencyLe600000: Number(row.latency_le_600000),
+    latencyLe1800000: Number(row.latency_le_1800000),
+  };
+}
+
+function mapQualityRow(row: QualityMetricRow): MetricQualityRow {
+  return {
+    bucketStart: row.bucket_start,
+    appName: row.app_name,
+    environment: row.environment,
+    taskType: row.task_type,
+    model: row.model,
+    promptVersion: row.prompt_version,
+    serviceVersion: row.service_version,
+    traceCount: Number(row.trace_count),
+    negativeFeedbackTraceCount: Number(row.negative_feedback_trace_count),
+    onlineEvaluationCount: Number(row.online_evaluation_count),
+    passedEvaluationCount: Number(row.passed_evaluation_count),
+    scoreCount: Number(row.score_count),
+    scoreSum: Number(row.score_sum),
   };
 }
 

@@ -36,6 +36,7 @@ describe("trace query service", () => {
     });
 
     expect(list).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       appName: "refund-agent",
       taskType: "refund",
       model: "deepseek-flash",
@@ -75,6 +76,7 @@ describe("trace query service", () => {
     });
 
     expect(listSessions).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       search: "refund",
       startedAfter: "2026-10-25T10:00:00.000Z",
       limit: 200,
@@ -108,6 +110,7 @@ describe("trace query service", () => {
     });
 
     expect(listSessions).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
       search: "customer support",
       startedAfter: "2026-11-17T10:00:00.000Z",
       runStatus: "failed",

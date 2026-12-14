@@ -14,14 +14,19 @@ try {
   const range = await resolveRange();
   const first = metricBucketStart(range.startedAfter, "hour");
   const last = metricBucketStart(range.startedBefore, "hour");
+  const projects = await pool.query<{ id: string }>(
+    "select id from projects order by created_at, id",
+  );
   let count = 0;
   for (
     let cursor = first;
     cursor <= last;
     cursor = new Date(cursor.getTime() + 60 * 60 * 1000)
   ) {
-    await store.rebuildBucket(cursor);
-    count += 1;
+    for (const project of projects.rows) {
+      await store.rebuildBucket(project.id, cursor);
+      count += 1;
+    }
     if (count % 24 === 0) {
       process.stdout.write(
         `Rebuilt ${count} metric bucket(s) through ${cursor.toISOString()}\n`,

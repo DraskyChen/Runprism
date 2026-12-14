@@ -1,0 +1,34 @@
+name: Runprism evaluation gate
+description: Compare a candidate experiment with a baseline and publish a PR summary
+inputs:
+  project-token:
+    description: Runprism Project API Token with experiments:run
+    required: true
+  baseline-experiment:
+    description: Baseline experiment ID
+    required: true
+  experiment:
+    description: Candidate experiment ID created by the test command
+    required: true
+  api-url:
+    description: Runprism control-plane URL
+    required: false
+    default: http://127.0.0.1:4318
+  max-score-drop:
+    description: Allowed mean-score drop
+    required: false
+    default: "0.05"
+  max-pass-rate-drop:
+    description: Allowed pass-rate drop
+    required: false
+    default: "0.05"
+  max-regressions:
+    description: Allowed pass-to-fail case results
+    required: false
+    default: "0"
+outputs:
+  passed:
+    description: Whether the regression gate passed
+runs:
+  using: node20
+  main: index.mjs

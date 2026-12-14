@@ -12,12 +12,15 @@ import type {
   TraceListResponse,
 } from "@runprism/contracts";
 
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
 export interface TraceCursor {
   startedAt: string;
   traceId: string;
 }
 
 export interface NormalizedTraceListQuery {
+  projectId: string;
   search?: string;
   status?: string;
   environment?: string;
@@ -36,6 +39,7 @@ export interface NormalizedTraceListQuery {
 }
 
 export interface NormalizedSessionListQuery {
+  projectId: string;
   startedAfter: string;
   search?: string;
   runStatus?: RunStatus;
@@ -49,15 +53,21 @@ export interface TraceReadRepository {
   listSessions(
     query: NormalizedSessionListQuery,
   ): Promise<SessionSummary[]>;
-  listBySession(sessionId: string): Promise<TraceListItem[]>;
-  get(traceId: string): Promise<TraceDetail | null>;
+  listBySession(projectId: string, sessionId: string): Promise<TraceListItem[]>;
+  get(projectId: string, traceId: string): Promise<TraceDetail | null>;
 }
 
 export interface TraceQueryService {
-  list(query: TraceListQuery): Promise<TraceListResponse>;
-  listSessions(query: SessionListQuery): Promise<SessionListResponse>;
-  getSession(sessionId: string): Promise<SessionDetail | null>;
-  get(traceId: string): Promise<TraceDetail | null>;
+  list(query: TraceListQuery, projectId?: string): Promise<TraceListResponse>;
+  listSessions(
+    query: SessionListQuery,
+    projectId?: string,
+  ): Promise<SessionListResponse>;
+  getSession(
+    sessionId: string,
+    projectId?: string,
+  ): Promise<SessionDetail | null>;
+  get(traceId: string, projectId?: string): Promise<TraceDetail | null>;
 }
 
 export interface TraceQueryServiceOptions {
@@ -92,12 +102,18 @@ export function createTraceQueryService(
 ): TraceQueryService {
   const now = options.now ?? (() => new Date());
   return {
-    list(query) {
-      return repository.list(normalizeTraceListQuery(query, now()));
+    list(query, projectId = DEFAULT_PROJECT_ID) {
+      return repository.list(
+        normalizeTraceListQuery(query, now(), projectId),
+      );
     },
-    async listSessions(query) {
+    async listSessions(query, projectId = DEFAULT_PROJECT_ID) {
       const generatedAt = now();
-      const normalized = normalizeSessionListQuery(query, generatedAt);
+      const normalized = normalizeSessionListQuery(
+        query,
+        generatedAt,
+        projectId,
+      );
       const items = await repository.listSessions(normalized);
       return {
         windowHours: Math.max(
@@ -112,20 +128,20 @@ export function createTraceQueryService(
         items,
       };
     },
-    async getSession(sessionId) {
+    async getSession(sessionId, projectId = DEFAULT_PROJECT_ID) {
       const normalized = sessionId.trim();
       if (normalized === "" || normalized.length > 256) {
         throw new InvalidTraceQueryError(
           "sessionId must be 1-256 characters",
         );
       }
-      const runs = await repository.listBySession(normalized);
+      const runs = await repository.listBySession(projectId, normalized);
       return runs.length === 0
         ? null
         : sessionDetail(normalized, runs);
     },
-    get(traceId) {
-      return repository.get(traceId);
+    get(traceId, projectId = DEFAULT_PROJECT_ID) {
+      return repository.get(projectId, traceId);
     },
   };
 }
@@ -133,6 +149,7 @@ export function createTraceQueryService(
 export function normalizeSessionListQuery(
   query: SessionListQuery,
   now: Date,
+  projectId = DEFAULT_PROJECT_ID,
 ): NormalizedSessionListQuery {
   const requestedLimit = Number(query.limit ?? 100);
   const limit = Number.isFinite(requestedLimit)
@@ -164,6 +181,7 @@ export function normalizeSessionListQuery(
     throw new InvalidTraceQueryError("Invalid session hasToolErrors");
   }
   return {
+    projectId,
     startedAfter:
       parseDate(query.startedAfter, "startedAfter") ??
       new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
@@ -247,6 +265,7 @@ function sessionDetail(
 export function normalizeTraceListQuery(
   query: TraceListQuery,
   now: Date,
+  projectId = DEFAULT_PROJECT_ID,
 ): NormalizedTraceListQuery {
   const requestedLimit = Number(query.limit ?? 50);
   const limit = Number.isFinite(requestedLimit)
@@ -274,6 +293,7 @@ export function normalizeTraceListQuery(
   }
 
   return {
+    projectId,
     ...optionalEntry("search", optionalText(query.search)),
     ...optionalEntry("status", optionalFilter(query.status)),
     ...optionalEntry("environment", optionalFilter(query.environment)),

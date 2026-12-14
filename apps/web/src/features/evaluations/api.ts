@@ -11,6 +11,7 @@ import type {
   EvaluationExecutionSummary,
   EvaluationComparison,
   EvaluationDetail,
+  EvaluatorCalibration,
   EvaluationPreflight,
   EvaluationPreflightRequest,
   EvaluationSummary,
@@ -18,9 +19,18 @@ import type {
   EvaluationTrialResult,
   EvaluatorTemplate,
   EvaluatorTemplateCreateRequest,
+  ExperimentCreateRequest,
+  ExperimentComparison,
+  ExperimentDetail,
+  ExperimentSummary,
 } from "@runprism/contracts";
 
-import { getJson, patchJson, postJson } from "../../shared/http.js";
+import {
+  getJson,
+  patchJson,
+  postJson,
+  projectAwareHeaders,
+} from "../../shared/http.js";
 
 export async function fetchEvaluations(): Promise<EvaluationSummary[]> {
   return getJson<EvaluationSummary[]>("/api/v1/evaluations");
@@ -28,6 +38,14 @@ export async function fetchEvaluations(): Promise<EvaluationSummary[]> {
 
 export async function fetchEvaluatorTemplates(): Promise<EvaluatorTemplate[]> {
   return getJson<EvaluatorTemplate[]>("/api/v1/evaluators");
+}
+
+export async function fetchEvaluatorCalibration(
+  evaluatorId: string,
+): Promise<EvaluatorCalibration> {
+  return getJson<EvaluatorCalibration>(
+    `/api/v1/evaluators/${encodeURIComponent(evaluatorId)}/calibration`,
+  );
 }
 
 export async function fetchEvaluationAutomations(): Promise<
@@ -72,6 +90,7 @@ export async function retryEvaluationExecution(
     `/api/v1/evaluation-executions/${encodeURIComponent(executionId)}/retry`,
     {
       method: "POST",
+      headers: projectAwareHeaders({ accept: "application/json" }),
       credentials: "same-origin",
     },
   );
@@ -125,6 +144,7 @@ export async function deleteDeepReviewRule(ruleId: string): Promise<void> {
     `/api/v1/evaluation-deep-review-rules/${encodeURIComponent(ruleId)}`,
     {
       method: "DELETE",
+      headers: projectAwareHeaders({ accept: "application/json" }),
       credentials: "same-origin",
     },
   );
@@ -156,6 +176,28 @@ export async function createEvaluation(
   return postJson<EvaluationDetail, EvaluationCreateRequest>(
     "/api/v1/evaluations",
     input,
+  );
+}
+
+export async function createExperiment(
+  input: ExperimentCreateRequest,
+): Promise<ExperimentDetail> {
+  return postJson<ExperimentDetail, ExperimentCreateRequest>(
+    "/api/v1/experiments",
+    input,
+  );
+}
+
+export async function fetchExperiments(): Promise<ExperimentSummary[]> {
+  return getJson<ExperimentSummary[]>("/api/v1/experiments");
+}
+
+export async function compareExperiments(
+  experimentIds: string[],
+): Promise<ExperimentComparison> {
+  return postJson<ExperimentComparison, { experimentIds: string[] }>(
+    "/api/v1/experiments/compare",
+    { experimentIds },
   );
 }
 

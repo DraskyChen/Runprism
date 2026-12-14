@@ -122,6 +122,7 @@ jobs:
       - name: Build shared packages
         run: >-
           pnpm --filter @runprism/contracts build &&
+          pnpm --filter @runprism/alerts build &&
           pnpm --filter @runprism/metrics build &&
           pnpm --filter @runprism/evaluators build
       - name: Apply database migrations

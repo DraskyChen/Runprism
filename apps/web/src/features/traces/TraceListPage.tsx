@@ -24,6 +24,7 @@ import {
   StatusBadge,
 } from "./TracePrimitives.js";
 import { useI18n, type TranslationKey } from "../../i18n.js";
+import { withProjectContext } from "../../shared/console-url.js";
 import {
   SelectField,
   TextField,
@@ -702,7 +703,9 @@ export function TraceListPage({
                         ) {
                           return;
                         }
-                        const href = `/console?view=traces&traceId=${encodeURIComponent(trace.id)}`;
+                        const href = withProjectContext(
+                          `/console?view=traces&traceId=${encodeURIComponent(trace.id)}`,
+                        );
                         if (
                           event.metaKey ||
                           event.ctrlKey ||
@@ -758,7 +761,9 @@ export function TraceListPage({
                             className="trace-name"
                           >
                             <a
-                              href={`/console?view=traces&traceId=${encodeURIComponent(trace.id)}`}
+                              href={withProjectContext(
+                                `/console?view=traces&traceId=${encodeURIComponent(trace.id)}`,
+                              )}
                               onClick={(event) => {
                                 if (
                                   event.button !== 0 ||
@@ -792,7 +797,9 @@ export function TraceListPage({
                           <TooltipHint content={trace.sessionId}>
                             <a
                               className="trace-inline-link"
-                              href={`/console?view=session&sessionId=${encodeURIComponent(trace.sessionId)}`}
+                              href={withProjectContext(
+                                `/console?view=session&sessionId=${encodeURIComponent(trace.sessionId)}`,
+                              )}
                             >
                               {trace.sessionId}
                             </a>

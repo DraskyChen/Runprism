@@ -20,6 +20,7 @@ import type {
 } from "@runprism/contracts";
 
 import type { HumanPrincipal } from "./auth.js";
+import { DEFAULT_PROJECT_ID } from "./projects.js";
 
 export interface NormalizedAutomationSelector {
   appName?: string;
@@ -36,9 +37,13 @@ export interface NormalizedSpanSelector {
 }
 
 export interface AutomationRepository {
-  list(): Promise<EvaluationAutomation[]>;
-  getEvaluator(evaluatorId: string): Promise<EvaluatorTemplate | null>;
+  list(projectId: string): Promise<EvaluationAutomation[]>;
+  getEvaluator(
+    projectId: string,
+    evaluatorId: string,
+  ): Promise<EvaluatorTemplate | null>;
   upsert(input: {
+    projectId: string;
     principal: HumanPrincipal;
     evaluator: EvaluatorTemplate;
     selector: NormalizedAutomationSelector;
@@ -48,15 +53,18 @@ export interface AutomationRepository {
     enabled: boolean;
   }): Promise<EvaluationAutomation>;
   setEnabled(
+    projectId: string,
     automationId: string,
     enabled: boolean,
   ): Promise<EvaluationAutomation | null>;
   backfill(input: {
+    projectId: string;
     automationId: string;
     startedAfter: Date;
     startedBefore: Date;
   }): Promise<number>;
   preview(input: {
+    projectId: string;
     evaluatorId: string;
     targetType: "trace" | "span";
     spanSelector: NormalizedSpanSelector;
@@ -64,61 +72,73 @@ export interface AutomationRepository {
     sampleRate: number;
   }): Promise<EvaluationAutomationPreviewResponse>;
   listExecutions(
+    projectId: string,
     automationId: string,
     limit: number,
   ): Promise<EvaluationExecutionSummary[]>;
-  retryExecution(executionId: string): Promise<boolean>;
+  retryExecution(projectId: string, executionId: string): Promise<boolean>;
   listDeepReviewRules(
+    projectId: string,
     sourceAutomationId: string | undefined,
   ): Promise<EvaluationDeepReviewRule[]>;
   upsertDeepReviewRule(input: {
+    projectId: string;
     principal: HumanPrincipal;
     sourceAutomationId: string;
     evaluator: EvaluatorTemplate;
     triggerOn: "failed" | "unscorable";
     sampleRate: number;
   }): Promise<EvaluationDeepReviewRule>;
-  deleteDeepReviewRule(ruleId: string): Promise<boolean>;
+  deleteDeepReviewRule(projectId: string, ruleId: string): Promise<boolean>;
 }
 
 export interface AutomationService {
-  list(): Promise<EvaluationAutomation[]>;
+  list(projectId?: string): Promise<EvaluationAutomation[]>;
   upsert(
     principal: HumanPrincipal,
     input: EvaluationAutomationCreateRequest,
+    projectId?: string,
   ): Promise<EvaluationAutomation>;
   setEnabled(
     principal: HumanPrincipal,
     automationId: string,
     enabled: boolean,
+    projectId?: string,
   ): Promise<EvaluationAutomation>;
   backfill(
     principal: HumanPrincipal,
     automationId: string,
     input: EvaluationAutomationBackfillRequest,
+    projectId?: string,
   ): Promise<EvaluationAutomationBackfillResponse>;
   preview(
     principal: HumanPrincipal,
     input: EvaluationAutomationPreviewRequest,
+    projectId?: string,
   ): Promise<EvaluationAutomationPreviewResponse>;
   listExecutions(
     automationId: string,
     limit?: number,
+    projectId?: string,
   ): Promise<EvaluationExecutionSummary[]>;
   retryExecution(
     principal: HumanPrincipal,
     executionId: string,
+    projectId?: string,
   ): Promise<void>;
   listDeepReviewRules(
     sourceAutomationId?: string,
+    projectId?: string,
   ): Promise<EvaluationDeepReviewRule[]>;
   createDeepReviewRule(
     principal: HumanPrincipal,
     input: EvaluationDeepReviewRuleCreateRequest,
+    projectId?: string,
   ): Promise<EvaluationDeepReviewRule>;
   deleteDeepReviewRule(
     principal: HumanPrincipal,
     ruleId: string,
+    projectId?: string,
   ): Promise<void>;
 }
 
@@ -168,11 +188,11 @@ export function createAutomationService(
   const now = options.now ?? (() => new Date());
   const judgeEnabled = options.judgeEnabled ?? false;
   return {
-    list() {
-      return repository.list();
+    list(projectId = DEFAULT_PROJECT_ID) {
+      return repository.list(projectId);
     },
 
-    async upsert(principal, input) {
+    async upsert(principal, input, projectId = DEFAULT_PROJECT_ID) {
       if (typeof input !== "object" || input === null) {
         throw new AutomationValidationError("Request body must be an object");
       }
@@ -180,7 +200,10 @@ export function createAutomationService(
         input.evaluatorId,
         "evaluatorId",
       );
-      const evaluator = await repository.getEvaluator(evaluatorId);
+      const evaluator = await repository.getEvaluator(
+        projectId,
+        evaluatorId,
+      );
       if (evaluator === null) {
         throw new AutomationNotFoundError();
       }
@@ -190,6 +213,7 @@ export function createAutomationService(
         input.spanSelector,
       );
       return repository.upsert({
+        projectId,
         principal,
         evaluator,
         selector: normalizeSelector(input.selector),
@@ -200,12 +224,17 @@ export function createAutomationService(
       });
     },
 
-    async setEnabled(principal, automationId, enabled) {
+    async setEnabled(
+      principal,
+      automationId,
+      enabled,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const id = requiredUuid(automationId, "automationId");
       if (typeof enabled !== "boolean") {
         throw new AutomationValidationError("enabled must be boolean");
       }
-      const automations = await repository.list();
+      const automations = await repository.list(projectId);
       const automation = automations.find(
         (candidate) => candidate.automationId === id,
       );
@@ -215,16 +244,25 @@ export function createAutomationService(
       if (automation.evaluatorKind === "llm_judge") {
         assertLlmEnabled(principal, judgeEnabled);
       }
-      const updated = await repository.setEnabled(id, enabled);
+      const updated = await repository.setEnabled(
+        projectId,
+        id,
+        enabled,
+      );
       if (updated === null) {
         throw new AutomationNotFoundError();
       }
       return updated;
     },
 
-    async backfill(principal, automationId, input) {
+    async backfill(
+      principal,
+      automationId,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const id = requiredUuid(automationId, "automationId");
-      const automations = await repository.list();
+      const automations = await repository.list(projectId);
       const automation = automations.find(
         (candidate) => candidate.automationId === id,
       );
@@ -236,24 +274,29 @@ export function createAutomationService(
       }
       const window = normalizeBackfill(input, now());
       const queued = await repository.backfill({
+        projectId,
         automationId: id,
         ...window,
       });
       return { automationId: id, queued };
     },
 
-    async preview(principal, input) {
+    async preview(principal, input, projectId = DEFAULT_PROJECT_ID) {
       if (typeof input !== "object" || input === null) {
         throw new AutomationValidationError("Request body must be an object");
       }
       const evaluatorId = requiredUuid(input.evaluatorId, "evaluatorId");
-      const evaluator = await repository.getEvaluator(evaluatorId);
+      const evaluator = await repository.getEvaluator(
+        projectId,
+        evaluatorId,
+      );
       if (evaluator === null) {
         throw new AutomationNotFoundError();
       }
       assertEvaluatorAllowed(principal, evaluator, judgeEnabled);
       const target = normalizeTarget(input.targetType, input.spanSelector);
       return repository.preview({
+        projectId,
         evaluatorId,
         targetType: target.targetType,
         spanSelector: target.spanSelector,
@@ -262,28 +305,43 @@ export function createAutomationService(
       });
     },
 
-    async listExecutions(automationId, limit = 50) {
+    async listExecutions(
+      automationId,
+      limit = 50,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const id = requiredUuid(automationId, "automationId");
       const normalizedLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
-      return repository.listExecutions(id, normalizedLimit);
+      return repository.listExecutions(projectId, id, normalizedLimit);
     },
 
-    async retryExecution(_principal, executionId) {
+    async retryExecution(
+      _principal,
+      executionId,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const id = requiredUuid(executionId, "executionId");
-      if (!(await repository.retryExecution(id))) {
+      if (!(await repository.retryExecution(projectId, id))) {
         throw new AutomationNotFoundError();
       }
     },
 
-    listDeepReviewRules(sourceAutomationId) {
+    listDeepReviewRules(
+      sourceAutomationId,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const normalized =
         sourceAutomationId === undefined
           ? undefined
           : requiredUuid(sourceAutomationId, "sourceAutomationId");
-      return repository.listDeepReviewRules(normalized);
+      return repository.listDeepReviewRules(projectId, normalized);
     },
 
-    async createDeepReviewRule(principal, input) {
+    async createDeepReviewRule(
+      principal,
+      input,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       if (typeof input !== "object" || input === null) {
         throw new AutomationValidationError("Request body must be an object");
       }
@@ -297,7 +355,7 @@ export function createAutomationService(
           "triggerOn must be failed or unscorable",
         );
       }
-      const automations = await repository.list();
+      const automations = await repository.list(projectId);
       const source = automations.find(
         (automation) => automation.automationId === sourceAutomationId,
       );
@@ -314,12 +372,16 @@ export function createAutomationService(
           "Deep review must use a different evaluator",
         );
       }
-      const evaluator = await repository.getEvaluator(evaluatorId);
+      const evaluator = await repository.getEvaluator(
+        projectId,
+        evaluatorId,
+      );
       if (evaluator === null) {
         throw new AutomationNotFoundError();
       }
       assertEvaluatorAllowed(principal, evaluator, judgeEnabled);
       return repository.upsertDeepReviewRule({
+        projectId,
         principal,
         sourceAutomationId,
         evaluator,
@@ -328,9 +390,13 @@ export function createAutomationService(
       });
     },
 
-    async deleteDeepReviewRule(_principal, ruleId) {
+    async deleteDeepReviewRule(
+      _principal,
+      ruleId,
+      projectId = DEFAULT_PROJECT_ID,
+    ) {
       const id = requiredUuid(ruleId, "ruleId");
-      if (!(await repository.deleteDeepReviewRule(id))) {
+      if (!(await repository.deleteDeepReviewRule(projectId, id))) {
         throw new AutomationNotFoundError();
       }
     },

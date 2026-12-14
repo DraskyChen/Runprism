@@ -1,4 +1,7 @@
-import type { RuleEvaluatorDefinition } from "@runprism/contracts";
+import type {
+  AgentTrajectoryStep,
+  RuleEvaluatorDefinition,
+} from "@runprism/contracts";
 
 export interface RuleEvaluationCase {
   expectedOutput: string | null;
@@ -6,6 +9,8 @@ export interface RuleEvaluationCase {
   latencyMs: number | null;
   costMicros: number | null;
   toolErrorCount: number | null;
+  stepCount?: number | null;
+  trajectory?: AgentTrajectoryStep[];
 }
 
 export interface RuleEvaluationResult {
@@ -75,6 +80,50 @@ export function evaluateRule(
         `${evaluator.kind} observed ${observed}, threshold ${evaluator.config.value}`,
       );
     }
+    case "max_steps": {
+      const observed = input.stepCount;
+      if (observed === null || observed === undefined) {
+        throw new RuleEvaluationUnscorableError(
+          "Trace step count is unavailable",
+        );
+      }
+      const passed = observed <= evaluator.config.value;
+      return binary(
+        passed,
+        `max_steps observed ${observed}, threshold ${evaluator.config.value}`,
+      );
+    }
+    case "required_tool": {
+      const calls = matchingToolCalls(evaluator.config.toolName, input);
+      return binary(
+        calls.length > 0,
+        `Required tool ${evaluator.config.toolName} was ${
+          calls.length > 0 ? "called" : "not called"
+        }`,
+      );
+    }
+    case "forbidden_tool": {
+      const calls = matchingToolCalls(evaluator.config.toolName, input);
+      return binary(
+        calls.length === 0,
+        `Forbidden tool ${evaluator.config.toolName} was ${
+          calls.length === 0 ? "not called" : `called ${calls.length} time(s)`
+        }`,
+      );
+    }
+    case "max_duplicate_tool_calls": {
+      const counts = duplicateToolCallCounts(input, evaluator.config.toolName);
+      const repeated = [...counts.entries()]
+        .filter(([, count]) => count > evaluator.config.maxRepeats)
+        .sort((left, right) => right[1] - left[1]);
+      const passed = repeated.length === 0;
+      return binary(
+        passed,
+        passed
+          ? `No tool call exceeded ${evaluator.config.maxRepeats} identical invocation(s)`
+          : `${repeated[0]?.[0] ?? "A tool call"} repeated ${repeated[0]?.[1] ?? 0} times, limit ${evaluator.config.maxRepeats}`,
+      );
+    }
   }
 }
 
@@ -110,6 +159,34 @@ function requiredCandidate(value: string | null): string {
     );
   }
   return value.trim();
+}
+
+function matchingToolCalls(
+  toolName: string,
+  input: RuleEvaluationCase,
+): AgentTrajectoryStep[] {
+  return (input.trajectory ?? []).filter(
+    (step) => step.toolName === toolName,
+  );
+}
+
+function duplicateToolCallCounts(
+  input: RuleEvaluationCase,
+  toolName: string | undefined,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const step of input.trajectory ?? []) {
+    if (toolName !== undefined && step.toolName !== toolName) {
+      continue;
+    }
+    const argumentsSummary = step.argumentsSummary?.trim();
+    if (argumentsSummary === undefined || argumentsSummary === "") {
+      continue;
+    }
+    const key = `${step.toolName}:${argumentsSummary}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
 }
 
 function binary(passed: boolean, reason: string): RuleEvaluationResult {

@@ -19,40 +19,53 @@ import {
   type HumanAuth,
 } from "../../application/auth.js";
 import type { IngestRequestAuthorizer } from "../../application/dependencies.js";
-import { HUMAN_SESSION_COOKIE } from "../auth-context.js";
+import type { ProjectService } from "../../application/projects.js";
+import {
+  HUMAN_SESSION_COOKIE,
+  requireProjectPrincipal,
+} from "../auth-context.js";
 
 export function registerContentRoutes(
   app: FastifyInstance,
   content: ContentService,
   authorizeIngest: IngestRequestAuthorizer,
   humanAuth: HumanAuth,
+  projects: ProjectService,
 ): void {
   app.post<{ Body: ContentUploadRequest }>(
     "/api/v1/content",
     async (request, reply) => {
       const apiKey = request.headers["x-api-key"];
-      if (
-        !authorizeIngest({
-          authorization: request.headers.authorization,
-          apiKey: typeof apiKey === "string" ? apiKey : apiKey?.[0],
-        })
-      ) {
+      const principal = await authorizeIngest({
+        authorization: request.headers.authorization,
+        apiKey: typeof apiKey === "string" ? apiKey : apiKey?.[0],
+      });
+      if (principal === null) {
         const error: ApiErrorResponse = {
           code: "CONTENT_UNAUTHORIZED",
           message: "Invalid content upload credential",
         };
         return reply.code(401).send(error);
       }
+      if (!principal.scopes.includes("ingest")) {
+        return reply.code(403).send({
+          code: "CONTENT_SCOPE_REQUIRED",
+          message: "The ingest scope is required",
+        } satisfies ApiErrorResponse);
+      }
 
       try {
-        const record = await content.upload({
-          ownerApp: request.body.ownerApp,
-          contentKind: request.body.contentKind,
-          mediaType: request.body.mediaType,
-          captureMode: request.body.captureMode,
-          redactionRuleVersion: request.body.redactionRuleVersion,
-          body: Buffer.from(request.body.content, "utf8"),
-        });
+        const record = await content.upload(
+          {
+            ownerApp: request.body.ownerApp,
+            contentKind: request.body.contentKind,
+            mediaType: request.body.mediaType,
+            captureMode: request.body.captureMode,
+            redactionRuleVersion: request.body.redactionRuleVersion,
+            body: Buffer.from(request.body.content, "utf8"),
+          },
+          { projectId: principal.projectId },
+        );
         const response: ContentUploadResponse = {
           contentId: record.contentId,
           sizeBytes: record.sizeBytes,
@@ -85,21 +98,30 @@ export function registerContentRoutes(
   app.get<{ Params: { contentId: string } }>(
     "/api/v1/content/:contentId",
     async (request, reply) => {
-      const principal = await humanAuth.authenticate(
-        request.cookies[HUMAN_SESSION_COOKIE],
-      );
-      if (principal === null) {
-        await content.auditDenied(request.params.contentId, null);
-        return reply.code(401).send({
-          code: "AUTHENTICATION_REQUIRED",
-          message: "Authentication required",
-        } satisfies ApiErrorResponse);
+      const hasProjectCredential =
+        request.headers.authorization !== undefined ||
+        request.headers["x-api-key"] !== undefined;
+      const projectPrincipal = hasProjectCredential
+        ? await requireProjectPrincipal(
+            projects,
+            request,
+            reply,
+            ["datasets:content:read"],
+          )
+        : null;
+      if (hasProjectCredential && projectPrincipal === null) {
+        return;
       }
-      if (!canViewContent(principal.role)) {
-        await content.auditDenied(
-          request.params.contentId,
-          principal.subject,
-        );
+      const principal = hasProjectCredential
+        ? null
+        : await humanAuth.authenticate(
+            request.cookies[HUMAN_SESSION_COOKIE],
+          );
+      if (principal === null && projectPrincipal === null) {
+        return;
+      }
+      if (principal !== null && !canViewContent(principal.role)) {
+        await content.auditDenied(request.params.contentId, principal.subject);
         return reply.code(403).send({
           code: "PERMISSION_DENIED",
           message: "Content viewing permission required",
@@ -113,10 +135,39 @@ export function registerContentRoutes(
       }
 
       try {
+        const actorSubject =
+          principal?.subject ??
+          `project-token:${projectPrincipal?.tokenId ?? "unknown"}`;
         const stored = await content.get(
           request.params.contentId,
-          principal.subject,
+          actorSubject,
         );
+        if (
+          projectPrincipal !== null &&
+          stored.metadata.projectId !== projectPrincipal.projectId
+        ) {
+          await content.auditDenied(
+            request.params.contentId,
+            actorSubject,
+          );
+          return reply.code(404).send({
+            code: "CONTENT_NOT_FOUND",
+            message: "Content not found",
+          } satisfies ApiErrorResponse);
+        }
+        if (
+          principal !== null &&
+          stored.metadata.projectId !== request.projectId
+        ) {
+          await content.auditDenied(
+            request.params.contentId,
+            actorSubject,
+          );
+          return reply.code(404).send({
+            code: "CONTENT_NOT_FOUND",
+            message: "Content not found",
+          } satisfies ApiErrorResponse);
+        }
         return reply
           .type(stored.metadata.mediaType)
           .header(

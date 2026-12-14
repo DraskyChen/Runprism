@@ -13,11 +13,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@runprism/alerts": "workspace:*",
     "@runprism/contracts": "workspace:*",
     "@runprism/evaluators": "workspace:*",
     "@runprism/metrics": "workspace:*",
     "minio": "8.0.7",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

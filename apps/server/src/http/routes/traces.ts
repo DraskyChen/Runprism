@@ -25,7 +25,7 @@ export function registerTraceRoutes(
         return;
       }
       try {
-        return await traces.list(request.query);
+        return await traces.list(request.query, request.projectId);
       } catch (error) {
         if (error instanceof InvalidTraceQueryError) {
           return reply.code(400).send({
@@ -45,7 +45,10 @@ export function registerTraceRoutes(
       if (principal === null) {
         return;
       }
-      const trace = await traces.get(request.params.traceId);
+      const trace = await traces.get(
+        request.params.traceId,
+        request.projectId,
+      );
       if (trace === null) {
         const error: ApiErrorResponse = {
           code: "TRACE_NOT_FOUND",
@@ -65,7 +68,10 @@ export function registerTraceRoutes(
         return;
       }
       try {
-        return await traces.listSessions(request.query);
+        return await traces.listSessions(
+          request.query,
+          request.projectId,
+        );
       } catch (error) {
         if (error instanceof InvalidTraceQueryError) {
           return reply.code(400).send({
@@ -86,7 +92,10 @@ export function registerTraceRoutes(
         return;
       }
       try {
-        const session = await traces.getSession(request.params.sessionId);
+        const session = await traces.getSession(
+          request.params.sessionId,
+          request.projectId,
+        );
         if (session === null) {
           return reply.code(404).send({
             code: "SESSION_NOT_FOUND",

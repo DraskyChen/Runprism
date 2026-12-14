@@ -5,6 +5,7 @@ import type {
 
 export const LATENCY_BOUNDS_MS = [
   50, 100, 250, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000,
+  120_000, 300_000, 600_000, 1_800_000,
 ] as const;
 
 export const FINAL_RUN_STATUSES = new Set([
@@ -66,6 +67,26 @@ export interface MetricRollupRow {
   latencyLe10000: number;
   latencyLe30000: number;
   latencyLe60000: number;
+  latencyLe120000: number;
+  latencyLe300000: number;
+  latencyLe600000: number;
+  latencyLe1800000: number;
+}
+
+export interface MetricQualityRow {
+  bucketStart: Date;
+  appName: string;
+  environment: string;
+  taskType: string;
+  model: string;
+  promptVersion: string;
+  serviceVersion: string;
+  traceCount: number;
+  negativeFeedbackTraceCount: number;
+  onlineEvaluationCount: number;
+  passedEvaluationCount: number;
+  scoreCount: number;
+  scoreSum: number;
 }
 
 export interface MetricTotals {
@@ -79,6 +100,15 @@ export interface MetricTotals {
   toolErrorTraceCount: number;
   p50LatencyMs: number | null;
   p95LatencyMs: number | null;
+}
+
+export interface MetricQualityTotals {
+  traceCount: number;
+  negativeFeedbackTraceCount: number;
+  onlineEvaluationCount: number;
+  passedEvaluationCount: number;
+  scoreCount: number;
+  scoreSum: number;
 }
 
 export function buildHourlyRollupRows(
@@ -176,6 +206,10 @@ export function aggregateRollupRows(rows: MetricRollupRow[]): MetricTotals {
       row.latencyLe10000,
       row.latencyLe30000,
       row.latencyLe60000,
+      row.latencyLe120000,
+      row.latencyLe300000,
+      row.latencyLe600000,
+      row.latencyLe1800000,
     ];
     for (let index = 0; index < rowBuckets.length; index += 1) {
       latency[index] = (latency[index] ?? 0) + (rowBuckets[index] ?? 0);
@@ -199,6 +233,46 @@ export function aggregateRollupRows(rows: MetricRollupRow[]): MetricTotals {
     p50LatencyMs: estimatePercentile(latency, durationCount, 0.5),
     p95LatencyMs: estimatePercentile(latency, durationCount, 0.95),
   };
+}
+
+export function aggregateQualityRows(
+  rows: MetricQualityRow[],
+): MetricQualityTotals {
+  return rows.reduce<MetricQualityTotals>(
+    (totals, row) => ({
+      traceCount: totals.traceCount + row.traceCount,
+      negativeFeedbackTraceCount:
+        totals.negativeFeedbackTraceCount + row.negativeFeedbackTraceCount,
+      onlineEvaluationCount:
+        totals.onlineEvaluationCount + row.onlineEvaluationCount,
+      passedEvaluationCount:
+        totals.passedEvaluationCount + row.passedEvaluationCount,
+      scoreCount: totals.scoreCount + row.scoreCount,
+      scoreSum: totals.scoreSum + row.scoreSum,
+    }),
+    {
+      traceCount: 0,
+      negativeFeedbackTraceCount: 0,
+      onlineEvaluationCount: 0,
+      passedEvaluationCount: 0,
+      scoreCount: 0,
+      scoreSum: 0,
+    },
+  );
+}
+
+export function groupQualityRowsByMetricBucket(
+  rows: MetricQualityRow[],
+  granularity: MetricsGranularity,
+): Map<number, MetricQualityRow[]> {
+  const groups = new Map<number, MetricQualityRow[]>();
+  for (const row of rows) {
+    const start = metricBucketStart(row.bucketStart, granularity).getTime();
+    const group = groups.get(start) ?? [];
+    group.push(row);
+    groups.set(start, group);
+  }
+  return groups;
 }
 
 export function groupRowsByMetricBucket(
@@ -281,6 +355,10 @@ function emptyCounters(): Omit<
     latencyLe10000: 0,
     latencyLe30000: 0,
     latencyLe60000: 0,
+    latencyLe120000: 0,
+    latencyLe300000: 0,
+    latencyLe600000: 0,
+    latencyLe1800000: 0,
   };
 }
 
@@ -317,6 +395,10 @@ function incrementLatencyBuckets(row: MetricRollupRow, durationMs: number): void
   row.latencyLe10000 += durationMs <= 10_000 ? 1 : 0;
   row.latencyLe30000 += durationMs <= 30_000 ? 1 : 0;
   row.latencyLe60000 += durationMs <= 60_000 ? 1 : 0;
+  row.latencyLe120000 += durationMs <= 120_000 ? 1 : 0;
+  row.latencyLe300000 += durationMs <= 300_000 ? 1 : 0;
+  row.latencyLe600000 += durationMs <= 600_000 ? 1 : 0;
+  row.latencyLe1800000 += durationMs <= 1_800_000 ? 1 : 0;
 }
 
 function estimatePercentile(

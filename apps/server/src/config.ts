@@ -28,6 +28,8 @@ export interface ServerConfig {
   port: number;
   database: PoolConfig;
   ingestToken?: string;
+  captureConfigSigningKey: string;
+  alertConfigEncryptionKey: string;
   traceMaxLatenessHours: number;
   evaluationJudgeEnabled: boolean;
   auth:
@@ -109,6 +111,26 @@ export function loadServerConfig(
     throw new Error("RUNPRISM_AUTH_MODE=dev is not allowed in production");
   }
   const ingestToken = environment.RUNPRISM_INGEST_TOKEN;
+  const captureConfigSigningKey =
+    environment.CAPTURE_CONFIG_SIGNING_KEY?.trim() ??
+    (environment.NODE_ENV === "production"
+      ? ""
+      : "runprism-local-capture-config-signing-key");
+  if (captureConfigSigningKey.length < 32) {
+    throw new Error(
+      "CAPTURE_CONFIG_SIGNING_KEY must be at least 32 characters",
+    );
+  }
+  const alertConfigEncryptionKey =
+    environment.ALERT_CONFIG_ENCRYPTION_KEY?.trim() ??
+    (environment.NODE_ENV === "production"
+      ? ""
+      : "runprism-local-alert-encryption-key");
+  if (alertConfigEncryptionKey.length < 32) {
+    throw new Error(
+      "ALERT_CONFIG_ENCRYPTION_KEY must be at least 32 characters",
+    );
+  }
   if (
     environment.NODE_ENV === "production" &&
     (ingestToken === undefined || ingestToken.trim() === "")
@@ -124,6 +146,8 @@ export function loadServerConfig(
       max,
     },
     ...(ingestToken === undefined ? {} : { ingestToken }),
+    captureConfigSigningKey,
+    alertConfigEncryptionKey,
     traceMaxLatenessHours,
     evaluationJudgeEnabled:
       environment.EVALUATION_JUDGE_ENABLED === "true",

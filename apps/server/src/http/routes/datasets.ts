@@ -28,7 +28,7 @@ export function registerDatasetRoutes(
     if (principal === null) {
       return;
     }
-    return datasets.list();
+    return datasets.list(request.projectId);
   });
 
   app.get<{ Params: { datasetId: string } }>(
@@ -38,7 +38,10 @@ export function registerDatasetRoutes(
       if (principal === null) {
         return;
       }
-      const dataset = await datasets.get(request.params.datasetId);
+      const dataset = await datasets.get(
+        request.params.datasetId,
+        request.projectId,
+      );
       if (dataset === null) {
         return reply.code(404).send({
           code: "DATASET_NOT_FOUND",
@@ -63,7 +66,11 @@ export function registerDatasetRoutes(
       }
       try {
         return reply.code(201).send(
-          await datasets.create(principal, request.body),
+          await datasets.create(
+            principal,
+            request.body,
+            request.projectId,
+          ),
         );
       } catch (error) {
         return sendDatasetError(reply, error);
@@ -85,7 +92,11 @@ export function registerDatasetRoutes(
       }
       try {
         return reply.code(201).send(
-          await datasets.importRevision(principal, request.body),
+          await datasets.importRevision(
+            principal,
+            request.body,
+            request.projectId,
+          ),
         );
       } catch (error) {
         return sendDatasetError(reply, error);
@@ -105,6 +116,7 @@ export function registerDatasetRoutes(
       const revision = await datasets.getRevision(
         request.params.datasetId,
         request.params.revisionId,
+        request.projectId,
       );
       if (revision === null) {
         return reply.code(404).send({
@@ -134,6 +146,7 @@ export function registerDatasetRoutes(
           request.params.datasetId,
           request.params.baselineRevisionId,
           request.params.candidateRevisionId,
+          request.projectId,
         );
         if (diff === null) {
           return reply.code(404).send({
@@ -169,6 +182,7 @@ export function registerDatasetRoutes(
             request.params.datasetId,
             principal,
             request.body,
+            request.projectId,
           ),
         );
       } catch (error) {

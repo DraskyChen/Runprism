@@ -35,7 +35,8 @@ Architecture checks prevent HTTP routes from importing database or OTLP adapters
 ## Server
 
 `app.ts` owns Fastify delivery concerns. `application/*` defines ingest, query,
-feedback, review, operations, and human-auth use cases plus ports.
+project/token, feedback, review/calibration, candidate, metrics, evaluation,
+Prompt, alert, operations, and human-auth use cases plus ports.
 `infrastructure/otlp/*` handles protobuf, `infrastructure/auth/*` owns identity
 providers, and `infrastructure/postgres/*` owns SQL. `composition.ts` is the
 only production wiring point.
@@ -54,15 +55,23 @@ HTTP query -> TraceQueryService -> normalized filters -> TraceReadRepository -> 
 
 Human requests use opaque server-side sessions created through OIDC
 Authorization Code + PKCE. Application SDK requests continue to use separate
-machine credentials. Content reads require the reviewer role and are audited.
+hashed Project API Tokens with scopes. Every project resource read, mutation,
+content access, and direct ID is validated against the active project.
 
 ## Web
 
-Trace UI code lives under `features/traces`. API adapters convert the shared contract into UI-specific `TraceView` and `TraceSpanView` models. Pages do not know whether data originated from PostgreSQL or another repository implementation. Production model names do not carry a mock prefix.
+Web features are split by product domain: projects/settings, metrics,
+candidates, traces, evaluations, prompts, datasets, and operations. API adapters
+convert shared contracts into UI-specific models. Production model names do not
+carry a mock prefix.
 
 ## Worker
 
-`domain/trace-aggregation.ts` computes an `AggregatedTrace` from stored spans without I/O. `application/aggregate-trace-job.ts` controls one job through transaction ports. `infrastructure/postgres/aggregation-job-store.ts` owns row locking and SQL.
+`domain/trace-aggregation.ts` computes an `AggregatedTrace` from stored spans
+without I/O. `domain/trajectory.ts` normalizes ordered tool steps and
+`domain/llm-judge.ts` owns prompt/response validation. Application workers
+cover aggregation, metric rollup, experiments, online evaluation, and alerts;
+PostgreSQL adapters own row locking and SQL.
 
 ## Contracts
 
@@ -72,6 +81,11 @@ Trace UI code lives under `features/traces`. API adapters convert the shared con
 the Server query service and the Worker rollup builder. It owns status
 denominators, software latency histograms, percentile estimation, and time
 bucketing so those rules cannot diverge between processes.
+
+The current suite includes project-scoped runtime/quality metrics, feedback and
+online-evaluation denominators, 50ms–30min latency buckets, Prompt version
+comparison, trajectory-aware evaluators, human/Judge calibration, and
+project-level alerts.
 
 ## Enforcement
 

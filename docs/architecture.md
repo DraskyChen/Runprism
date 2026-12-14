@@ -2,8 +2,10 @@
 
 [简体中文](architecture.zh-CN.md)
 
-Status: in implementation (operational review phase)
+Status: running in production; external pilots and operational recovery closure remain
 Scope: self-hosted Agent observability platform and thin TypeScript/Python SDKs
+
+Last updated: 2026-12-12
 
 Code-level module boundaries and executable constraints are documented in
 [Code Architecture](code-architecture.md).
@@ -26,6 +28,20 @@ The longer-term loop is:
 ```text
 trace -> inspect -> curate dataset -> evaluate -> compare -> release -> monitor
 ```
+
+### 1.1 Implemented boundary
+
+As of 2026-12-12, production migrations `001–027` and the working tree include:
+
+- Project ownership, hashed Project API Tokens with scopes, human project switching, and cross-project isolation tests.
+- OTLP ingest, content capture, Trace/Session inspection, candidate discovery, reviews, datasets, experiments, CI APIs, CLI, and GitHub Action.
+- Deterministic, tool-trajectory, and LLM Judge evaluation; human scores, pass thresholds, Judge calibration, and disagreement samples.
+- Runtime quality metrics for negative feedback, online evaluation pass rate, average score, and version grouping.
+- Prompt names with multiple versions, immutable snapshots, diffs, audit history, and direct metric/Trace/evaluation links.
+- Project-level alert evaluation with encrypted Feishu delivery, deduplication, and recovery.
+- A 900,000-Trace / 9,000,000-Span 30-day capacity baseline plus same-scale database backup and restore measurements.
+
+Still external: real Feishu and CI pilots, offsite encrypted backup, scheduling and ownership, a committed RPO, concurrent OTLP plus all-worker load, and content-retention simulation.
 
 ## 2. Non-goals for the first milestone
 
@@ -148,10 +164,10 @@ Agent application
   └─ Runprism Python SDK
        |
        +-- OTLP/HTTP --> Ingest API
-       |                    ├─ authenticate and limit
+       |                    ├─ authenticate Project Token, scope, and rate
        |                    ├─ decode and validate OTLP
        |                    ├─ redact and limit attributes
-       |                    └─ persist raw facts
+       |                    └─ persist raw facts under the token project
        |                         |
        |                         v
        |                     PostgreSQL
@@ -165,9 +181,13 @@ Agent application
                                            v
                                       S3-compatible storage
 
-Web UI -> Query API -> PostgreSQL
+Web UI -> project context -> Query API -> PostgreSQL
+                       |
+                       +-> Dataset / Evaluation / Prompt / Alert / CI APIs
 
-Score API <-- evaluation worker
+PostgreSQL <--> Trace / Metrics / Evaluation / Alert workers
+
+GitHub Actions / CLI -> CI API -> Dataset + Experiment -> PostgreSQL
 ```
 
 A trace can also pass through an OTel Collector:
@@ -625,14 +645,30 @@ price_versions
   notes                  text nullable
 ```
 
+### 7.1 Production extensions
+
+The initial logical tables remain the ingest/query core. Production migrations
+add the project and quality loop:
+
+- Project domain: `projects`, `project_ingest_tokens`, `project_capture_policies`, and `trace_ownership`. Sessions use `(project_id, session_id)`. Traces, feedback, reviews, content, batches, metrics, and jobs carry `project_id`.
+- Candidate/calibration: `trace_candidate_dismissals`; `trace_reviews.score_id` links a human judgment to a `source=human` score for comparison with the latest score from the same evaluator version.
+- Evaluation: datasets, revisions, items, evaluator versions, score configs, runs, cases, and judge calls. Evaluators cover output rules, tool-trajectory rules, and the LLM Judge.
+- Experiments and prompts: `experiments`, experiment/evaluator links, Prompt snapshots, and registry versions. Prompt version groups share a name; snapshots deduplicate by `(project_id, name, content_hash)`.
+- Alerts: project rules, encrypted notification configs, and firing/resolved events.
+- Metrics: hourly rollups retain a 50ms–30min latency histogram. Negative feedback, online pass rate, and average score are aggregated from project-scoped traces, feedback, and evaluations.
+
 Dataset revisions are immutable, and items snapshot input, baseline output, and
 expected output content independently from trace retention. Evaluation runs pin
 a dataset revision and evaluator version, match candidate traces by
-`agent.eval.case_id`, and execute deterministic rules asynchronously in the
-worker before appending scores. The admin-enabled DeepSeek judge uses the same
-run model, requires explicit external-content consent, validates a fixed
-`score/pass/reason/category` response, and audits prompt/response objects and
-token usage. Two runs are comparable only when they use the same dataset
+`agent.eval.case_id`, and execute deterministic, tool-trajectory, or Judge rules
+asynchronously in the worker before appending scores. The admin-enabled Judge
+can include an ordered tool trajectory with argument summaries, statuses,
+errors, and durations. It requires explicit external-content consent, validates
+a fixed `score/pass/reason/category` response, and audits prompt/response
+objects and token usage. Pass/fail uses `score_configs.pass_threshold`.
+Human review writes a `source=human` score for the same evaluator dimension;
+calibration reports agreement, a confusion matrix, and disagreement samples.
+Two runs are comparable only when they use the same dataset
 revision and evaluator version; comparisons report quality, average cost, P95
 latency, and per-case deltas.
 
@@ -654,19 +690,25 @@ traces(environment, run_status, start_time desc)
 traces(app_name, service_version, start_time desc)
 traces(model, start_time desc)
 traces(session_id, start_time desc)
+traces(project_id, start_time desc, trace_id)
+traces(project_id, environment, run_status, start_time desc)
+traces gin_trgm(run_name / trace_id / task_type / model / session_id / app_name)
+spans gin_trgm(root input summary / output summary / user id)
 content_objects(status, expires_at)
 ingest_rejects(batch_id, created_at)
 ```
 
-The `spans(trace_id, span_id)` primary key covers trace-tree lookup. Additional
-indexes are added only from measured query patterns.
+The `spans(trace_id, span_id)` primary key covers trace-tree lookup. Trace lists
+join the root span by `(trace_id, root_span_id)` instead of scanning child spans.
+Searchable Trace text and root summaries use trigram GIN indexes.
 
-The initial capacity baseline is one million spans per day and 30 days of hot
-metadata retention. These values are load-test targets, not permanent limits.
-Before production traffic, the team must load-test that envelope and record
-query and ingest latency. The first scale response is trace pre-aggregation;
-ClickHouse is considered only when PostgreSQL misses the agreed targets after
-index and query tuning.
+The target envelope is 300,000 spans/day for 30 days, or 9,000,000 spans. The
+2026-12-11 clean PostgreSQL 16 test loaded 900,000 traces / 9,000,000 spans.
+After warmup, Trace-list P95 was 6.2ms, broad-search P95 13.8ms, and detail P95
+50.2ms; the database was 7.33GB and direct load reached 48,337 spans/s. The
+initial no-index run was 1.31s / 0.90s, which is why the root-span join and
+trigram indexes remain. ClickHouse is still deferred; PostgreSQL comfortably
+meets the current target after tuning.
 
 Metadata and content have independent retention policies. Dataset items copy
 the data they need instead of retaining references to trace content that may
@@ -718,6 +760,11 @@ Telemetry must never make the agent's user-facing request fail.
 - User IDs are hashed or replaced with pseudonymous identifiers.
 - Agent SDKs authenticate with application-scoped machine credentials that are
   separate from human SSO credentials.
+- Project API Tokens are stored hashed, support scopes/revocation, and determine
+  trace ownership. Clients cannot self-assign project ownership.
+- Human sessions carry the active project. Resource reads, mutations, content,
+  and direct IDs are project-scoped; cross-project access is indistinguishable
+  from a missing resource.
 - Object-storage references are not bearer credentials.
 - Content objects are encrypted at rest and are exposed through opaque content
   IDs; object-store keys remain internal.
@@ -726,6 +773,8 @@ Telemetry must never make the agent's user-facing request fail.
 - Logs never include captured prompt bodies or authorization values.
 - Content viewing uses a separate permission from metadata viewing and produces
   an access audit record.
+- Alert webhook URLs and signing secrets are application-encrypted and never
+  echoed in APIs, logs, or history views.
 
 ## 11. Deployment
 
@@ -742,6 +791,14 @@ web + server + worker
   + managed PostgreSQL
   + MinIO or OSS/S3-compatible object storage
 ```
+
+Production Compose also runs a one-shot `migrate` service. Server and Worker
+wait for migration completion; Web waits for a healthy Server. Backups include
+PostgreSQL, the object bucket, a manifest, and SHA-256 checks. In the 9M-span
+drill, a 269MB compressed database dump took 54.8s and a single-threaded restore
+into a second PostgreSQL took 149.4s; all rows, extensions, and indexes were
+present. Offsite encrypted replication, scheduling, retention ownership, and a
+committed RPO still require external operations configuration.
 
 SDK and content requests use TLS. Application machine credentials are held in
 the agent runtime's secret manager and have per-application scope and rotation.
@@ -786,11 +843,12 @@ inspect its inputs, outputs, model calls, and tool failure.
 - Index and partition decision based on measured query plans.
 - Storage retention and archive jobs.
 
-Implemented in Phase 3: shared metric definitions, hourly rollups, estimated
-latency histograms, overview/breakdown APIs, and a dashboard with trace
-drill-down. A one-day, one-million-span synthetic baseline is recorded in
-[the capacity report](capacity.md); a warmed 30-day dataset, concurrent OTLP
-traffic, archival, and restore measurements remain rollout work.
+Implemented in Phase 3: shared metric definitions, hourly rollups, a
+50ms–30min latency histogram, negative-feedback rate, online evaluation pass
+rate, average score, version quality comparison, and Trace drill-down.
+The 9M-span, 30-day capacity and same-scale restore measurements are recorded
+in [the capacity report](capacity.md). Concurrent OTLP, all workers running
+together, and full content-retention simulation remain rollout work.
 
 Exit criterion: cost, status, latency, and tool failure rate use one agreed
 definition and can navigate to the underlying traces.
@@ -802,37 +860,39 @@ definition and can navigate to the underlying traces.
 - Experiment comparison by app and prompt version.
 - Online sampled evaluation and alerts.
 
+Implemented: project-token CI APIs, TypeScript/Python dataset runners, CLI and
+GitHub Action, multi-evaluator experiments, Prompt snapshots and multi-version
+diffs, output/trajectory/Judge evaluators, candidate pagination and automatic
+removal, human/Judge calibration, and project-level Feishu alert rules. A real
+20-case CI pilot, real PR comment, and real Feishu group remain external
+acceptance work.
+
 Exit criterion: a prompt change can be compared against a versioned dataset on
 quality, cost, and latency before release.
 
-## 13. Open design decisions
+## 13. Remaining production decisions
 
-These do not block the walking skeleton:
+Early design choices are settled: `agent.span.type` remains the semantic
+discriminator, official `gen_ai.*` attributes are mapped at the edge, run status
+is explicit, the Web app uses React/Vite/shadcn, PostgreSQL meets the current
+target, and sealing/timeouts/retention have configured defaults.
 
-1. Whether `agent.span.type` remains the only semantic discriminator or a
-   second hierarchy property is added for sub-agents.
-2. Whether LLM spans use official `gen_ai.*` names directly or an internal
-   canonical form mapped at the edge.
-3. The authoritative definition of `success`, `partial`, and `failed`.
-4. The default retention period for trace metadata and captured content.
-5. The price-table owner and supported currencies.
-6. The exact framework and component library for the web application.
-7. Whether metrics require ClickHouse after measuring PostgreSQL performance.
-8. The initial trace-sealing grace and idle-timeout values after latency tests.
-9. Whether a browser TypeScript SDK is required after the Node.js SDK ships.
+External decisions still required:
 
-## 14. First engineering tasks
+1. Backup schedule, retention owner, offsite encrypted target, and a committed RPO.
+2. Real Feishu group, real CI repository, 20-case pilot, and PR-comment acceptance window.
+3. Average object size/cost under full content capture and the isolation-scan owner.
+4. Fixed release-gate thresholds for concurrent OTLP, all-worker load, and recovery.
+5. Whether a browser Agent eventually needs a dedicated Web SDK and sampling policy.
 
-1. Convert the draft attribute specification into a validated contracts schema.
-2. Scaffold the TypeScript monorepo and Python package.
-3. Implement a canonical span and resource model independent of OTLP protobuf
-   types.
-4. Implement ingest authentication, payload limits, quotas, and batch auditing.
-5. Implement TypeScript and Python trace-context smoke tests and shared
-   conformance fixtures.
-6. Implement idempotent PostgreSQL persistence, aggregation jobs, trace
-   sealing, and late-span handling.
-7. Implement the server-mediated content path and content-object lifecycle.
-8. Build the trace list and trace tree views against seeded fixture data.
-9. Connect a real test agent through the full path.
+## 14. Next engineering tasks
+
+The original walking-skeleton tasks are complete and are no longer repeated as
+greenfield work. Current work is production closure:
+
+1. Complete a real Feishu alert pilot and a real GitHub CI pilot.
+2. Configure scheduled offsite encrypted backups and commit an RPO/RTO from drills.
+3. Run concurrent OTLP, all-worker, and full content-retention load tests.
+4. Establish a human/Judge agreement baseline from a real annotation batch.
+5. Reuse the two-project isolation suite before onboarding each new project.
 

@@ -33,8 +33,11 @@ import type {
   EvaluationSummary,
   EvaluationTraceSelector,
   EvaluationTrialResult,
+  EvaluatorCalibration,
   EvaluatorDefinition,
   EvaluatorTemplate,
+  ExperimentComparison,
+  ExperimentSummary,
 } from "@runprism/contracts";
 
 import { fetchDataset, fetchDatasets } from "../datasets/api.js";
@@ -84,17 +87,20 @@ import { ErrorAlert } from "@/components/ui/error-alert";
 import { Progress } from "@/components/ui/progress";
 import {
   cancelEvaluation,
+  compareExperiments,
   backfillEvaluationAutomation,
   createDeepReviewRule,
   fetchEvaluationExecutions,
-  createEvaluation,
+  createExperiment,
   createEvaluatorTemplate,
   fetchEvaluation,
+  fetchExperiments,
   fetchEvaluationComparison,
   fetchEvaluationPreflight,
   fetchEvaluationAutomations,
   fetchDeepReviewRules,
   fetchEvaluatorTemplates,
+  fetchEvaluatorCalibration,
   fetchEvaluations,
   runEvaluatorTrial,
   saveEvaluationAutomation,
@@ -115,7 +121,53 @@ const EVALUATOR_OPTIONS: Array<{
   { value: "max_latency_ms", label: "Maximum latency" },
   { value: "max_cost_micros", label: "Maximum cost" },
   { value: "max_tool_errors", label: "Maximum tool errors" },
+  { value: "max_steps", label: "Maximum steps" },
+  { value: "required_tool", label: "Require tool call" },
+  { value: "forbidden_tool", label: "Forbid tool call" },
+  {
+    value: "max_duplicate_tool_calls",
+    label: "Maximum duplicate tool calls",
+  },
   { value: "llm_judge", label: "DeepSeek LLM Judge" },
+];
+
+const TRAJECTORY_EVALUATOR_TEMPLATES: EvaluatorTemplate[] = [
+  {
+    evaluatorId: "builtin:tool-selection",
+    evaluator: {
+      name: "tool-selection",
+      version: 1,
+      kind: "llm_judge",
+      config: {
+        model: "deepseek-flash",
+        rubric:
+          "Evaluate whether the agent selected the tools required by the task, avoided irrelevant or unsafe tools, and recovered sensibly from tool errors. Judge the execution trajectory and the final answer together.",
+        allowExternalContent: true,
+        temperature: 0,
+        includeTrajectory: true,
+      },
+    },
+    createdBy: "Runprism",
+    createdAt: "2026-12-11T00:00:00.000Z",
+  },
+  {
+    evaluatorId: "builtin:trajectory-correctness",
+    evaluator: {
+      name: "trajectory-correctness",
+      version: 1,
+      kind: "llm_judge",
+      config: {
+        model: "deepseek-flash",
+        rubric:
+          "Evaluate the full tool trajectory for correct ordering, necessary arguments, redundant repeated calls, unresolved errors, and whether the agent verified facts before acting. The final output alone is insufficient.",
+        allowExternalContent: true,
+        temperature: 0,
+        includeTrajectory: true,
+      },
+    },
+    createdBy: "Runprism",
+    createdAt: "2026-12-11T00:00:00.000Z",
+  },
 ];
 
 export function EvaluatorsPage({
@@ -145,6 +197,7 @@ export function ExperimentsPage({
   canJudge,
   initialDatasetId,
   initialRevisionId,
+  initialPromptVersion,
   onOpenTrace,
   onOpenDatasetItem,
   onOpenEvaluators,
@@ -153,6 +206,7 @@ export function ExperimentsPage({
   canJudge: boolean;
   initialDatasetId?: string;
   initialRevisionId?: string;
+  initialPromptVersion?: string;
   onOpenTrace: (traceId: string) => void;
   onOpenDatasetItem: (selection: {
     datasetId: string;
@@ -168,6 +222,7 @@ export function ExperimentsPage({
       canJudge={canJudge}
       initialDatasetId={initialDatasetId}
       initialRevisionId={initialRevisionId}
+      initialPromptVersion={initialPromptVersion}
       onOpenTrace={onOpenTrace}
       onOpenDatasetItem={onOpenDatasetItem}
       onOpenEvaluators={onOpenEvaluators}
@@ -181,6 +236,7 @@ function EvaluationWorkspace({
   canJudge,
   initialDatasetId,
   initialRevisionId,
+  initialPromptVersion,
   onOpenTrace,
   onOpenDatasetItem,
   onOpenEvaluators,
@@ -191,6 +247,7 @@ function EvaluationWorkspace({
   canJudge: boolean;
   initialDatasetId?: string;
   initialRevisionId?: string;
+  initialPromptVersion?: string;
   onOpenTrace: (traceId: string) => void;
   onOpenDatasetItem: (selection: {
     datasetId: string;
@@ -202,6 +259,14 @@ function EvaluationWorkspace({
 }) {
   const { locale, t } = useI18n();
   const [evaluations, setEvaluations] = useState<EvaluationSummary[]>([]);
+  const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
+  const [selectedExperimentIds, setSelectedExperimentIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [experimentComparison, setExperimentComparison] =
+    useState<ExperimentComparison | null>(null);
+  const [experimentComparisonLoading, setExperimentComparisonLoading] =
+    useState(false);
   const [evaluatorTemplates, setEvaluatorTemplates] = useState<
     EvaluatorTemplate[]
   >([]);
@@ -229,9 +294,13 @@ function EvaluationWorkspace({
     "Pass only when the candidate output fully satisfies the user request and is grounded in the available evidence.",
   );
   const [allowExternalContent, setAllowExternalContent] = useState(false);
+  const [includeTrajectory, setIncludeTrajectory] = useState(false);
   const [configValue, setConfigValue] = useState("");
+  const [duplicateToolName, setDuplicateToolName] = useState("");
   const [appName, setAppName] = useState("");
-  const [promptVersion, setPromptVersion] = useState("");
+  const [promptVersion, setPromptVersion] = useState(
+    initialPromptVersion ?? "",
+  );
   const [serviceVersion, setServiceVersion] = useState("");
   const [environment, setEnvironment] = useState("test");
   const [timeRange, setTimeRange] = useState("24");
@@ -239,6 +308,11 @@ function EvaluationWorkspace({
   const [submitting, setSubmitting] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [experimentEvaluatorIds, setExperimentEvaluatorIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [experimentPromptName, setExperimentPromptName] = useState("");
+  const [experimentPromptContent, setExperimentPromptContent] = useState("");
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preflight, setPreflight] = useState<EvaluationPreflight | null>(null);
@@ -277,6 +351,10 @@ function EvaluationWorkspace({
   >(() => new Set());
   const [showEvaluatorGallery, setShowEvaluatorGallery] = useState(false);
   const [evaluatorGallerySearch, setEvaluatorGallerySearch] = useState("");
+  const [calibration, setCalibration] =
+    useState<EvaluatorCalibration | null>(null);
+  const [calibrationLoading, setCalibrationLoading] = useState(false);
+  const [calibrationError, setCalibrationError] = useState<string | null>(null);
   const [deepTriggerOn, setDeepTriggerOn] = useState<
     "failed" | "unscorable"
   >("failed");
@@ -384,6 +462,11 @@ function EvaluationWorkspace({
         .then(setAutomations)
         .catch((loadError: unknown) => {
           setError(message(loadError, "Unable to load automations"));
+        }),
+      fetchExperiments()
+        .then(setExperiments)
+        .catch((loadError: unknown) => {
+          setError(message(loadError, "Unable to load experiments"));
         }),
     ]);
   }, [initialDatasetId]);
@@ -570,8 +653,22 @@ function EvaluationWorkspace({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (selectedTemplateId === "") {
-      setError("Select a saved evaluator before starting an experiment.");
+    if (experimentEvaluatorIds.size === 0) {
+      setError("Select at least one evaluator before starting an experiment.");
+      return;
+    }
+    const experimentHasJudge = evaluatorTemplates.some(
+      (template) =>
+        experimentEvaluatorIds.has(template.evaluatorId) &&
+        template.evaluator.kind === "llm_judge",
+    );
+    if (
+      experimentHasJudge &&
+      (!canJudge || !allowExternalContent)
+    ) {
+      setError(
+        "Allow external content for every LLM Judge selected in this experiment.",
+      );
       return;
     }
     if (revisionId === "") {
@@ -600,25 +697,33 @@ function EvaluationWorkspace({
     }
     setSubmitting(true);
     try {
-      const evaluator = evaluatorFromForm({
-        name: evaluatorName,
-        version: evaluatorVersion,
-        kind: evaluatorKind,
-        configValue,
-        judgeModel,
-        judgeRubric,
-        allowExternalContent,
-      });
-      const created = await createEvaluation({
+      const selectedNames = evaluatorTemplates
+        .filter((template) => experimentEvaluatorIds.has(template.evaluatorId))
+        .map((template) => `${template.evaluator.name} v${template.evaluator.version}`);
+      const created = await createExperiment({
+        name:
+          selectedNames.length === 1
+            ? selectedNames[0] ?? "Experiment"
+            : `Experiment · ${selectedNames.length} evaluators`,
         datasetRevisionId: revisionId,
-        evaluator,
+        evaluatorIds: [...experimentEvaluatorIds],
         traceSelector: preflightInput.traceSelector,
         candidateSelections: Object.entries(candidateSelections).map(
           ([caseId, traceId]) => ({ caseId, traceId }),
         ),
+        ...(experimentPromptContent.trim() === ""
+          ? {}
+          : {
+              prompt: {
+                name: experimentPromptName.trim() || "prompt",
+                content: experimentPromptContent,
+              },
+            }),
       });
-      await loadEvaluations(created.evaluationId);
-      setSelectedId(created.evaluationId);
+      const firstEvaluation = created.evaluations[0] ?? null;
+      setExperiments(await fetchExperiments());
+      await loadEvaluations(firstEvaluation?.evaluationId);
+      setSelectedId(firstEvaluation?.evaluationId ?? null);
       setShowExperimentDialog(false);
       setError(null);
     } catch (submitError) {
@@ -656,6 +761,24 @@ function EvaluationWorkspace({
     }
   };
 
+  const compareExperimentSet = async () => {
+    if (selectedExperimentIds.size < 2 || selectedExperimentIds.size > 5) {
+      setError("Select 2-5 experiments to compare.");
+      return;
+    }
+    setExperimentComparisonLoading(true);
+    try {
+      setExperimentComparison(
+        await compareExperiments([...selectedExperimentIds]),
+      );
+      setError(null);
+    } catch (comparisonError) {
+      setError(message(comparisonError, "Unable to compare experiments"));
+    } finally {
+      setExperimentComparisonLoading(false);
+    }
+  };
+
   const runTrial = async () => {
     const evaluationCase = preflight?.cases.find(
       (candidate) => candidate.caseId === trialCaseId,
@@ -682,6 +805,8 @@ function EvaluationWorkspace({
         judgeModel,
         judgeRubric,
         allowExternalContent,
+        includeTrajectory,
+        duplicateToolName,
       });
       if (evaluator.kind === "llm_judge") {
         setTrialError("Use a full evaluation run to test the LLM Judge.");
@@ -723,6 +848,15 @@ function EvaluationWorkspace({
         : "Pass only when the candidate output fully satisfies the user request and is grounded in the available evidence.",
     );
     setAllowExternalContent(false);
+    setIncludeTrajectory(
+      evaluator.kind === "llm_judge" &&
+        evaluator.config.includeTrajectory === true,
+    );
+    setDuplicateToolName(
+      evaluator.kind === "max_duplicate_tool_calls"
+        ? evaluator.config.toolName ?? ""
+        : "",
+    );
   };
 
   const saveEvaluatorTemplate = async () => {
@@ -736,6 +870,8 @@ function EvaluationWorkspace({
         judgeModel,
         judgeRubric,
         allowExternalContent,
+        includeTrajectory,
+        duplicateToolName,
         requireExternalConsent: false,
       });
       const sameName = evaluatorTemplates.filter(
@@ -789,6 +925,40 @@ function EvaluationWorkspace({
       template.evaluator.kind !== "exact" &&
       (template.evaluator.kind !== "llm_judge" || canJudge),
   );
+
+  useEffect(() => {
+    if (selectedTemplateId === "") {
+      setCalibration(null);
+      setCalibrationError(null);
+      setCalibrationLoading(false);
+      return;
+    }
+    let active = true;
+    setCalibrationLoading(true);
+    void fetchEvaluatorCalibration(selectedTemplateId)
+      .then((result) => {
+        if (active) {
+          setCalibration(result);
+          setCalibrationError(null);
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setCalibration(null);
+          setCalibrationError(
+            message(loadError, "Unable to load Judge calibration"),
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setCalibrationLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedTemplateId]);
 
   useEffect(() => {
     if (currentAutomation?.mode !== "realtime") {
@@ -1219,6 +1389,12 @@ function EvaluationWorkspace({
     evaluatorTemplates.find(
       (template) => template.evaluatorId === selectedTemplateId,
     ) ?? null;
+  const selectedExperimentTemplates = evaluatorTemplates.filter((template) =>
+    experimentEvaluatorIds.has(template.evaluatorId),
+  );
+  const selectedExperimentHasJudge = selectedExperimentTemplates.some(
+    (template) => template.evaluator.kind === "llm_judge",
+  );
   const automationSupported =
     selectedTemplate === null ||
     (selectedTemplate.evaluator.kind !== "exact" &&
@@ -1250,7 +1426,10 @@ function EvaluationWorkspace({
     filteredEvaluatorTemplates.every((template) =>
       selectedEvaluatorIds.has(template.evaluatorId),
     );
-  const galleryEvaluatorTemplates = evaluatorTemplates.filter((template) => {
+  const galleryEvaluatorTemplates = [
+    ...TRAJECTORY_EVALUATOR_TEMPLATES,
+    ...evaluatorTemplates,
+  ].filter((template) => {
     const query = evaluatorGallerySearch.trim().toLowerCase();
     return (
       query === "" ||
@@ -1350,6 +1529,8 @@ function EvaluationWorkspace({
     setJudgeModel("deepseek-flash");
     setJudgeRubric(t("evaluator.editor.defaultRubric"));
     setAllowExternalContent(false);
+    setIncludeTrajectory(false);
+    setDuplicateToolName("");
     setTemplateNotice(null);
     setShowEvaluatorGallery(false);
     setShowEvaluatorDialog(true);
@@ -1362,6 +1543,11 @@ function EvaluationWorkspace({
 
   const openExperimentWizard = () => {
     setExperimentStep(0);
+    setExperimentEvaluatorIds(
+      selectedTemplateId === ""
+        ? new Set()
+        : new Set([selectedTemplateId]),
+    );
     setShowExperimentDialog(true);
   };
 
@@ -1596,20 +1782,50 @@ function EvaluationWorkspace({
                                   />
                                   <span>{t("evaluator.editor.consent")}</span>
                                 </label>
+                                <label className="judge-consent">
+                                  <Checkbox
+                                    checked={includeTrajectory}
+                                    onCheckedChange={(checked) =>
+                                      setIncludeTrajectory(checked === true)
+                                    }
+                                  />
+                                  <span>
+                                    {t("evaluator.editor.includeTrajectory")}
+                                  </span>
+                                </label>
+                                <small className="field-help">
+                                  {t(
+                                    "evaluator.editor.includeTrajectoryHelp",
+                                  )}
+                                </small>
                               </>
                             ) : null}
                             {evaluatorKind === "contains" ||
                             evaluatorKind === "regex" ||
                             evaluatorKind === "max_latency_ms" ||
                             evaluatorKind === "max_cost_micros" ||
-                            evaluatorKind === "max_tool_errors" ? (
+                            evaluatorKind === "max_tool_errors" ||
+                            evaluatorKind === "max_steps" ||
+                            evaluatorKind === "required_tool" ||
+                            evaluatorKind === "forbidden_tool" ||
+                            evaluatorKind ===
+                              "max_duplicate_tool_calls" ? (
                               <Field
                                 label={
                                   evaluatorKind === "regex"
                                     ? t("evaluator.editor.pattern")
                                     : evaluatorKind === "contains"
                                       ? t("evaluator.editor.requiredText")
-                                      : t("evaluator.editor.threshold")
+                                      : evaluatorKind === "required_tool" ||
+                                          evaluatorKind ===
+                                            "forbidden_tool"
+                                        ? t("evaluator.editor.toolName")
+                                        : evaluatorKind ===
+                                            "max_duplicate_tool_calls"
+                                          ? t(
+                                              "evaluator.editor.maxRepeats",
+                                            )
+                                          : t("evaluator.editor.threshold")
                                 }
                               >
                                 <Input
@@ -1618,6 +1834,21 @@ function EvaluationWorkspace({
                                     setConfigValue(event.target.value)
                                   }
                                   required
+                                />
+                              </Field>
+                            ) : null}
+                            {evaluatorKind ===
+                            "max_duplicate_tool_calls" ? (
+                              <Field
+                                label={t(
+                                  "evaluator.editor.optionalToolName",
+                                )}
+                              >
+                                <Input
+                                  value={duplicateToolName}
+                                  onChange={(event) =>
+                                    setDuplicateToolName(event.target.value)
+                                  }
                                 />
                               </Field>
                             ) : null}
@@ -2077,6 +2308,108 @@ function EvaluationWorkspace({
                     <small>{t("evaluator.overview.versionsUsing")}</small>
                   </article>
                 </div>
+                <section className="evaluator-calibration">
+                  <div className="panel-heading">
+                    <div>
+                      <strong>{t("evaluator.calibration.title")}</strong>
+                      <small>{t("evaluator.calibration.help")}</small>
+                    </div>
+                    {calibration?.agreementRate === null ||
+                    calibration?.agreementRate === undefined ? null : (
+                      <Badge variant="outline">
+                        {t("evaluator.calibration.agreement", {
+                          rate: Math.round(calibration.agreementRate * 100),
+                        })}
+                      </Badge>
+                    )}
+                  </div>
+                  {calibrationLoading ? (
+                    <p className="empty-copy">
+                      {t("evaluator.calibration.loading")}
+                    </p>
+                  ) : calibrationError !== null ? (
+                    <ErrorAlert message={calibrationError} />
+                  ) : calibration === null ||
+                    calibration.totalJudged === 0 ? (
+                    <p className="empty-copy">
+                      {t("evaluator.calibration.empty")}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="evaluator-calibration-matrix">
+                        <span>
+                          <small>
+                            {t("evaluator.calibration.humanJudgePass")}
+                          </small>
+                          <strong>
+                            {calibration.confusionMatrix.humanPassJudgePass}
+                          </strong>
+                        </span>
+                        <span>
+                          <small>
+                            {t("evaluator.calibration.humanPassJudgeFail")}
+                          </small>
+                          <strong>
+                            {calibration.confusionMatrix.humanPassJudgeFail}
+                          </strong>
+                        </span>
+                        <span>
+                          <small>
+                            {t("evaluator.calibration.humanFailJudgePass")}
+                          </small>
+                          <strong>
+                            {calibration.confusionMatrix.humanFailJudgePass}
+                          </strong>
+                        </span>
+                        <span>
+                          <small>
+                            {t("evaluator.calibration.humanFailJudgeFail")}
+                          </small>
+                          <strong>
+                            {calibration.confusionMatrix.humanFailJudgeFail}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="evaluator-calibration-samples">
+                        <strong>
+                          {t("evaluator.calibration.disagreements", {
+                            count: calibration.disagreementSamples.length,
+                          })}
+                        </strong>
+                        {calibration.disagreementSamples.length === 0 ? (
+                          <p className="empty-copy">
+                            {t("evaluator.calibration.noDisagreements")}
+                          </p>
+                        ) : (
+                          calibration.disagreementSamples.map((sample) => (
+                            <article key={sample.traceId}>
+                              <div>
+                                <strong>{sample.runName}</strong>
+                                <small>
+                                  {t("evaluator.calibration.scores", {
+                                    human: sample.humanScore.toFixed(2),
+                                    judge: sample.judgeScore.toFixed(2),
+                                  })}
+                                </small>
+                              </div>
+                              <p>
+                                {sample.humanComment ?? sample.judgeReason ?? "—"}
+                              </p>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                type="button"
+                                onClick={() => onOpenTrace(sample.traceId)}
+                              >
+                                {t("evaluator.calibration.openTrace")}
+                              </Button>
+                            </article>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
                 <div className="evaluator-quick-actions">
                   <Button
                     variant="outline"
@@ -2926,7 +3259,10 @@ function EvaluationWorkspace({
             variant="outline"
             size="sm"
             type="button"
-            onClick={() => void loadEvaluations()}
+            onClick={() => {
+              void loadEvaluations();
+              void fetchExperiments().then(setExperiments);
+            }}
             disabled={loading}
           >
             <RefreshCw size={14} />
@@ -3106,8 +3442,12 @@ function EvaluationWorkspace({
                     );
                     if (template !== undefined) {
                       selectEvaluatorTemplate(template);
+                      setExperimentEvaluatorIds(
+                        new Set([template.evaluatorId]),
+                      );
                     } else {
                       setSelectedTemplateId("");
+                      setExperimentEvaluatorIds(new Set());
                       setTemplateNotice(null);
                     }
                   }}
@@ -3127,6 +3467,70 @@ function EvaluationWorkspace({
                       }`,
                     })),
                   ]}
+                />
+              </Field>
+              <div className="evaluator-selection-summary">
+                <div>
+                  <strong>
+                    {selectedExperimentTemplates.length} evaluator
+                    {selectedExperimentTemplates.length === 1 ? "" : "s"} selected
+                  </strong>
+                  <small>
+                    Each evaluator runs over the same dataset revision and
+                    candidate traces.
+                  </small>
+                </div>
+              </div>
+              <div className="judge-consent-list">
+                {evaluatorTemplates.map((template) => {
+                  const disabled =
+                    template.evaluator.kind === "llm_judge" && !canJudge;
+                  return (
+                    <label className="judge-consent" key={template.evaluatorId}>
+                      <Checkbox
+                        checked={experimentEvaluatorIds.has(
+                          template.evaluatorId,
+                        )}
+                        disabled={disabled}
+                        onCheckedChange={(checked) =>
+                          setExperimentEvaluatorIds((current) => {
+                            const next = new Set(current);
+                            if (checked === true) {
+                              next.add(template.evaluatorId);
+                            } else {
+                              next.delete(template.evaluatorId);
+                            }
+                            return next;
+                          })
+                        }
+                      />
+                      <span>
+                        {template.evaluator.name} v
+                        {template.evaluator.version} ·{" "}
+                        {evaluatorKindLabel(template.evaluator.kind)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="entity-form-row">
+                <Field label="Prompt snapshot name">
+                  <Input
+                    value={experimentPromptName}
+                    onChange={(event) =>
+                      setExperimentPromptName(event.target.value)
+                    }
+                    placeholder="support-system-prompt"
+                  />
+                </Field>
+              </div>
+              <Field label="Prompt snapshot content">
+                <Textarea
+                  value={experimentPromptContent}
+                  onChange={(event) =>
+                    setExperimentPromptContent(event.target.value)
+                  }
+                  placeholder="Optional. The content is stored immutably and hashed into the experiment version."
                 />
               </Field>
               {selectedTemplate === null ? (
@@ -3289,16 +3693,16 @@ function EvaluationWorkspace({
                   </div>
                   <div>
                     <span>{t("experiments.evaluator")}</span>
-                    <strong>
-                      {selectedTemplate?.evaluator.name ??
-                        t("experiments.selectEvaluator")}
-                    </strong>
+                    <strong>{selectedExperimentTemplates.length}</strong>
                     <small>
-                      {selectedTemplate === null
-                        ? "—"
-                        : `${evaluatorKindLabel(
-                            selectedTemplate.evaluator.kind,
-                          )} · v${selectedTemplate.evaluator.version}`}
+                      {selectedExperimentTemplates.length === 0
+                        ? t("experiments.selectEvaluator")
+                        : selectedExperimentTemplates
+                            .map(
+                              (template) =>
+                                `${template.evaluator.name} v${template.evaluator.version}`,
+                            )
+                            .join(", ")}
                     </small>
                   </div>
                   <div>
@@ -3336,10 +3740,9 @@ function EvaluationWorkspace({
                       (experimentStep === 0 &&
                         (datasetId === "" || revisionId === "")) ||
                       (experimentStep === 1 &&
-                        (selectedTemplateId === "" ||
-                          (evaluatorKind === "llm_judge" &&
-                            (!allowExternalContent ||
-                              judgeRubric.trim().length < 20)))) ||
+                        (experimentEvaluatorIds.size === 0 ||
+                          (selectedExperimentHasJudge &&
+                            !allowExternalContent))) ||
                       (experimentStep === 2 &&
                         (preflight === null ||
                           preflightLoading ||
@@ -3354,13 +3757,11 @@ function EvaluationWorkspace({
                     type="submit"
                     disabled={
                       submitting ||
-                      selectedTemplateId === "" ||
+                      experimentEvaluatorIds.size === 0 ||
                       preflight === null ||
                       preflightLoading ||
                       unresolvedCases.length > 0 ||
-                      (evaluatorKind === "llm_judge" &&
-                        (!allowExternalContent ||
-                          judgeRubric.trim().length < 20))
+                      (selectedExperimentHasJudge && !allowExternalContent)
                     }
                   >
                     <Play size={14} />
@@ -3417,6 +3818,98 @@ function EvaluationWorkspace({
                   {t("experiments.compareRuns")}
                 </Button>
               </div>
+
+              {experiments.length > 0 ? (
+                <section className="comparison-panel experiment-comparison">
+                  <div className="experiment-comparison-picker">
+                    <div className="experiment-comparison-heading">
+                      <strong>Experiment comparison</strong>
+                      <small>
+                        Select 2-5 experiments on the same dataset revision to
+                        compare scores, prompt snapshots, and individual cases.
+                      </small>
+                    </div>
+                    <div className="judge-consent-list">
+                      {experiments.slice(0, 20).map((experiment) => (
+                        <label
+                          className="judge-consent"
+                          key={experiment.experimentId}
+                        >
+                          <Checkbox
+                            checked={selectedExperimentIds.has(
+                              experiment.experimentId,
+                            )}
+                            onCheckedChange={(checked) =>
+                              setSelectedExperimentIds((current) => {
+                                const next = new Set(current);
+                                if (checked === true) {
+                                  if (current.size >= 5) {
+                                    return current;
+                                  }
+                                  next.add(experiment.experimentId);
+                                } else {
+                                  next.delete(experiment.experimentId);
+                                }
+                                setExperimentComparison(null);
+                                return next;
+                              })
+                            }
+                          />
+                          <span>
+                            {experiment.name} · {experiment.datasetName} revision{" "}
+                            {experiment.datasetRevision} ·{" "}
+                            {experiment.evaluatorCount} evaluators
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      disabled={
+                        experimentComparisonLoading ||
+                        selectedExperimentIds.size < 2 ||
+                        selectedExperimentIds.size > 5
+                      }
+                      onClick={() => void compareExperimentSet()}
+                    >
+                      <Target size={14} />
+                      {experimentComparisonLoading
+                        ? "Comparing…"
+                        : "Compare experiments"}
+                    </Button>
+                  </div>
+                  {experimentComparison === null ? null : (
+                    <div className="experiment-score-comparison">
+                      {experimentComparison.scores.map((score) => (
+                        <div key={score.name}>
+                          <strong>{score.name}</strong>
+                          <small>
+                            {score.experimentMeans
+                              .map((mean) =>
+                                mean === null ? "—" : mean.toFixed(2),
+                              )
+                              .join(" / ")}
+                            {score.deltas.some((delta) => delta !== null)
+                              ? ` · Δ ${score.deltas
+                                  .map((delta) =>
+                                    delta === null
+                                      ? "—"
+                                      : delta.toFixed(2),
+                                  )
+                                  .join(" / ")}`
+                              : ""}
+                          </small>
+                        </div>
+                      ))}
+                      <ExperimentComparisonResults
+                        comparison={experimentComparison}
+                      />
+                    </div>
+                  )}
+                </section>
+              ) : null}
 
               {showComparison ? (
                 <section className="comparison-panel experiment-comparison">
@@ -3951,6 +4444,8 @@ function evaluatorFromForm({
   judgeModel,
   judgeRubric,
   allowExternalContent,
+  includeTrajectory,
+  duplicateToolName,
   requireExternalConsent = true,
 }: {
   name: string;
@@ -3960,6 +4455,8 @@ function evaluatorFromForm({
   judgeModel: string;
   judgeRubric: string;
   allowExternalContent: boolean;
+  includeTrajectory: boolean;
+  duplicateToolName: string;
   requireExternalConsent?: boolean;
 }): EvaluatorDefinition {
   const base = {
@@ -3978,7 +4475,22 @@ function evaluatorFromForm({
     case "max_latency_ms":
     case "max_cost_micros":
     case "max_tool_errors":
+    case "max_steps":
       return { ...base, kind, config: { value: Number(configValue) } };
+    case "required_tool":
+    case "forbidden_tool":
+      return { ...base, kind, config: { toolName: configValue.trim() } };
+    case "max_duplicate_tool_calls":
+      return {
+        ...base,
+        kind,
+        config: {
+          maxRepeats: Number(configValue),
+          ...(duplicateToolName.trim() === ""
+            ? {}
+            : { toolName: duplicateToolName.trim() }),
+        },
+      };
     case "llm_judge":
       if (requireExternalConsent && !allowExternalContent) {
         throw new Error("External Judge consent is required");
@@ -3991,6 +4503,7 @@ function evaluatorFromForm({
           rubric: judgeRubric.trim(),
           allowExternalContent: true,
           temperature: 0,
+          includeTrajectory,
         },
       };
   }
@@ -4005,7 +4518,13 @@ function evaluatorConfigValue(evaluator: EvaluatorDefinition): string {
     case "max_latency_ms":
     case "max_cost_micros":
     case "max_tool_errors":
+    case "max_steps":
       return String(evaluator.config.value);
+    case "max_duplicate_tool_calls":
+      return String(evaluator.config.maxRepeats);
+    case "required_tool":
+    case "forbidden_tool":
+      return evaluator.config.toolName;
     case "exact":
     case "json_valid":
     case "llm_judge":
@@ -4207,6 +4726,235 @@ function ComparisonResult({
       </div>
     </div>
   );
+}
+
+function ExperimentComparisonResults({
+  comparison,
+}: {
+  comparison: ExperimentComparison;
+}) {
+  const baselineExperiment = comparison.experiments[0];
+  const baselineSnapshot = comparison.promptSnapshots[0] ?? null;
+  const snapshots = comparison.promptSnapshots.filter(
+    (snapshot) => snapshot !== null,
+  );
+  const changedSnapshots = comparison.promptSnapshots
+    .slice(1)
+    .filter(
+      (snapshot): snapshot is NonNullable<typeof snapshot> =>
+        snapshot !== null &&
+        snapshot.contentHash !== baselineSnapshot?.contentHash,
+    );
+
+  return (
+    <div className="experiment-comparison-results">
+      {snapshots.length > 1 ? (
+        <div className="experiment-prompt-diff">
+          <div className="experiment-comparison-heading">
+            <strong>Prompt snapshot differences</strong>
+            <small>
+              Immutable SHA-256 snapshots, compared with the first selected
+              experiment.
+            </small>
+          </div>
+          {changedSnapshots.length === 0 ? (
+            <small>All selected experiments use identical prompt content.</small>
+          ) : (
+            changedSnapshots.map((snapshot) => (
+              <div
+                className="experiment-prompt-diff-item"
+                key={snapshot.contentHash}
+              >
+                <div>
+                  <strong>
+                    {baselineSnapshot?.name ?? "No baseline snapshot"} →{" "}
+                    {snapshot.name}
+                  </strong>
+                  <small>
+                    {snapshot.contentHash.slice(0, 12)} · against{" "}
+                    {baselineSnapshot?.contentHash.slice(0, 12) ?? "no hash"}
+                  </small>
+                </div>
+                <pre>
+                  {createPromptDiff(
+                    baselineSnapshot?.content ?? "",
+                    snapshot.content,
+                  ).map((line, lineIndex) => (
+                    <span
+                      className={`prompt-diff-line prompt-diff-${line.kind}`}
+                      key={`${line.kind}-${lineIndex}`}
+                    >
+                      {line.kind === "added"
+                        ? "+"
+                        : line.kind === "removed"
+                          ? "-"
+                          : " "}{" "}
+                      {line.text}
+                    </span>
+                  ))}
+                </pre>
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+      <div className="experiment-comparison-heading">
+        <strong>Case results</strong>
+        <small>
+          Scores are shown per evaluator; deltas compare with the first selected
+          experiment.
+        </small>
+      </div>
+      <Table
+        className="experiment-case-comparison"
+        style={{
+          minWidth: `${Math.max(720, 220 + comparison.experiments.length * 250)}px`,
+        }}
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Case</TableHead>
+            {comparison.experiments.map((experiment, experimentIndex) => (
+              <TableHead key={experiment.experimentId}>
+                {experiment.name}
+                {experimentIndex === 0 ? " · baseline" : ""}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {comparison.cases.map((comparisonCase) => (
+            <TableRow key={comparisonCase.caseId}>
+              <TableCell>
+                <strong>{comparisonCase.caseId}</strong>
+              </TableCell>
+              {comparison.experiments.map((experiment) => {
+                const results = comparisonCase.results.filter(
+                  (result) => result.experimentId === experiment.experimentId,
+                );
+                return (
+                  <TableCell key={experiment.experimentId}>
+                    {results.length === 0 ? (
+                      <span className="experiment-case-missing">No result</span>
+                    ) : (
+                      <div className="experiment-case-scores">
+                        {results.map((result) => {
+                          const baselineResult =
+                            experiment.experimentId ===
+                            baselineExperiment?.experimentId
+                              ? undefined
+                              : comparisonCase.results.find(
+                                  (candidate) =>
+                                    candidate.experimentId ===
+                                      baselineExperiment?.experimentId &&
+                                    candidate.evaluatorName ===
+                                      result.evaluatorName,
+                                );
+                          const scoreDelta =
+                            result.score !== null &&
+                            baselineResult?.score !== null &&
+                            baselineResult?.score !== undefined
+                              ? result.score - baselineResult.score
+                              : null;
+                          return (
+                            <span
+                              className={
+                                result.passed === false
+                                  ? "experiment-case-score failed"
+                                  : "experiment-case-score passed"
+                              }
+                              key={`${experiment.experimentId}-${result.evaluatorName}`}
+                              title={result.reason ?? result.status}
+                            >
+                              {result.evaluatorName}{" "}
+                              {result.score === null
+                                ? result.status
+                                : result.score.toFixed(2)}
+                              {scoreDelta === null
+                                ? ""
+                                : ` · ${scoreDelta >= 0 ? "+" : ""}${scoreDelta.toFixed(2)}`}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </TableCell>
+                );
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function createPromptDiff(
+  before: string,
+  after: string,
+): Array<{ kind: "context" | "removed" | "added"; text: string }> {
+  const beforeLines = before.split(/\r?\n/);
+  const afterLines = after.split(/\r?\n/);
+  let prefix = 0;
+  while (
+    prefix < beforeLines.length &&
+    prefix < afterLines.length &&
+    beforeLines[prefix] === afterLines[prefix]
+  ) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < beforeLines.length - prefix &&
+    suffix < afterLines.length - prefix &&
+    beforeLines[beforeLines.length - 1 - suffix] ===
+      afterLines[afterLines.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const contextSize = 6;
+  const changeLimit = 60;
+  const shownBefore = beforeLines.slice(
+    Math.max(0, prefix - contextSize),
+    beforeLines.length - suffix,
+  );
+  const shownAfter = afterLines.slice(
+    Math.max(0, prefix - contextSize),
+    afterLines.length - suffix,
+  );
+  const lines: Array<{
+    kind: "context" | "removed" | "added";
+    text: string;
+  }> = [
+    ...shownBefore.slice(0, changeLimit).map((text) => ({
+      kind: "removed" as const,
+      text: formatDiffLine(text),
+    })),
+    ...shownAfter.slice(0, changeLimit).map((text) => ({
+      kind: "added" as const,
+      text: formatDiffLine(text),
+    })),
+  ];
+  lines.push(
+    ...afterLines
+      .slice(afterLines.length - suffix)
+      .slice(0, 2)
+      .map((text) => ({
+        kind: "context" as const,
+        text: formatDiffLine(text),
+      })),
+  );
+  if (shownBefore.length > changeLimit || shownAfter.length > changeLimit) {
+    lines.push({
+      kind: "context",
+      text: "… diff preview truncated …",
+    });
+  }
+  return lines;
+}
+
+function formatDiffLine(text: string): string {
+  return text.length > 240 ? `${text.slice(0, 240)}…` : text;
 }
 
 function ComparisonDelta({

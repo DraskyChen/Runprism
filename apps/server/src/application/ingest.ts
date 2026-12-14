@@ -1,5 +1,7 @@
 import type { CanonicalSpan } from "@runprism/contracts";
 
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
 export interface RejectedSpan {
   traceId?: string;
   spanId?: string;
@@ -13,6 +15,7 @@ export interface DecodedIngestBatch {
 
 export interface IngestBatchWrite extends DecodedIngestBatch {
   payload: Uint8Array;
+  projectId: string;
 }
 
 export interface IngestWriteReceipt {
@@ -36,7 +39,10 @@ export interface IngestResponse {
 }
 
 export interface OtlpIngestService {
-  receive(payload: Uint8Array): Promise<IngestResponse>;
+  receive(
+    payload: Uint8Array,
+    context?: { projectId?: string },
+  ): Promise<IngestResponse>;
 }
 
 export class InvalidOtlpBatchError extends Error {
@@ -62,14 +68,18 @@ export function createOtlpIngestService(
   writer: TraceBatchWriter,
 ): OtlpIngestService {
   return {
-    async receive(payload) {
+    async receive(payload, requestContext) {
       let decoded: DecodedIngestBatch;
       try {
         decoded = await codec.decode(payload);
       } catch (error) {
         throw new InvalidOtlpBatchError(error);
       }
-      const persisted = await writer.persist({ payload, ...decoded });
+      const persisted = await writer.persist({
+        payload,
+        ...decoded,
+        projectId: requestContext?.projectId ?? DEFAULT_PROJECT_ID,
+      });
       const responseBody = await codec.encodeResponse(
         persisted.rejectedCount,
         persisted.rejectedCount === 0

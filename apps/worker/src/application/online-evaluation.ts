@@ -1,4 +1,7 @@
-import type { EvaluatorDefinition } from "@runprism/contracts";
+import type {
+  AgentTrajectoryStep,
+  EvaluatorDefinition,
+} from "@runprism/contracts";
 import {
   evaluateRule,
   RuleEvaluationUnscorableError,
@@ -20,6 +23,8 @@ export interface OnlineEvaluationWork {
   automationId: string;
   evaluatorVersionId: string;
   evaluator: EvaluatorDefinition;
+  scoreConfigId: string | null;
+  passThreshold: number;
   traceId: string;
   spanId: string | null;
   trigger: "online" | "backfill" | "deep_review";
@@ -31,6 +36,8 @@ export interface OnlineEvaluationTarget {
   latencyMs: number | null;
   costMicros: number | null;
   toolErrorCount: number | null;
+  stepCount: number | null;
+  trajectory: AgentTrajectoryStep[];
 }
 
 export interface OnlineEvaluationResult {
@@ -116,7 +123,8 @@ export function createOnlineEvaluationWorker(
             expectedOutput: null,
             expectedBehavior: null,
             candidateOutput,
-          });
+            trajectory: target.trajectory,
+          }, work.passThreshold);
           judgePrompt = prompt;
           let lastError: unknown;
           for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -128,7 +136,10 @@ export function createOnlineEvaluationWorker(
             });
             lastJudgeResponse = response;
             try {
-              const decision = parseJudgeDecision(response.content);
+              const decision = parseJudgeDecision(
+                response.content,
+                work.passThreshold,
+              );
               result = {
                 status: "completed",
                 score: decision.score,
@@ -156,6 +167,8 @@ export function createOnlineEvaluationWorker(
           latencyMs: target.latencyMs,
           costMicros: target.costMicros,
           toolErrorCount: target.toolErrorCount,
+          stepCount: target.stepCount,
+          trajectory: target.trajectory,
         });
         result = {
           status: "completed",

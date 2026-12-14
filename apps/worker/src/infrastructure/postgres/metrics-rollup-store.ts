@@ -26,7 +26,7 @@ export function createPostgresMetricsRollupStore(
       }
     },
 
-    async markFailed(bucketStart, error) {
+    async markFailed(bucket, error) {
       await pool.query(
         `update trace_metric_rollup_jobs set
           attempt_count = attempt_count + 1,
@@ -34,19 +34,19 @@ export function createPostgresMetricsRollupStore(
             when attempt_count + 1 >= 5 then 'failed'
             else 'pending'
           end,
-          last_error = $2,
+          last_error = $3,
           completed_at = case
             when attempt_count + 1 >= 5 then now()
             else null
           end
-        where bucket_start = $1`,
-        [bucketStart, error.message],
+        where project_id = $1 and bucket_start = $2`,
+        [bucket.projectId, bucket.bucketStart, error.message],
       );
     },
 
-    async rebuildBucket(bucketStart) {
+    async rebuildBucket(projectId, bucketStart) {
       return this.transaction((transaction) =>
-        rebuildMetricsBucket(transaction, bucketStart),
+        rebuildMetricsBucket(transaction, { projectId, bucketStart }),
       );
     },
   };
@@ -55,16 +55,19 @@ export function createPostgresMetricsRollupStore(
 function createTransaction(client: PoolClient): MetricsRollupTransaction {
   return {
     async claimNextBucket() {
-      const result = await client.query<{ bucket_start: Date }>(
-        `select bucket_start
+      const result = await client.query<{
+        project_id: string;
+        bucket_start: Date;
+      }>(
+        `select project_id, bucket_start
          from trace_metric_rollup_jobs
          where state = 'pending'
          order by requested_at, bucket_start
          for update skip locked
          limit 1`,
       );
-      const bucket = result.rows[0]?.bucket_start;
-      if (bucket === undefined) {
+      const row = result.rows[0];
+      if (row === undefined) {
         return null;
       }
       await client.query(
@@ -72,13 +75,13 @@ function createTransaction(client: PoolClient): MetricsRollupTransaction {
           state = 'processing',
           started_at = now(),
           attempt_count = attempt_count + 1
-        where bucket_start = $1`,
-        [bucket],
+        where project_id = $1 and bucket_start = $2`,
+        [row.project_id, row.bucket_start],
       );
-      return bucket;
+      return { projectId: row.project_id, bucketStart: row.bucket_start };
     },
 
-    async loadFacts(bucketStart) {
+    async loadFacts(bucket) {
       const result = await client.query<MetricFactRow>(
         `select
           start_time, app_name, environment, task_type, model,
@@ -86,24 +89,26 @@ function createTransaction(client: PoolClient): MetricsRollupTransaction {
           ingest_state, cost_micros, input_tokens, output_tokens,
           tool_call_count, tool_error_count
         from traces
-        where start_time >= $1
-          and start_time < $1 + interval '1 hour'`,
-        [bucketStart],
+        where project_id = $1
+          and start_time >= $2
+          and start_time < $2 + interval '1 hour'`,
+        [bucket.projectId, bucket.bucketStart],
       );
       return result.rows.map(mapMetricFact);
     },
 
-    async replaceBucket(bucketStart, rows) {
+    async replaceBucket(bucket, rows) {
       await client.query(
-        "delete from trace_metrics_hourly where bucket_start = $1",
-        [bucketStart],
+        `delete from trace_metrics_hourly
+         where project_id = $1 and bucket_start = $2`,
+        [bucket.projectId, bucket.bucketStart],
       );
       if (rows.length === 0) {
         return;
       }
       await client.query(
         `insert into trace_metrics_hourly (
-          bucket_start, app_name, environment, task_type, model,
+          project_id, bucket_start, app_name, environment, task_type, model,
           prompt_version, service_version, run_status, trace_count,
           success_count, failed_count, partial_count, cancelled_count,
           timeout_count, unknown_count, cost_micros, input_tokens,
@@ -111,10 +116,11 @@ function createTransaction(client: PoolClient): MetricsRollupTransaction {
           tool_error_trace_count, duration_count, latency_le_50,
           latency_le_100, latency_le_250, latency_le_500, latency_le_1000,
           latency_le_2000, latency_le_5000, latency_le_10000,
-          latency_le_30000, latency_le_60000
+          latency_le_30000, latency_le_60000, latency_le_120000,
+          latency_le_300000, latency_le_600000, latency_le_1800000
         )
         select
-          $1::timestamptz, "appName", "environment", "taskType", "model",
+          $1, $2::timestamptz, "appName", "environment", "taskType", "model",
           "promptVersion", "serviceVersion", "runStatus", "traceCount",
           "successCount", "failedCount", "partialCount", "cancelledCount",
           "timeoutCount", "unknownCount", "costMicros", "inputTokens",
@@ -122,8 +128,9 @@ function createTransaction(client: PoolClient): MetricsRollupTransaction {
           "toolErrorTraceCount", "durationCount", "latencyLe50",
           "latencyLe100", "latencyLe250", "latencyLe500", "latencyLe1000",
           "latencyLe2000", "latencyLe5000", "latencyLe10000",
-          "latencyLe30000", "latencyLe60000"
-        from jsonb_to_recordset($2::jsonb) as metrics(
+          "latencyLe30000", "latencyLe60000", "latencyLe120000",
+          "latencyLe300000", "latencyLe600000", "latencyLe1800000"
+        from jsonb_to_recordset($3::jsonb) as metrics(
           "bucketStart" timestamptz,
           "appName" text,
           "environment" text,
@@ -155,20 +162,24 @@ function createTransaction(client: PoolClient): MetricsRollupTransaction {
           "latencyLe5000" bigint,
           "latencyLe10000" bigint,
           "latencyLe30000" bigint,
-          "latencyLe60000" bigint
+          "latencyLe60000" bigint,
+          "latencyLe120000" bigint,
+          "latencyLe300000" bigint,
+          "latencyLe600000" bigint,
+          "latencyLe1800000" bigint
         )`,
-        [bucketStart, JSON.stringify(rows)],
+        [bucket.projectId, bucket.bucketStart, JSON.stringify(rows)],
       );
     },
 
-    async complete(bucketStart) {
+    async complete(bucket) {
       await client.query(
         `update trace_metric_rollup_jobs set
           state = 'completed',
           completed_at = now(),
           last_error = null
-        where bucket_start = $1`,
-        [bucketStart],
+        where project_id = $1 and bucket_start = $2`,
+        [bucket.projectId, bucket.bucketStart],
       );
     },
   };

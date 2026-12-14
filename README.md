@@ -99,7 +99,7 @@ If Docker uses a non-default context:
 DOCKER_CONTEXT=orbstack pnpm infra:up
 ```
 
-Set `DEEPSEEK_API_KEY` in `.env`, then run the included examples:
+Set `JUDGE_API_KEY` in `.env`, then run the included examples:
 
 ```bash
 pnpm examples:ts
@@ -200,32 +200,33 @@ runtime and published under `sdk-v*` GitHub tags.
 
 | Observe | Improve | Operate |
 | --- | --- | --- |
-| Trace search, execution tree, waterfall, Span errors, Sessions | Candidate discovery and internal trace reviews | OIDC and viewer / reviewer / admin roles |
-| Volume, status, cost, latency, tool-error dashboards | Immutable datasets, rule evaluation, DeepSeek LLM Judge | Content permissions, access audit, retention cleanup |
-| Complete captured content and shareable Trace links | Two-run comparison with per-case deltas | PostgreSQL and MinIO backups plus restore drill |
-| Prompt Registry with lifecycle and audit history | Evaluator templates and configuration replay | Single-team production Compose and migrations |
+| Trace search, execution tree, waterfall, Sessions | Candidate pagination, reviews, human scores | Project switching, scoped Project API Tokens, OIDC roles |
+| Run and quality dashboards: feedback, eval pass rate, average score | Output/trajectory/Judge evaluation, human calibration | Content permissions, audit, retention, project alerts |
+| Complete content and shareable links | Immutable datasets, 2–5 experiment comparison, CI gates | Compose, migrations, 9M-span capacity and restore drills |
+| Multi-version Prompt registry with snapshots and diffs | Evaluator/trajectory templates and operational links | Checksummed backups and guarded retention |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   Agent["Agent application"] --> SDK["TypeScript / Python SDK"]
-  SDK --> OTel["OpenTelemetry SDK"]
-  OTel -->|"OTLP / HTTP"| Ingest["Ingest API"]
+  SDK -->|"Project Token + OTLP"| Ingest["Ingest API"]
   Ingest --> PG[("PostgreSQL")]
   Ingest --> S3[("S3 / MinIO")]
-  Console["Runprism console"] --> Query["Query API"]
-  Query --> PG
-  Query --> S3
-  Worker["Worker"] --> PG
+  Console["Runprism console"] --> API["Project-scoped REST API"]
+  API --> PG
+  API --> S3
+  CI["CLI / GitHub Action"] --> API
+  Worker["Trace · metrics · eval · alert workers"] --> PG
   Worker --> S3
+  Worker --> Feishu["Feishu alerts"]
 ```
 
-The first deployment is a modular monolith with three processes: `web`,
-`server`, and `worker`. PostgreSQL is the initial system of record; the
-persistence boundary allows trace storage to move later if measured query
-volume requires it. Ingest and query also stay separate modules with distinct
-trust boundaries.
+The deployment is a modular monolith with `web`, `server`, `worker`, and a
+one-shot migration process. Every human and machine request carries project
+context. PostgreSQL is the system of record; MinIO/S3 stores captured content
+and Judge audit objects. CI uses a scoped Project Token to run datasets and
+produce experiments without reusing human SSO.
 
 Read [Architecture](docs/architecture.md) and
 [Code Architecture](docs/code-architecture.md) for the design decisions and
@@ -247,24 +248,25 @@ The `migrate` service runs before Server and Worker. Web listens on
 
 ## Project status
 
-Runprism is **0.1 alpha / pre-production**. The core trace-to-evaluation
-vertical slice is implemented and exercised against real PostgreSQL and MinIO
-dependencies.
+Runprism is **0.1 alpha / running in production**. The trace-to-evaluation,
+human-calibration, release-gate, and alerting loop is implemented and exercised
+against PostgreSQL, MinIO, OIDC, and the production Compose target.
 
 Available today:
 
 - OTLP ingest, trace aggregation, query, content storage, and SDKs
-- Dashboards, Trace and Session inspection, reviews, and candidate discovery
-- Dataset revisions, rule and LLM evaluation, comparison, and Prompt Registry
-- OIDC roles, content auditing and retention, operational health, and Compose
-- A recorded one-day, one-million-Span database baseline
-- SHA-256-checked backups and a completed development-stack restore drill
+- Dashboards, Trace/Session inspection, reviews, candidate pagination, and quality KPIs
+- Dataset revisions, rule/trajectory/Judge evaluation, comparison, calibration, and CI APIs/CLI/GitHub Action
+- Name-based multi-version Prompt registry with immutable snapshots, diffs, and operational links
+- Project switching, scoped Project API Tokens, capture policies, and isolation tests
+- OIDC roles, content audit/retention, project alerts, Feishu cards, operational health, and Compose
+- A 9M-span 30-day capacity baseline, production checksummed backups, and a same-scale restore drill
 
 Before production acceptance:
 
-- Container build and startup verification in the target environment
-- Warmed 30-day and concurrent OTLP capacity testing
-- Production RPO/RTO, offsite backup, and release acceptance
+- Real Feishu-group and real GitHub CI pilots
+- Concurrent OTLP, all-worker, and full-content-retention load testing
+- Scheduled offsite encrypted backup, ownership, committed RPO, and approval drill
 
 ## Development
 
@@ -295,6 +297,7 @@ requirements.
 
 | Topic | Document |
 | --- | --- |
+| Product architecture diagram | [Interactive HTML](docs/product-architecture.html) |
 | Brand and visual identity | [Brand guide](docs/brand.md) |
 | System design | [Architecture](docs/architecture.md) |
 | Module boundaries | [Code Architecture](docs/code-architecture.md) |
@@ -305,6 +308,7 @@ requirements.
 | Review capacity evidence | [Capacity baseline](docs/capacity.md) |
 | Back up and restore | [Backup & Restore](docs/backup-restore.md) |
 | Model pricing | [Pricing](docs/pricing.md) |
+| Optimization and delivery plan | [Optimization plan](docs/optimization-plan.zh-CN.md) |
 
 ## License
 

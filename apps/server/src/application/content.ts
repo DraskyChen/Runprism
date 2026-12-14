@@ -6,6 +6,8 @@ import type {
   ContentStatus,
 } from "@runprism/contracts";
 
+import { DEFAULT_PROJECT_ID } from "./projects.js";
+
 export interface ContentUploadInput {
   ownerApp: string;
   contentKind: string;
@@ -17,6 +19,7 @@ export interface ContentUploadInput {
 
 export interface ContentRecord {
   contentId: string;
+  projectId: string;
   objectKey: string;
   ownerApp: string;
   contentKind: string;
@@ -69,6 +72,7 @@ export interface ContentService {
 
 export interface ContentUploadOptions {
   retentionDays?: number;
+  projectId?: string;
 }
 
 export interface ContentServiceOptions {
@@ -152,6 +156,7 @@ export function createContentService(
       ].join("/");
       const record: ContentRecord = {
         contentId,
+        projectId: uploadOptions.projectId ?? DEFAULT_PROJECT_ID,
         objectKey,
         ownerApp: input.ownerApp,
         contentKind: input.contentKind,
@@ -239,7 +244,10 @@ export function createContentService(
           redactionRuleVersion: source.metadata.redactionRuleVersion,
           body,
         },
-        { retentionDays: input.retentionDays },
+        {
+          retentionDays: input.retentionDays,
+          projectId: source.metadata.projectId,
+        },
       );
     },
 
