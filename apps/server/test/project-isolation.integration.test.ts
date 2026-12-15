@@ -587,6 +587,115 @@ describe.skipIf(!enabled)("project isolation integration", () => {
       candidateTraceIds[1],
     );
   });
+
+  it("scopes candidate counts and items by environment, time window, and project", async () => {
+    const baseTime = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const inWindow = new Date(baseTime.getTime() + 30 * 60 * 1000);
+    const outOfWindow = new Date(baseTime.getTime() - 48 * 60 * 60 * 1000);
+    const traceProd = `scope-prod-${suffix}`;
+    const traceStaging = `scope-staging-${suffix}`;
+    const traceOld = `scope-old-${suffix}`;
+    const traceOtherProject = `scope-proj-b-${suffix}`;
+
+    for (const item of [
+      {
+        projectId: projectA.projectId,
+        traceId: traceProd,
+        environment: "prod",
+        appName: "checkout-agent",
+        serviceVersion: "2.1.0",
+        startTime: inWindow,
+      },
+      {
+        projectId: projectA.projectId,
+        traceId: traceStaging,
+        environment: "staging",
+        appName: "checkout-agent",
+        serviceVersion: "2.1.0",
+        startTime: inWindow,
+      },
+      {
+        projectId: projectA.projectId,
+        traceId: traceOld,
+        environment: "prod",
+        appName: "checkout-agent",
+        serviceVersion: "2.1.0",
+        startTime: outOfWindow,
+      },
+      {
+        projectId: projectB.projectId,
+        traceId: traceOtherProject,
+        environment: "prod",
+        appName: "checkout-agent",
+        serviceVersion: "2.1.0",
+        startTime: inWindow,
+      },
+    ]) {
+      await pool.query(
+        `insert into traces (
+          trace_id, project_id, root_span_id, app_name, run_name,
+          service_name, service_version, environment, task_type, prompt_version,
+          model, run_status, first_span_at, last_span_at, start_time, end_time,
+          duration_ms, step_count, tool_error_count, input_tokens, output_tokens,
+          cost_micros, currency, completeness, ingest_state, sealed_at
+        ) values (
+          $1, $2, $3, $4, 'scope run', 'worker', $5, $6, 'support', 'p1',
+          'deepseek-flash', 'failed', $7, $7, $7, $7, 120, 1, 1, 10, 5, 20,
+          'USD', 'complete', 'sealed_complete', $7
+        )`,
+        [
+          item.traceId,
+          item.projectId,
+          `${item.traceId}-root`,
+          item.appName,
+          item.serviceVersion,
+          item.environment,
+          item.startTime,
+        ],
+      );
+      await pool.query(
+        "insert into trace_ownership (trace_id, project_id) values ($1, $2)",
+        [item.traceId, item.projectId],
+      );
+    }
+
+    const params = new URLSearchParams({
+      filter: "runtime_failure",
+      environment: "prod",
+      appName: "checkout-agent",
+      serviceVersion: "2.1.0",
+      startedAfter: baseTime.toISOString(),
+      startedBefore: new Date(baseTime.getTime() + 60 * 60 * 1000).toISOString(),
+    });
+    const resA = await app.inject({
+      method: "GET",
+      url: `/api/v1/candidates?${params.toString()}`,
+      headers: projectHeaders(projectA.projectId),
+    });
+    expect(resA.statusCode).toBe(200);
+    const bodyA = resA.json() as {
+      total: number;
+      counts: { active: number; runtimeFailure: number };
+      items: Array<{ traceId: string }>;
+    };
+    expect(bodyA.total).toBe(1);
+    expect(bodyA.counts.active).toBe(1);
+    expect(bodyA.counts.runtimeFailure).toBe(1);
+    expect(bodyA.items.map((item) => item.traceId)).toEqual([traceProd]);
+
+    const resB = await app.inject({
+      method: "GET",
+      url: `/api/v1/candidates?${params.toString()}`,
+      headers: projectHeaders(projectB.projectId),
+    });
+    expect(resB.statusCode).toBe(200);
+    const bodyB = resB.json() as {
+      total: number;
+      items: Array<{ traceId: string }>;
+    };
+    expect(bodyB.total).toBe(1);
+    expect(bodyB.items.map((item) => item.traceId)).toEqual([traceOtherProject]);
+  });
 });
 
 function projectHeaders(projectId: string) {

@@ -9,6 +9,7 @@ export interface AggregationTransaction {
   loadSpans(traceId: string): Promise<StoredTraceSpan[]>;
   priceSpans(spans: StoredTraceSpan[]): Promise<void>;
   saveTrace(trace: AggregatedTrace): Promise<void>;
+  syncIssues?(trace: AggregatedTrace, spans: StoredTraceSpan[]): Promise<void>;
   schedule(traceId: string, notBefore: Date): Promise<void>;
   complete(traceId: string): Promise<void>;
 }
@@ -56,6 +57,9 @@ export function createTraceAggregationWorker(
             idleTimeoutMs,
           });
           await transaction.saveTrace(trace);
+          if (transaction.syncIssues !== undefined) {
+            await transaction.syncIssues(trace, spans);
+          }
           if (trace.sealAfter === null) {
             await transaction.complete(claimedTraceId);
           } else {

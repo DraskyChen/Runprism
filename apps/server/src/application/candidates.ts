@@ -19,6 +19,10 @@ export interface CandidateCursor {
 export interface NormalizedCandidateListQuery {
   projectId: string;
   startedAfter: string;
+  startedBefore?: string;
+  environment?: string;
+  appName?: string;
+  serviceVersion?: string;
   filter: TraceCandidateFilter;
   search?: string;
   cursor?: CandidateCursor;
@@ -100,6 +104,8 @@ export function createCandidateService(
       const page = await repository.list(normalized);
       return {
         windowHours,
+        startedAfter: normalized.startedAfter,
+        startedBefore: normalized.startedBefore ?? null,
         generatedAt: generatedAt.toISOString(),
         counts: page.counts,
         total: page.total,
@@ -162,6 +168,8 @@ const CANDIDATE_FILTERS = new Set<TraceCandidateFilter>([
   "dismissed",
 ]);
 
+const CANDIDATE_ENVIRONMENTS = new Set(["prod", "staging", "dev", "test"]);
+
 export function normalizeCandidateListQuery(
   query: TraceCandidateListQuery,
   now: Date,
@@ -172,6 +180,32 @@ export function normalizeCandidateListQuery(
   if (!CANDIDATE_FILTERS.has(filter)) {
     throw new CandidateValidationError("Invalid candidate filter");
   }
+  const parsedStartedAfter = optionalTimestamp(
+    query.startedAfter,
+    "startedAfter",
+  );
+  const parsedStartedBefore = optionalTimestamp(
+    query.startedBefore,
+    "startedBefore",
+  );
+  const startedAfterDate =
+    parsedStartedAfter ??
+    new Date(now.getTime() - windowHours * 60 * 60 * 1000);
+  if (
+    parsedStartedBefore !== null &&
+    parsedStartedBefore.getTime() <= startedAfterDate.getTime()
+  ) {
+    throw new CandidateValidationError(
+      "startedBefore must be later than startedAfter",
+    );
+  }
+  const environment = optionalEnvironment(query.environment);
+  const appName = optionalText(query.appName, "appName", 256);
+  const serviceVersion = optionalText(
+    query.serviceVersion,
+    "serviceVersion",
+    256,
+  );
   const search = optionalText(query.search, "search", 256);
   const requestedLimit = Number(query.limit ?? 50);
   const limit = Number.isFinite(requestedLimit)
@@ -179,9 +213,13 @@ export function normalizeCandidateListQuery(
     : 50;
   return {
     projectId,
-    startedAfter: new Date(
-      now.getTime() - windowHours * 60 * 60 * 1000,
-    ).toISOString(),
+    startedAfter: startedAfterDate.toISOString(),
+    ...(parsedStartedBefore === null
+      ? {}
+      : { startedBefore: parsedStartedBefore.toISOString() }),
+    ...(environment === null ? {} : { environment }),
+    ...(appName === null ? {} : { appName }),
+    ...(serviceVersion === null ? {} : { serviceVersion }),
     filter,
     ...(search === null ? {} : { search }),
     ...(query.cursor === undefined
@@ -239,4 +277,30 @@ function optionalText(
     );
   }
   return normalized === "" ? null : normalized;
+}
+
+function optionalTimestamp(
+  value: string | undefined,
+  name: string,
+): Date | null {
+  const normalized = optionalText(value, name, 64);
+  if (normalized === null) {
+    return null;
+  }
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new CandidateValidationError(`${name} must be an ISO timestamp`);
+  }
+  return parsed;
+}
+
+function optionalEnvironment(value: string | undefined): string | null {
+  const normalized = optionalText(value, "environment", 32);
+  if (normalized === null || normalized === "all") {
+    return null;
+  }
+  if (!CANDIDATE_ENVIRONMENTS.has(normalized)) {
+    throw new CandidateValidationError("Invalid environment filter");
+  }
+  return normalized;
 }

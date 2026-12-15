@@ -120,6 +120,7 @@ export function TraceListPage({
   traces,
   filters,
   setFilter,
+  activeTraceId = null,
   onOpenTrace,
   loading,
   loadingMore,
@@ -135,6 +136,7 @@ export function TraceListPage({
     key: Key,
     value: TraceFilters[Key],
   ) => void;
+  activeTraceId?: string | null;
   onOpenTrace: (trace: TraceView) => void;
   loading: boolean;
   loadingMore: boolean;
@@ -689,8 +691,17 @@ export function TraceListPage({
                   {pageTraces.map((trace) => (
                     <TableRow
                       className={`trace-row ${
-                        selectedTraceIds.has(trace.id) ? "selected" : ""
+                        selectedTraceIds.has(trace.id) ||
+                        activeTraceId === trace.id
+                          ? "selected"
+                          : ""
                       }`}
+                      data-state={
+                        selectedTraceIds.has(trace.id) ||
+                        activeTraceId === trace.id
+                          ? "selected"
+                          : undefined
+                      }
                       key={trace.id}
                       tabIndex={0}
                       onClick={(event) => {

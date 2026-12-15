@@ -10,9 +10,10 @@ import type { DashboardFilters } from "./model.js";
 export async function fetchMetricsOverview(
   filters: DashboardFilters,
   startedAfter: string,
+  startedBefore = new Date().toISOString(),
 ): Promise<MetricsOverviewResponse> {
   return getJson<MetricsOverviewResponse>(
-    `/api/v1/metrics/overview?${metricParameters(filters, startedAfter)}`,
+    `/api/v1/metrics/overview?${metricParameters(filters, startedAfter, startedBefore)}`,
   );
 }
 
@@ -20,8 +21,9 @@ export async function fetchMetricsBreakdown(
   filters: DashboardFilters,
   startedAfter: string,
   dimension: MetricsDimension,
+  startedBefore = new Date().toISOString(),
 ): Promise<MetricsBreakdownResponse> {
-  const params = metricParameters(filters, startedAfter);
+  const params = metricParameters(filters, startedAfter, startedBefore);
   params.set("dimension", dimension);
   params.set("limit", "10");
   return getJson<MetricsBreakdownResponse>(
@@ -32,10 +34,11 @@ export async function fetchMetricsBreakdown(
 function metricParameters(
   filters: DashboardFilters,
   startedAfter: string,
+  startedBefore: string,
 ): URLSearchParams {
   const params = new URLSearchParams({
     startedAfter,
-    startedBefore: new Date().toISOString(),
+    startedBefore,
   });
   setFilter(params, "environment", filters.environment);
   setText(params, "appName", filters.appName);

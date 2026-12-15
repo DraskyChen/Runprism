@@ -3,8 +3,11 @@ import {
   Braces,
   Check,
   ChevronsUpDown,
+  CircleAlert,
   Clock3,
+  Compass,
   Database,
+  FileCheck2,
   FlaskConical,
   FolderKanban,
   Inbox,
@@ -18,6 +21,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Play,
   RefreshCw,
   Settings2,
   ShieldCheck,
@@ -82,7 +86,11 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { CandidatesPage } from "./features/candidates/CandidatesPage.js";
+import {
+  CandidatesPage,
+  type CandidateFilter,
+  type CandidateScope,
+} from "./features/candidates/CandidatesPage.js";
 import {
   DatasetsPage,
   type DatasetSelection,
@@ -91,31 +99,49 @@ import {
   EvaluatorsPage,
   ExperimentsPage,
 } from "./features/evaluations/EvaluationsPage.js";
+import { IssuesPage } from "./features/issues/IssuesPage.js";
 import {
   DashboardPage,
 } from "./features/metrics/DashboardPage.js";
 import type {
   DashboardDrilldown,
+  DashboardFilters,
 } from "./features/metrics/model.js";
 import {
   OperationsPage,
 } from "./features/operations/OperationsPage.js";
+import { OverviewPage } from "./features/overview/OverviewPage.js";
 import { PromptsPage } from "./features/prompts/PromptsPage.js";
+import { ReplayPage, type ReplaySeed } from "./features/replay/ReplayPage.js";
+import { ReportsPage } from "./features/reports/ReportsPage.js";
 import { fetchProjects } from "./features/projects/api.js";
 import { SessionsPage } from "./features/sessions/SessionsPage.js";
 import { SessionSheet } from "./features/sessions/SessionPage.js";
-import { SettingsPanel } from "./features/settings/SettingsPanel.js";
+import {
+  SettingsPanel,
+  type SettingsSection,
+} from "./features/settings/SettingsPanel.js";
 import { TraceDetailSheet } from "./features/traces/TraceDetailSheet.js";
 import { TraceListPage } from "./features/traces/TraceListPage.js";
 import { useTraceExplorer } from "./features/traces/useTraceExplorer.js";
 import {
   DEFAULT_FILTERS,
   type TraceFilters,
+  type TraceSpanView,
+  type TraceView,
 } from "./features/traces/model.js";
 import { useI18n } from "./i18n.js";
+import {
+  buildProjectSwitchUrl,
+  DEFAULT_RUN_SCOPE,
+  type FrozenTimeWindow,
+  type RunScope,
+} from "./shared/console-url.js";
 import { useTheme } from "next-themes";
 
 type ConsolePage =
+  | "overview"
+  | "issues"
   | "dashboards"
   | "traces"
   | "session"
@@ -123,6 +149,8 @@ type ConsolePage =
   | "operations"
   | "evaluators"
   | "experiments"
+  | "reports"
+  | "replay"
   | "candidates"
   | "prompts"
   | "datasets";
@@ -139,12 +167,83 @@ export function Console() {
   const [page, setPage] = useState<ConsolePage>(initial.page);
   const projectId = initial.projectId;
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [runScope, setRunScope] = useState<RunScope>(initial.runScope);
+  const [dashboardTarget, setDashboardTarget] = useState<{
+    key: number;
+    filters: Partial<DashboardFilters>;
+    fixedWindow?: { startedAfter?: string; startedBefore?: string };
+  }>({
+    key: 0,
+    filters: {
+      environment: initial.runScope.environment,
+      appName: initial.runScope.appName,
+      serviceVersion: initial.runScope.serviceVersion,
+      timeRange:
+        initial.runScope.timeRange === "7d" ||
+        initial.runScope.timeRange === "30d"
+          ? initial.runScope.timeRange
+          : "24h",
+    },
+    ...(initial.runScope.startedAfter !== undefined &&
+    initial.runScope.startedBefore !== undefined
+      ? {
+          fixedWindow: {
+            startedAfter: initial.runScope.startedAfter,
+            startedBefore: initial.runScope.startedBefore,
+          },
+        }
+      : {}),
+  });
+  const [candidateTarget, setCandidateTarget] = useState<{
+    key: number;
+    filter: CandidateFilter;
+    scope: CandidateScope;
+  }>({
+    key: 0,
+    filter: initial.candidateFilter,
+    scope: initial.candidateScope,
+  });
+  const [lastSelectedTraceId, setLastSelectedTraceId] = useState<string | null>(
+    initial.traceId ?? null,
+  );
   const [sessionId, setSessionId] = useState<string | null>(
     initial.sessionId ?? null,
+  );
+  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(
+    initial.issueId ?? null,
+  );
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(
+    initial.reportId ?? null,
   );
   const [datasetTarget, setDatasetTarget] =
     useState<DatasetSelection | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(initial.settingsOpen);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("capture");
+  const [replaySeed, setReplaySeed] = useState<ReplaySeed | null>(null);
+  const [replayConfigVersion, setReplayConfigVersion] = useState(0);
+  const openReplayFromSpan = (trace: TraceView, span: TraceSpanView) => {
+    setReplaySeed({
+      traceId: trace.id,
+      spanId: span.id,
+      spanName: span.name,
+      runName: trace.runName,
+      historicalModel:
+        span.metadata["gen_ai.response.model"] ??
+        span.metadata["gen_ai.request.model"] ??
+        trace.model,
+      promptVersion: trace.promptVersion,
+      historicalLatencyMs: span.latencyMs,
+      historicalInputTokens: span.inputTokens ?? null,
+      historicalOutputTokens: span.outputTokens ?? null,
+      historicalCostMicros: span.costMicros ?? null,
+      historicalInput: span.input,
+      historicalOutput: span.output,
+    });
+    setPage("replay");
+    explorer.closeTrace();
+    updateConsoleUrl("replay");
+  };
   const [evaluationTarget, setEvaluationTarget] = useState<{
     datasetId: string;
     revisionId: string;
@@ -188,14 +287,40 @@ export function Console() {
       initialTraceOpened.current ||
       explorer.authLoading ||
       explorer.me === null ||
-      initial.page !== "traces" ||
       initial.traceId === undefined
     ) {
       return;
     }
     initialTraceOpened.current = true;
+    setLastSelectedTraceId(initial.traceId);
     void explorer.openTraceById(initial.traceId);
   }, [explorer.authLoading, explorer.me, initial]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = readInitialConsoleState();
+      setPage(next.page);
+      setSettingsOpen(next.settingsOpen);
+      setRunScope(next.runScope);
+      setSessionId(next.sessionId ?? null);
+      setSelectedIssueId(next.issueId ?? null);
+      setSelectedReportId(next.reportId ?? null);
+      explorer.replaceFilters(next.filters);
+      setCandidateTarget((prev) => ({
+        key: prev.key + 1,
+        filter: next.candidateFilter,
+        scope: next.candidateScope,
+      }));
+      if (next.traceId !== undefined) {
+        setLastSelectedTraceId(next.traceId);
+        void explorer.openTraceById(next.traceId);
+      } else {
+        explorer.closeTrace();
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [explorer]);
 
   useEffect(() => {
     if (
@@ -242,7 +367,7 @@ export function Console() {
       }
       data-page={page}
       data-detail={
-        page === "traces" && explorer.selectedTraceId !== null
+        explorer.selectedTraceId !== null
           ? "true"
           : undefined
       }
@@ -260,6 +385,29 @@ export function Console() {
             className="console-sidebar-nav"
             aria-label={t("shell.mainNavigation")}
           >
+          <NavSection label={t("nav.overviewGroup")}>
+            <NavItem
+              active={page === "overview"}
+              icon={<Compass size={16} />}
+              label={t("nav.overview")}
+              onClick={() => {
+                setPage("overview");
+                explorer.closeTrace();
+                updateConsoleUrl("overview", { runScope });
+              }}
+            />
+            <NavItem
+              active={page === "issues"}
+              icon={<CircleAlert size={16} />}
+              label={t("nav.issues")}
+              onClick={() => {
+                setSelectedIssueId(null);
+                setPage("issues");
+                explorer.closeTrace();
+                updateConsoleUrl("issues", { runScope });
+              }}
+            />
+          </NavSection>
           <NavSection label={t("nav.observe")}>
             <NavItem
               active={page === "dashboards"}
@@ -268,7 +416,7 @@ export function Console() {
               onClick={() => {
                 setPage("dashboards");
                 explorer.closeTrace();
-                updateConsoleUrl("dashboards");
+                updateConsoleUrl("dashboards", { runScope });
               }}
             />
             <NavItem
@@ -278,7 +426,7 @@ export function Console() {
               onClick={() => {
                 setPage("traces");
                 explorer.closeTrace();
-                updateConsoleUrl("traces");
+                updateConsoleUrl("traces", { filters: explorer.filters });
               }}
             />
             <NavItem
@@ -324,8 +472,29 @@ export function Console() {
                 updateConsoleUrl("experiments");
               }}
             />
+            <NavItem
+              active={page === "reports"}
+              icon={<FileCheck2 size={16} />}
+              label={t("nav.reports")}
+              onClick={() => {
+                setSelectedReportId(null);
+                setPage("reports");
+                explorer.closeTrace();
+                updateConsoleUrl("reports");
+              }}
+            />
           </NavSection>
           <NavSection label={t("nav.manage")}>
+            <NavItem
+              active={page === "replay"}
+              icon={<Play size={16} />}
+              label={t("nav.replay")}
+              onClick={() => {
+                setPage("replay");
+                explorer.closeTrace();
+                updateConsoleUrl("replay");
+              }}
+            />
             <NavItem
               active={page === "prompts"}
               icon={<Braces size={16} />}
@@ -454,9 +623,12 @@ export function Console() {
                         if (project.projectId === projectId) {
                           return;
                         }
-                        const url = new URL(window.location.href);
-                        url.searchParams.set("projectId", project.projectId);
-                        window.location.assign(url.toString());
+                        window.location.assign(
+                          buildProjectSwitchUrl(
+                            window.location.href,
+                            project.projectId,
+                          ),
+                        );
                       }}
                     >
                       <span className="project-menu-name">
@@ -479,25 +651,33 @@ export function Console() {
                 <BreadcrumbSeparator />
                 <BreadcrumbItem>
                   <BreadcrumbPage className="truncate">
-              {page === "dashboards"
-                ? t("nav.dashboards")
-                : page === "operations"
-                  ? t("nav.operations")
-                  : page === "evaluators"
-                    ? t("nav.evaluators")
-                    : page === "experiments"
-                      ? t("nav.experiments")
-                    : page === "candidates"
-                      ? t("nav.candidates")
-                    : page === "session"
-                      ? t("shell.session")
-                    : page === "prompts"
-                      ? t("nav.prompts")
-                    : page === "sessions"
-                      ? t("nav.sessions")
-                    : page === "datasets"
-                      ? t("nav.datasets")
-                      : t("nav.traces")}
+              {page === "overview"
+                ? t("nav.overview")
+                : page === "issues"
+                  ? t("nav.issues")
+                : page === "dashboards"
+                  ? t("nav.dashboards")
+                  : page === "operations"
+                    ? t("nav.operations")
+                    : page === "evaluators"
+                      ? t("nav.evaluators")
+                      : page === "experiments"
+                        ? t("nav.experiments")
+                      : page === "reports"
+                        ? t("nav.reports")
+                      : page === "replay"
+                        ? t("nav.replay")
+                      : page === "candidates"
+                        ? t("nav.candidates")
+                      : page === "session"
+                        ? t("shell.session")
+                      : page === "prompts"
+                        ? t("nav.prompts")
+                      : page === "sessions"
+                        ? t("nav.sessions")
+                      : page === "datasets"
+                        ? t("nav.datasets")
+                        : t("nav.traces")}
                   </BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
@@ -560,15 +740,243 @@ export function Console() {
           </div>
         </header>
 
-        {page === "dashboards" ? (
+        {page === "overview" ? (
+          <OverviewPage
+            projectId={projectId}
+            canViewContent={me.canViewContent}
+            scope={runScope}
+            onScopeChange={(nextScope) => {
+              setRunScope(nextScope);
+              updateConsoleUrl("overview", {
+                runScope: nextScope,
+                replace: true,
+              });
+            }}
+            onOpenTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
+              void explorer.openTraceById(traceId);
+              updateConsoleUrl("overview", {
+                runScope,
+                traceId,
+              });
+            }}
+            onOpenTraces={(drilldown) => {
+              setPage("traces");
+              explorer.closeTrace();
+              const filters = traceFiltersFromDrilldown(drilldown);
+              explorer.replaceFilters(filters);
+              updateConsoleUrl("traces", { filters });
+            }}
+            onOpenDashboard={(nextScope: RunScope, frozen: FrozenTimeWindow) => {
+              setRunScope(nextScope);
+              setDashboardTarget((prev) => ({
+                key: prev.key + 1,
+                filters: {
+                  environment: nextScope.environment,
+                  appName: nextScope.appName,
+                  serviceVersion: nextScope.serviceVersion,
+                  timeRange:
+                    nextScope.timeRange === "7d" ||
+                    nextScope.timeRange === "30d"
+                      ? nextScope.timeRange
+                      : "24h",
+                },
+                fixedWindow: {
+                  startedAfter: frozen.startedAfter,
+                  startedBefore: frozen.startedBefore,
+                },
+              }));
+              setPage("dashboards");
+              explorer.closeTrace();
+              updateConsoleUrl("dashboards", {
+                runScope: {
+                  ...nextScope,
+                  timeRange: "custom",
+                  startedAfter: frozen.startedAfter,
+                  startedBefore: frozen.startedBefore,
+                },
+              });
+            }}
+            onOpenIssue={(issueId) => {
+              setSelectedIssueId(issueId);
+              setPage("issues");
+              explorer.closeTrace();
+              updateConsoleUrl("issues", { runScope, issueId });
+            }}
+            onOpenIssues={() => {
+              setSelectedIssueId(null);
+              setPage("issues");
+              explorer.closeTrace();
+              updateConsoleUrl("issues", { runScope });
+            }}
+            onOpenCandidates={(filter, scope) => {
+              setCandidateTarget((prev) => ({
+                key: prev.key + 1,
+                filter,
+                scope,
+              }));
+              setPage("candidates");
+              explorer.closeTrace();
+              updateConsoleUrl("candidates", {
+                candidateFilter: filter,
+                candidateScope: scope,
+              });
+            }}
+            onOpenOperations={() => {
+              setPage("operations");
+              explorer.closeTrace();
+              updateConsoleUrl("operations");
+            }}
+            onOpenEvaluators={() => {
+              setPage("evaluators");
+              explorer.closeTrace();
+              updateConsoleUrl("evaluators");
+            }}
+            onOpenExperiments={() => {
+              setEvaluationTarget(null);
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
+            onOpenReport={(reportId) => {
+              setSelectedReportId(reportId);
+              setPage("reports");
+              explorer.closeTrace();
+              updateConsoleUrl("reports", { reportId });
+            }}
+            onOpenReports={() => {
+              setSelectedReportId(null);
+              setPage("reports");
+              explorer.closeTrace();
+              updateConsoleUrl("reports");
+            }}
+            onOpenDatasets={() => {
+              setDatasetTarget(null);
+              setPage("datasets");
+              explorer.closeTrace();
+              updateConsoleUrl("datasets");
+            }}
+            onOpenSettings={() => {
+              setSettingsOpen(true);
+            }}
+          />
+        ) : page === "issues" ? (
+          <IssuesPage
+            scope={runScope}
+            onChangeScope={(nextScope) => {
+              setRunScope(nextScope);
+              updateConsoleUrl("issues", {
+                runScope: nextScope,
+                ...(selectedIssueId !== null
+                  ? { issueId: selectedIssueId }
+                  : {}),
+                replace: true,
+              });
+            }}
+            selectedIssueId={selectedIssueId}
+            onSelectIssue={(issueId) => {
+              setSelectedIssueId(issueId);
+              updateConsoleUrl("issues", {
+                runScope,
+                ...(issueId !== null ? { issueId } : {}),
+              });
+            }}
+            canWrite={canManage(me.role)}
+            onInspectTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
+              void explorer.openTraceById(traceId);
+              updateConsoleUrl("issues", {
+                runScope,
+                ...(selectedIssueId !== null
+                  ? { issueId: selectedIssueId }
+                  : {}),
+                traceId,
+              });
+            }}
+            onOpenCandidates={() => {
+              setPage("candidates");
+              explorer.closeTrace();
+              updateConsoleUrl("candidates");
+            }}
+            onOpenDatasets={() => {
+              setDatasetTarget(null);
+              setPage("datasets");
+              explorer.closeTrace();
+              updateConsoleUrl("datasets");
+            }}
+            onOpenEvaluations={(selection) => {
+              setEvaluationTarget(selection ?? null);
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
+          />
+        ) : page === "reports" ? (
+          <ReportsPage
+            selectedReportId={selectedReportId}
+            onSelectReport={(reportId) => {
+              setSelectedReportId(reportId);
+              updateConsoleUrl("reports", {
+                ...(reportId !== null ? { reportId } : {}),
+              });
+            }}
+            canWrite={canManage(me.role)}
+            onInspectTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
+              void explorer.openTraceById(traceId);
+              updateConsoleUrl("reports", {
+                ...(selectedReportId !== null
+                  ? { reportId: selectedReportId }
+                  : {}),
+                traceId,
+              });
+            }}
+            onOpenIssue={(issueId) => {
+              setSelectedIssueId(issueId);
+              setPage("issues");
+              explorer.closeTrace();
+              updateConsoleUrl("issues", { runScope, issueId });
+            }}
+            onOpenExperiments={() => {
+              setEvaluationTarget(null);
+              setPage("experiments");
+              explorer.closeTrace();
+              updateConsoleUrl("experiments");
+            }}
+          />
+        ) : page === "replay" ? (
+          <ReplayPage
+            me={me}
+            seed={replaySeed}
+            configVersion={replayConfigVersion}
+            onClearSeed={() => setReplaySeed(null)}
+            onOpenSettings={() => {
+              setSettingsSection("replay");
+              setSettingsOpen(true);
+            }}
+            onInspectTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
+              void explorer.openTraceById(traceId);
+              updateConsoleUrl("replay", { traceId });
+            }}
+            onOpenPrompts={() => {
+              setPage("prompts");
+              explorer.closeTrace();
+              updateConsoleUrl("prompts");
+            }}
+          />
+        ) : page === "dashboards" ? (
           <DashboardPage
+            key={dashboardTarget.key}
             initialPromptVersion={initial.filters.promptVersion}
+            initialFilters={dashboardTarget.filters}
+            fixedWindow={dashboardTarget.fixedWindow}
             onDrilldown={(drilldown) => {
               setPage("traces");
               explorer.closeTrace();
               const filters = traceFiltersFromDrilldown(drilldown);
               explorer.replaceFilters(filters);
-              updateConsoleUrl("traces", filters);
+              updateConsoleUrl("traces", { filters });
             }}
           />
         ) : page === "operations" ? (
@@ -580,17 +988,16 @@ export function Console() {
             onOpenSession={(nextSessionId) => {
               setSessionId(nextSessionId);
               setPage("session");
-              updateConsoleUrl(
-                "session",
-                undefined,
-                undefined,
-                nextSessionId,
-              );
+              updateConsoleUrl("session", { sessionId: nextSessionId });
             }}
             onOpenTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
               setPage("traces");
               void explorer.openTraceById(traceId);
-              updateConsoleUrl("traces", explorer.filters, traceId);
+              updateConsoleUrl("traces", {
+                filters: explorer.filters,
+                traceId,
+              });
             }}
             onCloseSession={() => {
               setSessionId(null);
@@ -600,11 +1007,18 @@ export function Console() {
           />
         ) : page === "candidates" ? (
           <CandidatesPage
+            key={candidateTarget.key}
             canManage={canManage(me.role)}
+            initialFilter={candidateTarget.filter}
+            initialScope={candidateTarget.scope}
             onOpenTrace={(traceId) => {
-              setPage("traces");
+              setLastSelectedTraceId(traceId);
               void explorer.openTraceById(traceId);
-              updateConsoleUrl("traces", explorer.filters, traceId);
+              updateConsoleUrl("candidates", {
+                candidateFilter: candidateTarget.filter,
+                candidateScope: candidateTarget.scope,
+                traceId,
+              });
             }}
             onOpenDatasets={() => {
               setDatasetTarget(null);
@@ -644,7 +1058,7 @@ export function Console() {
               setPage("traces");
               explorer.closeTrace();
               explorer.replaceFilters(filters);
-              updateConsoleUrl("traces", filters);
+              updateConsoleUrl("traces", { filters });
             }}
           />
         ) : page === "evaluators" ? (
@@ -665,9 +1079,13 @@ export function Console() {
             initialRevisionId={evaluationTarget?.revisionId}
             initialPromptVersion={initial.filters.promptVersion}
             onOpenTrace={(traceId) => {
+              setLastSelectedTraceId(traceId);
               setPage("traces");
               void explorer.openTraceById(traceId);
-              updateConsoleUrl("traces", explorer.filters, traceId);
+              updateConsoleUrl("traces", {
+                filters: explorer.filters,
+                traceId,
+              });
             }}
             onOpenDatasetItem={(selection) => {
               setDatasetTarget(selection);
@@ -685,10 +1103,28 @@ export function Console() {
           <TraceListPage
             traces={explorer.traces}
             filters={explorer.filters}
-            setFilter={explorer.setFilter}
+            setFilter={(key, value) => {
+              const nextFilters = {
+                ...explorer.filters,
+                [key]: value,
+                ...(key === "timeRange" && value !== "custom"
+                  ? { startedAfter: undefined, startedBefore: undefined }
+                  : {}),
+              };
+              explorer.replaceFilters(nextFilters);
+              updateConsoleUrl("traces", {
+                filters: nextFilters,
+                replace: true,
+              });
+            }}
+            activeTraceId={explorer.selectedTraceId ?? lastSelectedTraceId}
             onOpenTrace={(trace) => {
+              setLastSelectedTraceId(trace.id);
               void explorer.openTrace(trace);
-              updateConsoleUrl("traces", explorer.filters, trace.id);
+              updateConsoleUrl("traces", {
+                filters: explorer.filters,
+                traceId: trace.id,
+              });
             }}
             loading={explorer.loading}
             loadingMore={explorer.loadingMore}
@@ -714,11 +1150,35 @@ export function Console() {
         )}
 
         <Sheet
-          open={page === "traces" && explorer.selectedTraceId !== null}
+          open={explorer.selectedTraceId !== null}
           onOpenChange={(open) => {
             if (!open) {
               explorer.closeTrace();
-              updateConsoleUrl("traces", explorer.filters);
+              if (page === "traces") {
+                updateConsoleUrl("traces", { filters: explorer.filters });
+              } else if (page === "overview") {
+                updateConsoleUrl("overview", { runScope });
+              } else if (page === "issues") {
+                updateConsoleUrl("issues", {
+                  runScope,
+                  ...(selectedIssueId !== null
+                    ? { issueId: selectedIssueId }
+                    : {}),
+                });
+              } else if (page === "reports") {
+                updateConsoleUrl("reports", {
+                  ...(selectedReportId !== null
+                    ? { reportId: selectedReportId }
+                    : {}),
+                });
+              } else if (page === "candidates") {
+                updateConsoleUrl("candidates", {
+                  candidateFilter: candidateTarget.filter,
+                  candidateScope: candidateTarget.scope,
+                });
+              } else {
+                updateConsoleUrl(page);
+              }
             }
           }}
         >
@@ -744,13 +1204,11 @@ export function Console() {
                   setSessionId(nextSessionId);
                   setPage("session");
                   explorer.closeTrace();
-                  updateConsoleUrl(
-                    "session",
-                    undefined,
-                    undefined,
-                    nextSessionId,
-                  );
+                  updateConsoleUrl("session", { sessionId: nextSessionId });
                 }}
+                onReplaySpan={(span) =>
+                  openReplayFromSpan(explorer.selectedTrace!, span)
+                }
                 error={explorer.loadError}
               />
             ) : (
@@ -759,9 +1217,39 @@ export function Console() {
                 focusTraceId={explorer.selectedTrace.id}
                 focusRunName={explorer.selectedTrace.runName}
                 canViewContent={me.canViewContent}
+                onReplaySpan={openReplayFromSpan}
                 onOpenTrace={(traceId) => {
+                  setLastSelectedTraceId(traceId);
                   void explorer.openTraceById(traceId);
-                  updateConsoleUrl("traces", explorer.filters, traceId);
+                  if (page === "overview") {
+                    updateConsoleUrl("overview", { runScope, traceId });
+                  } else if (page === "issues") {
+                    updateConsoleUrl("issues", {
+                      runScope,
+                      ...(selectedIssueId !== null
+                        ? { issueId: selectedIssueId }
+                        : {}),
+                      traceId,
+                    });
+                  } else if (page === "reports") {
+                    updateConsoleUrl("reports", {
+                      ...(selectedReportId !== null
+                        ? { reportId: selectedReportId }
+                        : {}),
+                      traceId,
+                    });
+                  } else if (page === "candidates") {
+                    updateConsoleUrl("candidates", {
+                      candidateFilter: candidateTarget.filter,
+                      candidateScope: candidateTarget.scope,
+                      traceId,
+                    });
+                  } else {
+                    updateConsoleUrl("traces", {
+                      filters: explorer.filters,
+                      traceId,
+                    });
+                  }
                 }}
               />
             )
@@ -771,6 +1259,9 @@ export function Console() {
           open={settingsOpen}
           onOpenChange={(open) => {
             setSettingsOpen(open);
+            if (!open && page === "replay") {
+              setReplayConfigVersion((version) => version + 1);
+            }
             if (
               !open &&
               new URLSearchParams(window.location.search).get("view") ===
@@ -790,6 +1281,10 @@ export function Console() {
             <SettingsPanel
               canManage={me.role === "admin"}
               projectId={projectId}
+              initialSection={settingsSection}
+              onReplayTargetsChange={() =>
+                setReplayConfigVersion((version) => version + 1)
+              }
             />
           </DialogContent>
         </Dialog>
@@ -941,12 +1436,26 @@ function readInitialConsoleState(): {
   settingsOpen: boolean;
   projectId: string;
   filters: TraceFilters;
+  runScope: RunScope;
+  candidateFilter: CandidateFilter;
+  candidateScope: CandidateScope;
   traceId?: string;
   sessionId?: string;
+  issueId?: string;
+  reportId?: string;
 } {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
+  const traceId = params.get("traceId");
+  const sessionId = params.get("sessionId");
+  const issueId = params.get("issueId");
+  const reportId = params.get("reportId");
   const page: ConsolePage =
+    view === "overview" ||
+    view === "issues" ||
+    view === "reports" ||
+    view === "replay" ||
+    view === "traces" ||
     view === "dashboards" ||
     view === "operations" ||
     view === "session" ||
@@ -962,37 +1471,75 @@ function readInitialConsoleState(): {
         : view
       : view === "settings"
         ? "operations"
-        : "traces";
+        : traceId !== null
+          ? "traces"
+          : sessionId !== null
+            ? "session"
+            : "overview";
   const startedAfter = params.get("startedAfter");
   const startedBefore = params.get("startedBefore");
+  const rawTimeRange = params.get("timeRange");
+  const timeRange =
+    startedAfter !== null
+      ? ("custom" as const)
+      : rawTimeRange === "7d" || rawTimeRange === "30d" || rawTimeRange === "24h"
+        ? rawTimeRange
+        : ("24h" as const);
+  const environment = params.get("environment") ?? "all";
+  const appName = params.get("appName") ?? "";
+  const serviceVersion = params.get("serviceVersion") ?? "";
+  const rawCandidateFilter = params.get("candidateFilter");
+  const candidateFilter: CandidateFilter =
+    rawCandidateFilter === "active" ||
+    rawCandidateFilter === "negative_feedback" ||
+    rawCandidateFilter === "review_open" ||
+    rawCandidateFilter === "runtime_failure" ||
+    rawCandidateFilter === "evaluation_failed" ||
+    rawCandidateFilter === "evaluation_blocked" ||
+    rawCandidateFilter === "dismissed"
+      ? rawCandidateFilter
+      : "active";
+  const runScope: RunScope = {
+    ...DEFAULT_RUN_SCOPE,
+    timeRange,
+    ...(startedAfter !== null ? { startedAfter } : {}),
+    ...(startedBefore !== null ? { startedBefore } : {}),
+    environment,
+    appName,
+    serviceVersion,
+  };
+  const candidateScope: CandidateScope = {
+    ...(startedAfter !== null ? { startedAfter } : {}),
+    ...(startedBefore !== null ? { startedBefore } : {}),
+    ...(environment !== "all" ? { environment } : {}),
+    ...(appName.trim() !== "" ? { appName } : {}),
+    ...(serviceVersion.trim() !== "" ? { serviceVersion } : {}),
+  };
   return {
     page,
     settingsOpen: view === "settings",
     projectId: params.get("projectId") ?? DEFAULT_PROJECT_ID,
-    ...(params.get("traceId") === null
-      ? {}
-      : { traceId: params.get("traceId") as string }),
-    ...(params.get("sessionId") === null
-      ? {}
-      : { sessionId: params.get("sessionId") as string }),
+    ...(traceId === null ? {} : { traceId }),
+    ...(sessionId === null ? {} : { sessionId }),
+    ...(issueId === null ? {} : { issueId }),
+    ...(reportId === null ? {} : { reportId }),
+    runScope,
+    candidateFilter,
+    candidateScope,
     filters: {
       ...DEFAULT_FILTERS,
+      timeRange,
       ...(startedAfter === null
         ? {}
         : {
-            timeRange: "custom" as const,
             startedAfter,
             startedBefore: startedBefore ?? undefined,
           }),
       ...(params.get("status") === null
         ? {}
         : { status: params.get("status") as TraceFilters["status"] }),
-      ...(params.get("environment") === null
-        ? {}
-        : { environment: params.get("environment") ?? "all" }),
-      ...(params.get("appName") === null
-        ? {}
-        : { appName: params.get("appName") ?? "" }),
+      environment,
+      appName,
       ...(params.get("taskType") === null
         ? {}
         : { taskType: params.get("taskType") ?? "" }),
@@ -1002,13 +1549,24 @@ function readInitialConsoleState(): {
       ...(params.get("promptVersion") === null
         ? {}
         : { promptVersion: params.get("promptVersion") ?? "" }),
-      ...(params.get("serviceVersion") === null
-        ? {}
-        : { serviceVersion: params.get("serviceVersion") ?? "" }),
+      serviceVersion,
       ...(params.get("hasErrors") === "true" ||
       params.get("hasErrors") === "false"
         ? { hasErrors: params.get("hasErrors") as "true" | "false" }
         : {}),
+      ...(params.get("reviewStatus") === "unreviewed" ||
+      params.get("reviewStatus") === "open" ||
+      params.get("reviewStatus") === "resolved" ||
+      params.get("reviewStatus") === "ignored"
+        ? {
+            reviewStatus: params.get(
+              "reviewStatus",
+            ) as TraceFilters["reviewStatus"],
+          }
+        : {}),
+      ...(params.get("search") === null
+        ? {}
+        : { search: params.get("search") ?? "" }),
     },
   };
 }
@@ -1038,9 +1596,17 @@ function canManage(role: "viewer" | "reviewer" | "admin"): boolean {
 
 function updateConsoleUrl(
   page: ConsolePage,
-  filters?: TraceFilters,
-  traceId?: string,
-  sessionId?: string,
+  options: {
+    filters?: TraceFilters;
+    runScope?: RunScope;
+    candidateFilter?: CandidateFilter;
+    candidateScope?: CandidateScope;
+    traceId?: string;
+    sessionId?: string;
+    issueId?: string;
+    reportId?: string;
+    replace?: boolean;
+  } = {},
 ): void {
   const currentProjectId = new URLSearchParams(window.location.search).get(
     "projectId",
@@ -1049,35 +1615,93 @@ function updateConsoleUrl(
   if (currentProjectId !== null) {
     params.set("projectId", currentProjectId);
   }
-  if (traceId !== undefined) {
-    params.set("traceId", traceId);
+  if (options.traceId !== undefined) {
+    params.set("traceId", options.traceId);
   }
-  if (sessionId !== undefined) {
-    params.set("sessionId", sessionId);
+  if (options.sessionId !== undefined) {
+    params.set("sessionId", options.sessionId);
   }
-  if (filters !== undefined) {
-    if (filters.startedAfter !== undefined) {
-      params.set("startedAfter", filters.startedAfter);
+  if (options.issueId !== undefined) {
+    params.set("issueId", options.issueId);
+  }
+  if (options.reportId !== undefined) {
+    params.set("reportId", options.reportId);
+  }
+  if (options.runScope !== undefined) {
+    if (options.runScope.startedAfter !== undefined) {
+      params.set("startedAfter", options.runScope.startedAfter);
+    } else if (options.runScope.timeRange !== "24h") {
+      params.set("timeRange", options.runScope.timeRange);
     }
-    if (filters.startedBefore !== undefined) {
-      params.set("startedBefore", filters.startedBefore);
+    if (options.runScope.startedBefore !== undefined) {
+      params.set("startedBefore", options.runScope.startedBefore);
     }
-    if (filters.status !== "all") {
-      params.set("status", filters.status);
+    if (options.runScope.environment !== "all") {
+      params.set("environment", options.runScope.environment);
     }
-    if (filters.environment !== "all") {
-      params.set("environment", filters.environment);
+    setText(params, "appName", options.runScope.appName);
+    setText(params, "serviceVersion", options.runScope.serviceVersion);
+  }
+  if (
+    options.candidateFilter !== undefined &&
+    options.candidateFilter !== "active"
+  ) {
+    params.set("candidateFilter", options.candidateFilter);
+  }
+  if (options.candidateScope !== undefined) {
+    if (options.candidateScope.startedAfter !== undefined) {
+      params.set("startedAfter", options.candidateScope.startedAfter);
     }
-    setText(params, "appName", filters.appName);
-    setText(params, "taskType", filters.taskType);
-    setText(params, "model", filters.model);
-    setText(params, "promptVersion", filters.promptVersion);
-    setText(params, "serviceVersion", filters.serviceVersion);
-    if (filters.hasErrors !== "all") {
-      params.set("hasErrors", filters.hasErrors);
+    if (options.candidateScope.startedBefore !== undefined) {
+      params.set("startedBefore", options.candidateScope.startedBefore);
+    }
+    if (
+      options.candidateScope.environment !== undefined &&
+      options.candidateScope.environment !== "all"
+    ) {
+      params.set("environment", options.candidateScope.environment);
+    }
+    if (options.candidateScope.appName !== undefined) {
+      setText(params, "appName", options.candidateScope.appName);
+    }
+    if (options.candidateScope.serviceVersion !== undefined) {
+      setText(params, "serviceVersion", options.candidateScope.serviceVersion);
     }
   }
-  window.history.pushState({}, "", `/console?${params.toString()}`);
+  if (options.filters !== undefined) {
+    if (options.filters.startedAfter !== undefined) {
+      params.set("startedAfter", options.filters.startedAfter);
+    } else if (options.filters.timeRange !== "24h") {
+      params.set("timeRange", options.filters.timeRange);
+    }
+    if (options.filters.startedBefore !== undefined) {
+      params.set("startedBefore", options.filters.startedBefore);
+    }
+    if (options.filters.status !== "all") {
+      params.set("status", options.filters.status);
+    }
+    if (options.filters.environment !== "all") {
+      params.set("environment", options.filters.environment);
+    }
+    setText(params, "appName", options.filters.appName);
+    setText(params, "taskType", options.filters.taskType);
+    setText(params, "model", options.filters.model);
+    setText(params, "promptVersion", options.filters.promptVersion);
+    setText(params, "serviceVersion", options.filters.serviceVersion);
+    setText(params, "search", options.filters.search);
+    if (options.filters.hasErrors !== "all") {
+      params.set("hasErrors", options.filters.hasErrors);
+    }
+    if (options.filters.reviewStatus !== "all") {
+      params.set("reviewStatus", options.filters.reviewStatus);
+    }
+  }
+  const nextUrl = `/console?${params.toString()}`;
+  if (options.replace) {
+    window.history.replaceState({}, "", nextUrl);
+  } else {
+    window.history.pushState({}, "", nextUrl);
+  }
 }
 
 function setText(

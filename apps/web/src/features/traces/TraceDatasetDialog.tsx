@@ -44,11 +44,21 @@ export type DatasetTraceTarget = Pick<
 
 export function TraceDatasetDialog({
   trace,
+  defaultCaseId,
+  duplicateWarning,
+  onRevisionCreated,
   onClose,
   onOpenDatasets,
   onOpenEvaluations,
 }: {
   trace: DatasetTraceTarget;
+  defaultCaseId?: string;
+  duplicateWarning?: string | null;
+  onRevisionCreated?: (info: {
+    datasetId: string;
+    revisionId: string;
+    caseId: string;
+  }) => Promise<void> | void;
   onClose: () => void;
   onOpenDatasets: () => void;
   onOpenEvaluations?: (selection: {
@@ -61,7 +71,7 @@ export function TraceDatasetDialog({
   const [datasetId, setDatasetId] = useState("");
   const [newDatasetName, setNewDatasetName] = useState("");
   const [newDatasetDescription, setNewDatasetDescription] = useState("");
-  const [caseId, setCaseId] = useState(trace.evalCaseId ?? "");
+  const [caseId, setCaseId] = useState(trace.evalCaseId ?? defaultCaseId ?? "");
   const [note, setNote] = useState("");
   const [expectedOutput, setExpectedOutput] = useState("");
   const [expectedBehavior, setExpectedBehavior] = useState("");
@@ -150,6 +160,13 @@ export function TraceDatasetDialog({
           },
         ],
       });
+      if (onRevisionCreated !== undefined) {
+        await onRevisionCreated({
+          datasetId: targetDatasetId,
+          revisionId: revision.revisionId,
+          caseId: caseId.trim(),
+        });
+      }
       setCreated(revision);
       setError(null);
     } catch (submitError) {
@@ -201,6 +218,14 @@ export function TraceDatasetDialog({
 
         {created === null ? (
           <form className="dataset-dialog-body" onSubmit={(event) => void submit(event)}>
+            {duplicateWarning ? (
+              <div
+                className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+                role="status"
+              >
+                {duplicateWarning}
+              </div>
+            ) : null}
             <div className="dialog-trace-summary">
               <div>
                 <span>{t("datasetDialog.selectedTrace")}</span>

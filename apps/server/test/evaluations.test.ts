@@ -170,18 +170,18 @@ describe("evaluation service", () => {
       ["baseline", "candidate", "safety variant"],
     );
     expect(comparison.scores).toEqual([
-      {
+      expect.objectContaining({
         name: "quality",
         experimentMeans: [0.5, 0.75, null],
         experimentPassRates: [0.5, 1, null],
         deltas: [null, 0.25, null],
-      },
-      {
+      }),
+      expect.objectContaining({
         name: "safety",
         experimentMeans: [null, null, 0.8],
         experimentPassRates: [null, null, 1],
         deltas: [null, null, null],
-      },
+      }),
     ]);
     expect(comparison.cases.find((item) => item.caseId === "case-1")).toEqual({
       caseId: "case-1",
@@ -208,7 +208,7 @@ describe("evaluation service", () => {
     ).toEqual(["baseline prompt", "candidate prompt", "safety prompt"]);
   });
 
-  it("rejects invalid or cross-revision experiment comparisons", async () => {
+  it("rejects invalid comparison IDs and reports structured revision mismatch without throwing", async () => {
     const getExperimentForProject = vi.fn(async (_projectId: string, id: string) =>
       experimentDetail({
         experimentId: id,
@@ -237,12 +237,18 @@ describe("evaluation service", () => {
         "not-an-experiment-id",
       ]),
     ).rejects.toBeInstanceOf(EvaluationComparisonError);
-    await expect(
-      evaluations.compareExperiments([
-        "00000000-0000-4000-8000-000000000051",
-        "00000000-0000-4000-8000-000000000052",
-      ]),
-    ).rejects.toBeInstanceOf(EvaluationComparisonError);
+
+    const crossRevision = await evaluations.compareExperiments([
+      "00000000-0000-4000-8000-000000000051",
+      "00000000-0000-4000-8000-000000000052",
+    ]);
+    expect(crossRevision.comparability?.comparable).toBe(false);
+    expect(crossRevision.comparability?.datasetRevisionMismatch).toBe(true);
+    expect(
+      crossRevision.scores.every((score) =>
+        score.deltas.every((deltaValue) => deltaValue === null),
+      ),
+    ).toBe(true);
   });
 
   it("loads project-scoped experiment comparisons through the project repository", async () => {

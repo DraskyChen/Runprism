@@ -16,6 +16,28 @@ export async function fetchCandidates(
   if (query.search !== undefined && query.search.trim() !== "") {
     params.set("search", query.search.trim());
   }
+  if (query.startedAfter !== undefined && query.startedAfter.trim() !== "") {
+    params.set("startedAfter", query.startedAfter.trim());
+  }
+  if (query.startedBefore !== undefined && query.startedBefore.trim() !== "") {
+    params.set("startedBefore", query.startedBefore.trim());
+  }
+  if (
+    query.environment !== undefined &&
+    query.environment.trim() !== "" &&
+    query.environment !== "all"
+  ) {
+    params.set("environment", query.environment.trim());
+  }
+  if (query.appName !== undefined && query.appName.trim() !== "") {
+    params.set("appName", query.appName.trim());
+  }
+  if (
+    query.serviceVersion !== undefined &&
+    query.serviceVersion.trim() !== ""
+  ) {
+    params.set("serviceVersion", query.serviceVersion.trim());
+  }
   if (query.cursor !== undefined) {
     params.set("cursor", query.cursor);
   }

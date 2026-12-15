@@ -26,9 +26,11 @@ export function createPostgresCandidateRepository(
 ): CandidateRepository {
   return {
     async list(query): Promise<CandidateRepositoryPage> {
+      const scope = buildCandidateScopeClause(query);
+      const cte = candidateRowsCte(scope.whereSql);
       const [countsResult, pageResult] = await Promise.all([
         pool.query<CandidateCountsRow>(
-          `${CANDIDATE_ROWS_CTE}
+          `${cte}
            select
              count(*) filter (
                where ${ACTIVE_CANDIDATE_CONDITION}
@@ -57,9 +59,9 @@ export function createPostgresCandidateRepository(
                where dismissed_at is not null
              )::integer as dismissed
            from candidate_rows`,
-          [query.projectId, query.startedAfter],
+          scope.values,
         ),
-        candidatePage(pool, query),
+        candidatePage(pool, query, scope, cte),
       ]);
       const hasNextPage = pageResult.rows.length > query.limit;
       const rows = pageResult.rows.slice(0, query.limit);
@@ -120,7 +122,35 @@ const ACTIVE_CANDIDATE_CONDITION = `
   and cardinality(reasons) > 0
 `;
 
-const CANDIDATE_ROWS_CTE = `with negative_feedback as (
+function buildCandidateScopeClause(
+  query: Parameters<CandidateRepository["list"]>[0],
+): { whereSql: string; values: unknown[] } {
+  const conditions = ["t.project_id = $1", "t.start_time >= $2"];
+  const values: unknown[] = [query.projectId, query.startedAfter];
+  if (query.startedBefore !== undefined) {
+    values.push(query.startedBefore);
+    conditions.push(`t.start_time < $${values.length}`);
+  }
+  if (query.environment !== undefined) {
+    values.push(query.environment);
+    conditions.push(`t.environment = $${values.length}`);
+  }
+  if (query.appName !== undefined) {
+    values.push(query.appName);
+    conditions.push(`t.app_name = $${values.length}`);
+  }
+  if (query.serviceVersion !== undefined) {
+    values.push(query.serviceVersion);
+    conditions.push(`t.service_version = $${values.length}`);
+  }
+  return {
+    whereSql: conditions.join(" and "),
+    values,
+  };
+}
+
+function candidateRowsCte(whereSql: string): string {
+  return `with negative_feedback as (
   select trace_id, array_agg(distinct type order by type) as feedback_types
   from feedback
   where type in ('thumbs_down', 'retry', 'abandon')
@@ -209,14 +239,17 @@ candidate_rows as (
   left join root_content rc on rc.trace_id = t.trace_id
   left join trace_candidate_dismissals d
     on d.trace_id = t.trace_id and d.project_id = t.project_id
-  where t.project_id = $1 and t.start_time >= $2
+  where ${whereSql}
 )`;
+}
 
 async function candidatePage(
   pool: Pool,
   query: Parameters<CandidateRepository["list"]>[0],
+  scope: { whereSql: string; values: unknown[] },
+  cte: string,
 ): Promise<{ rows: CandidateRow[]; total: number }> {
-  const values: unknown[] = [query.projectId, query.startedAfter];
+  const values: unknown[] = [...scope.values];
   const conditions: string[] = [];
   if (query.filter === "dismissed") {
     conditions.push("dismissed_at is not null");
@@ -250,7 +283,7 @@ async function candidatePage(
   values.push(query.limit + 1);
   const [page, total] = await Promise.all([
     pool.query<CandidateRow>(
-      `${CANDIDATE_ROWS_CTE}
+      `${cte}
        select *
        from candidate_rows
        where ${conditions.join(" and ")}
@@ -259,7 +292,7 @@ async function candidatePage(
       values,
     ),
     pool.query<{ total: number }>(
-      `${CANDIDATE_ROWS_CTE}
+      `${cte}
        select count(*)::integer as total
        from candidate_rows
        where ${filteredWhere}`,

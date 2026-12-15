@@ -2,13 +2,16 @@
 
 import { appendFile } from "node:fs/promises";
 
-import {
-  evaluateExperimentGate,
-  renderGateMarkdown,
-  type ExperimentComparisonData,
-} from "./gate.js";
+const VERSION = "0.2.0";
 
-const VERSION = "0.1.0";
+interface PersistedReleaseReport {
+  reportId: string;
+  projectId: string;
+  title: string;
+  verdict: "passed" | "needs_review" | "blocked";
+  enforcementMode: "observe" | "enforce";
+  sharePath: string;
+}
 
 async function main(argv: string[]): Promise<number> {
   if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) {
@@ -24,10 +27,11 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const options = parseOptions(argv.slice(2));
-  const baseUrl =
+  const baseUrl = (
     options.apiUrl ??
     process.env.RUNPRISM_API_URL ??
-    "http://127.0.0.1:4318";
+    "http://127.0.0.1:4318"
+  ).replace(/\/+$/, "");
   const token =
     options.token ??
     process.env.RUNPRISM_API_TOKEN ??
@@ -37,53 +41,61 @@ async function main(argv: string[]): Promise<number> {
       "A Project API Token is required via --token or RUNPRISM_API_TOKEN",
     );
   }
-  const baselineExperiment = requiredOption(
-    options.baselineExperiment ?? process.env.RUNPRISM_BASELINE_EXPERIMENT,
-    "--baseline-experiment",
-  );
+  const baselineExperiment =
+    options.baselineExperiment ?? process.env.RUNPRISM_BASELINE_EXPERIMENT ?? null;
   const candidateExperiment = requiredOption(
     options.experiment ??
       process.env.RUNPRISM_CANDIDATE_EXPERIMENT ??
       process.env.RUNPRISM_EXPERIMENT_ID,
     "--experiment",
   );
-  const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/api/v1/ci/experiments/compare`, {
+  const enforcementMode: "observe" | "enforce" =
+    options.mode === "enforce" || options.failOnRegression === "true"
+      ? "enforce"
+      : options.mode === "observe"
+        ? "observe"
+        : "observe";
+
+  const createResponse = await fetch(`${baseUrl}/api/v1/ci/reports`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      experimentIds: [baselineExperiment, candidateExperiment],
+      ...(options.title !== undefined ? { title: options.title } : {}),
+      baselineExperimentId: baselineExperiment,
+      candidateExperimentId: candidateExperiment,
+      ...(options.commit ?? process.env.GITHUB_SHA
+        ? { gitCommit: options.commit ?? process.env.GITHUB_SHA }
+        : {}),
+      ...(options.prUrl ? { pullRequestUrl: options.prUrl } : {}),
+      policy: {
+        maxScoreDrop: numberOption(options.maxScoreDrop, 0.05),
+        maxPassRateDrop: numberOption(options.maxPassRateDrop, 0.05),
+        maxRegressions: integerOption(options.maxRegressions, 0),
+        minCoverage: numberOption(options.minCoverage, 1.0),
+        criticalCaseIds: csvOption(options.criticalCases),
+        requiredEvaluators: csvOption(options.requiredEvaluators),
+        enforcementMode,
+      },
     }),
   });
-  const comparison = await readJson<ExperimentComparisonData>(
-    response,
-    "compare experiments",
+  const report = await readJson<PersistedReleaseReport>(
+    createResponse,
+    "create release report",
   );
-  const report = evaluateExperimentGate(
-    comparison,
-    baselineExperiment,
-    candidateExperiment,
+
+  const markdownResponse = await fetch(
+    `${baseUrl}/api/v1/ci/reports/${encodeURIComponent(report.reportId)}/markdown?baseUrl=${encodeURIComponent(baseUrl)}`,
     {
-      maxScoreDrop: numberOption(options.maxScoreDrop, 0.05),
-      maxPassRateDrop: numberOption(options.maxPassRateDrop, 0.05),
-      maxRegressions: integerOption(options.maxRegressions, 0),
+      headers: {
+        authorization: `Bearer ${token}`,
+      },
     },
   );
-  const baselineName =
-    comparison.experiments.find(
-      (experiment) => experiment.experimentId === baselineExperiment,
-    )?.name ?? baselineExperiment;
-  const candidateName =
-    comparison.experiments.find(
-      (experiment) => experiment.experimentId === candidateExperiment,
-    )?.name ?? candidateExperiment;
-  const markdown = renderGateMarkdown(report, {
-    baselineName,
-    candidateName,
-    baseUrl,
-  });
+  const markdown = await readText(markdownResponse, "render release report markdown");
+
   const output =
     options.format === "json"
       ? `${JSON.stringify(report, null, 2)}\n`
@@ -96,7 +108,10 @@ async function main(argv: string[]): Promise<number> {
   if (options.output !== undefined) {
     await appendFile(options.output, output, "utf8");
   }
-  return report.passed ? 0 : 1;
+  if (enforcementMode === "observe") {
+    return 0;
+  }
+  return report.verdict === "passed" ? 0 : 1;
 }
 
 function parseOptions(args: string[]): Record<string, string> {
@@ -149,6 +164,16 @@ function integerOption(value: string | undefined, fallback: number): number {
   return parsed;
 }
 
+function csvOption(value: string | undefined): string[] {
+  if (value === undefined || value.trim() === "") {
+    return [];
+  }
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+}
+
 async function readJson<T>(response: Response, operation: string): Promise<T> {
   if (!response.ok) {
     const body = await response.text();
@@ -159,25 +184,45 @@ async function readJson<T>(response: Response, operation: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function readText(response: Response, operation: string): Promise<string> {
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(
+      `Unable to ${operation} (${response.status})${body === "" ? "" : `: ${body.slice(0, 500)}`}`,
+    );
+  }
+  return response.text();
+}
+
 function helpText(): string {
   return `Runprism CLI ${VERSION}
 
 Usage:
-  runprism eval run --baseline-experiment <id> --experiment <id> [options]
+  runprism eval run --experiment <id> [--baseline-experiment <id>] [options]
 
 Options:
-  --api-url <url>            Control-plane URL (default: RUNPRISM_API_URL)
-  --token <token>            Project API Token (default: RUNPRISM_API_TOKEN)
-  --max-score-drop <number>  Allowed mean-score drop (default: 0.05)
-  --max-pass-rate-drop <n>   Allowed pass-rate drop (default: 0.05)
-  --max-regressions <count>  Allowed pass-to-fail cases (default: 0)
-  --fail-on-regression       Fail when any threshold is exceeded (default behavior)
-  --format <markdown|json>   Output format (default: markdown)
-  --output <path>            Append output to a file
-  -h, --help                 Show help
-  -v, --version              Show version
+  --api-url <url>                Control-plane URL (default: RUNPRISM_API_URL)
+  --token <token>                Project API Token (default: RUNPRISM_API_TOKEN)
+  --baseline-experiment <id>     Baseline experiment UUID (optional for initial run)
+  --experiment <id>              Candidate experiment UUID (required)
+  --mode <observe|enforce>       Gate enforcement mode (default: observe)
+  --fail-on-regression           Shorthand for --mode enforce
+  --max-score-drop <number>      Allowed mean-score drop (default: 0.05)
+  --max-pass-rate-drop <number>  Allowed pass-rate drop (default: 0.05)
+  --max-regressions <count>      Allowed pass-to-fail pairs (default: 0)
+  --min-coverage <number>        Minimum comparable coverage ratio 0..1 (default: 1.0)
+  --critical-cases <csv>         Comma-separated critical case IDs
+  --required-evaluators <csv>    Comma-separated required evaluator names
+  --title <text>                 Custom release report title
+  --commit <sha>                 Git commit SHA (default: GITHUB_SHA)
+  --pr-url <url>                 Pull request URL
+  --format <markdown|json>       Output format (default: markdown)
+  --output <path>                Append output to a file
+  -h, --help                     Show help
+  -v, --version                  Show version
 
-The command exits 0 when the gate passes, 1 when it fails, and 2 on invalid usage.
+In observe mode, exits 0 and prints the immutable Release Report verdict & link.
+In enforce mode, exits 0 ONLY when verdict is Passed (1 for Blocked / Needs review).
 It never prints dataset inputs, expected outputs, or model outputs.
 `;
 }

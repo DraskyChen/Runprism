@@ -5,6 +5,7 @@ import type {
 } from "@runprism/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { computeAlignedTimeWindow } from "../../shared/console-url.js";
 import { HttpError } from "../../shared/http.js";
 import {
   fetchMetricsBreakdown,
@@ -17,6 +18,7 @@ import {
 
 export function useDashboard(
   initialFilters: Partial<DashboardFilters> = {},
+  fixedWindow?: { startedAfter?: string; startedBefore?: string },
 ) {
   const [filters, setFilters] =
     useState<DashboardFilters>({
@@ -29,22 +31,40 @@ export function useDashboard(
     useState<MetricsBreakdownResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [customWindow, setCustomWindow] = useState<{
+    startedAfter?: string;
+    startedBefore?: string;
+  }>(fixedWindow ?? {});
   const generation = useRef(0);
 
   const load = useCallback(
-    async (activeFilters: DashboardFilters, activeDimension: MetricsDimension) => {
+    async (
+      activeFilters: DashboardFilters,
+      activeDimension: MetricsDimension,
+      activeWindow: { startedAfter?: string; startedBefore?: string },
+    ) => {
       const request = ++generation.current;
-      const startedAfter = new Date(
-        Date.now() - rangeMilliseconds(activeFilters.timeRange),
-      ).toISOString();
+      const window =
+        activeWindow.startedAfter !== undefined &&
+        activeWindow.startedBefore !== undefined
+          ? {
+              startedAfter: activeWindow.startedAfter,
+              startedBefore: activeWindow.startedBefore,
+            }
+          : computeAlignedTimeWindow(activeFilters.timeRange);
       setLoading(true);
       try {
         const [nextOverview, nextBreakdown] = await Promise.all([
-          fetchMetricsOverview(activeFilters, startedAfter),
+          fetchMetricsOverview(
+            activeFilters,
+            window.startedAfter,
+            window.startedBefore,
+          ),
           fetchMetricsBreakdown(
             activeFilters,
-            startedAfter,
+            window.startedAfter,
             activeDimension,
+            window.startedBefore,
           ),
         ]);
         if (request !== generation.current) {
@@ -74,11 +94,11 @@ export function useDashboard(
 
   useEffect(() => {
     const timeout = window.setTimeout(
-      () => void load(filters, dimension),
+      () => void load(filters, dimension, customWindow),
       hasTextFilter(filters) ? 250 : 0,
     );
     return () => window.clearTimeout(timeout);
-  }, [dimension, filters, load]);
+  }, [customWindow, dimension, filters, load]);
 
   return {
     filters,
@@ -86,6 +106,9 @@ export function useDashboard(
       key: Key,
       value: DashboardFilters[Key],
     ) {
+      if (key === "timeRange") {
+        setCustomWindow({});
+      }
       setFilters((current) => ({ ...current, [key]: value }));
     },
     dimension,
@@ -94,7 +117,7 @@ export function useDashboard(
     breakdown,
     loading,
     error,
-    refresh: () => load(filters, dimension),
+    refresh: () => load(filters, dimension, customWindow),
   };
 }
 
@@ -106,12 +129,4 @@ function hasTextFilter(filters: DashboardFilters): boolean {
     filters.promptVersion,
     filters.serviceVersion,
   ].some((value) => value.trim() !== "");
-}
-
-function rangeMilliseconds(range: DashboardFilters["timeRange"]): number {
-  return range === "24h"
-    ? 24 * 60 * 60 * 1000
-    : range === "7d"
-      ? 7 * 24 * 60 * 60 * 1000
-      : 30 * 24 * 60 * 60 * 1000;
 }

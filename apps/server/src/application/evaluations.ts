@@ -606,14 +606,10 @@ function buildExperimentComparison(
   }
   const details = experiments as ExperimentDetail[];
   const revisionId = details[0]?.datasetRevisionId;
-  if (
+  const datasetRevisionMismatch =
     revisionId === undefined ||
-    details.some((experiment) => experiment.datasetRevisionId !== revisionId)
-  ) {
-    throw new EvaluationComparisonError(
-      "Experiments must use the same dataset revision",
-    );
-  }
+    details.some((experiment) => experiment.datasetRevisionId !== revisionId);
+
   const evaluatorNames = [
     ...new Set(
       details.flatMap((experiment) =>
@@ -621,33 +617,82 @@ function buildExperimentComparison(
       ),
     ),
   ].sort();
+
+  const evaluatorVersionMismatches: Array<{
+    evaluatorName: string;
+    versionsByExperiment: Array<{
+      experimentId: string;
+      evaluatorVersionId: string | null;
+      evaluatorVersion: number | null;
+    }>;
+  }> = [];
+
   const scoreComparisons = evaluatorNames.map((name) => {
-    const experimentMeans = details.map((experiment) => {
-      const evaluation = experiment.evaluations.find(
+    const evaluationsByExp = details.map((experiment) =>
+      experiment.evaluations.find(
         (candidate) => candidate.evaluatorName === name,
-      );
-      return roundScoreMetric(evaluation?.averageScore ?? null);
-    });
-    const experimentPassRates = details.map((experiment) => {
-      const evaluation = experiment.evaluations.find(
-        (candidate) => candidate.evaluatorName === name,
-      );
-      return evaluation === undefined || evaluation.scoredCases === 0
+      ),
+    );
+    const evaluatorVersionIds = evaluationsByExp.map(
+      (evaluation) => evaluation?.evaluatorVersionId ?? null,
+    );
+    const evaluatorVersions = evaluationsByExp.map(
+      (evaluation) => evaluation?.evaluatorVersion ?? null,
+    );
+
+    const distinctVersions = new Set(
+      evaluationsByExp
+        .filter((ev) => ev !== undefined)
+        .map((ev) => `${ev.evaluatorVersionId ?? ""}:${ev.evaluatorVersion}`),
+    );
+    const hasVersionMismatch = distinctVersions.size > 1;
+    if (hasVersionMismatch) {
+      evaluatorVersionMismatches.push({
+        evaluatorName: name,
+        versionsByExperiment: details.map((experiment, idx) => ({
+          experimentId: experiment.experimentId,
+          evaluatorVersionId: evaluatorVersionIds[idx] ?? null,
+          evaluatorVersion: evaluatorVersions[idx] ?? null,
+        })),
+      });
+    }
+
+    const experimentMeans = evaluationsByExp.map((evaluation) =>
+      roundScoreMetric(evaluation?.averageScore ?? null),
+    );
+    const experimentPassRates = evaluationsByExp.map((evaluation) =>
+      evaluation === undefined || evaluation.scoredCases === 0
         ? null
-        : roundScoreMetric(evaluation.passedCases / evaluation.scoredCases);
-    });
+        : roundScoreMetric(evaluation.passedCases / evaluation.scoredCases),
+    );
     const baseline = experimentMeans[0] ?? null;
+    const allowDelta = !datasetRevisionMismatch && !hasVersionMismatch;
     return {
       name,
+      evaluatorVersionIds,
+      evaluatorVersions,
       experimentMeans,
       experimentPassRates,
       deltas: experimentMeans.map((mean, meanIndex) =>
-        meanIndex === 0 || mean === null || baseline === null
+        !allowDelta || meanIndex === 0 || mean === null || baseline === null
           ? null
           : roundScoreMetric(mean - baseline),
       ),
     };
   });
+
+  const comparabilityReasons: string[] = [];
+  if (datasetRevisionMismatch) {
+    comparabilityReasons.push(
+      "Experiments use different dataset revisions; cross-revision deltas are suppressed.",
+    );
+  }
+  for (const mismatch of evaluatorVersionMismatches) {
+    comparabilityReasons.push(
+      `Evaluator "${mismatch.evaluatorName}" has different versions across experiments.`,
+    );
+  }
+
   const caseIds = [
     ...new Set(
       details.flatMap((experiment) =>
@@ -657,6 +702,7 @@ function buildExperimentComparison(
       ),
     ),
   ].sort();
+
   return {
     experiments: details.map(
       ({
@@ -679,6 +725,8 @@ function buildExperimentComparison(
             : [
                 {
                   experimentId: experiment.experimentId,
+                  evaluatorVersionId: evaluation.evaluatorVersionId ?? null,
+                  evaluatorVersion: evaluation.evaluatorVersion,
                   evaluatorName: evaluation.evaluatorName,
                   traceId: result.candidateTraceId,
                   status: result.status,
@@ -691,6 +739,13 @@ function buildExperimentComparison(
       ),
     })),
     promptSnapshots: details.map((experiment) => experiment.promptSnapshot),
+    comparability: {
+      comparable:
+        !datasetRevisionMismatch && evaluatorVersionMismatches.length === 0,
+      datasetRevisionMismatch,
+      evaluatorVersionMismatches,
+      reasons: comparabilityReasons,
+    },
   };
 }
 

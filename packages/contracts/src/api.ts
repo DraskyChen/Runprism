@@ -290,12 +290,19 @@ export type TraceCandidateFilter =
 export interface TraceCandidateListQuery {
   filter?: TraceCandidateFilter;
   search?: string;
+  startedAfter?: string;
+  startedBefore?: string;
+  environment?: string;
+  appName?: string;
+  serviceVersion?: string;
   cursor?: string;
   limit?: number;
 }
 
 export interface TraceCandidateListResponse {
   windowHours: number;
+  startedAfter?: string;
+  startedBefore?: string | null;
   generatedAt: string;
   counts: TraceCandidateCounts;
   total: number;
@@ -531,10 +538,26 @@ export interface MetricsScope {
   dataThrough: string | null;
 }
 
+export interface MetricsEvaluatorQuality {
+  evaluatorVersionId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  evaluatedTraceCount: number;
+  scoredCount: number;
+  passedCount: number;
+  failedCount: number;
+  unscorableCount: number;
+  passRate: number | null;
+  averageScore: number | null;
+  sampleCoverage: number | null;
+}
+
 export interface MetricsOverviewResponse {
   scope: MetricsScope;
   summary: MetricsSummary;
   series: MetricsPoint[];
+  unpricedLlmCallCount?: number;
+  evaluatorQuality?: MetricsEvaluatorQuality[];
 }
 
 export interface MetricsBreakdownQuery extends MetricsQuery {
@@ -1007,6 +1030,7 @@ export interface EvaluationSummary {
   datasetName: string;
   datasetRevisionId: string;
   datasetRevision: number;
+  evaluatorVersionId?: string;
   evaluatorName: string;
   evaluatorVersion: number;
   evaluatorKind: EvaluatorDefinition["kind"];
@@ -1172,6 +1196,8 @@ export interface PromptSnapshotSummary {
 
 export interface ExperimentScoreComparison {
   name: string;
+  evaluatorVersionIds?: Array<string | null>;
+  evaluatorVersions?: Array<number | null>;
   experimentMeans: Array<number | null>;
   experimentPassRates: Array<number | null>;
   deltas: Array<number | null>;
@@ -1179,6 +1205,8 @@ export interface ExperimentScoreComparison {
 
 export interface ExperimentCaseComparisonResult {
   experimentId: string;
+  evaluatorVersionId?: string | null;
+  evaluatorVersion?: number | null;
   evaluatorName: string;
   traceId: string | null;
   status: EvaluationCaseStatus;
@@ -1192,11 +1220,28 @@ export interface ExperimentCaseComparison {
   results: ExperimentCaseComparisonResult[];
 }
 
+export interface ExperimentEvaluatorVersionMismatch {
+  evaluatorName: string;
+  versionsByExperiment: Array<{
+    experimentId: string;
+    evaluatorVersionId: string | null;
+    evaluatorVersion: number | null;
+  }>;
+}
+
+export interface ExperimentComparisonComparability {
+  comparable: boolean;
+  datasetRevisionMismatch: boolean;
+  evaluatorVersionMismatches: ExperimentEvaluatorVersionMismatch[];
+  reasons: string[];
+}
+
 export interface ExperimentComparison {
   experiments: ExperimentSummary[];
   scores: ExperimentScoreComparison[];
   cases: ExperimentCaseComparison[];
   promptSnapshots: Array<PromptSnapshotSummary | null>;
+  comparability?: ExperimentComparisonComparability;
 }
 
 export interface EvaluationComparisonCase {
@@ -1307,6 +1352,286 @@ export interface AlertOverview {
   rules: AlertRule[];
   notification: AlertNotificationConfig;
   events: AlertEvent[];
+}
+
+export type IssueSignalSource =
+  | "runtime_failure"
+  | "evaluation_failed"
+  | "negative_feedback"
+  | "review_open"
+  | "manual";
+
+export type IssueStatus =
+  | "new"
+  | "investigating"
+  | "awaiting_verification"
+  | "verified"
+  | "reopened"
+  | "ignored";
+
+export type IssueStatusFilter = "open" | "all" | IssueStatus;
+
+export type IssueEventType =
+  | "created"
+  | "status_changed"
+  | "critical_toggled"
+  | "trace_linked"
+  | "trace_removed"
+  | "case_linked"
+  | "reopened"
+  | "suspected_recurrence"
+  | "note";
+
+export interface IssueStatusCounts {
+  open: number;
+  new: number;
+  investigating: number;
+  awaitingVerification: number;
+  verified: number;
+  reopened: number;
+  ignored: number;
+  all: number;
+}
+
+export interface IssueSummary {
+  issueId: string;
+  fingerprint: string;
+  ruleVersion: string;
+  signalSource: IssueSignalSource;
+  environment: string | null;
+  appName: string | null;
+  operationName: string;
+  errorType: string;
+  errorTemplate: string;
+  title: string;
+  status: IssueStatus;
+  isCritical: boolean;
+  suspectedRecurrence: boolean;
+  fixedServiceVersion: string | null;
+  verifiedAt: string | null;
+  verifiedReportUrl: string | null;
+  ignoredReason: string | null;
+  affectedRunCount: number;
+  failedRunCount: number;
+  recoveredRunCount: number;
+  affectedSessionCount: number;
+  serviceVersions: string[];
+  linkedCaseCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sampleTraceId: string | null;
+  updatedAt: string;
+}
+
+export interface IssueListQuery {
+  status?: IssueStatusFilter;
+  environment?: Environment;
+  appName?: string;
+  serviceVersion?: string;
+  signalSource?: IssueSignalSource;
+  startedAfter?: string;
+  startedBefore?: string;
+  search?: string;
+  limit?: number;
+}
+
+export interface IssueListResponse {
+  items: IssueSummary[];
+  counts: IssueStatusCounts;
+  total: number;
+  startedAfter?: string | null;
+  startedBefore?: string | null;
+}
+
+export interface IssueVersionBucket {
+  serviceVersion: string;
+  affectedRunCount: number;
+  failedRunCount: number;
+  recoveredRunCount: number;
+  lastSeenAt: string;
+}
+
+export interface IssueTrendPoint {
+  bucketStart: string;
+  failedRunCount: number;
+  recoveredRunCount: number;
+}
+
+export interface IssueTraceSample {
+  traceId: string;
+  runName: string;
+  appName: string | null;
+  environment: string | null;
+  serviceVersion: string | null;
+  promptVersion: string | null;
+  evalCaseId: string | null;
+  sessionId: string | null;
+  failingSpanId: string | null;
+  outcome: "failed" | "recovered";
+  runStatus: RunStatus | null;
+  ingestState: TraceIngestState;
+  latencyMs: number | null;
+  toolErrorCount: number;
+  startedAt: string;
+  datasetEligible: boolean;
+  linkedCaseCount: number;
+}
+
+export interface IssueDatasetCase {
+  id: string;
+  datasetId: string;
+  datasetName: string;
+  datasetRevisionId: string;
+  datasetRevision: number;
+  caseId: string;
+  sourceTraceId: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface IssueEvent {
+  id: string;
+  eventType: IssueEventType;
+  fromStatus: IssueStatus | null;
+  toStatus: IssueStatus | null;
+  actorName: string;
+  note: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface IssueDetail extends IssueSummary {
+  versionDistribution: IssueVersionBucket[];
+  trend: IssueTrendPoint[];
+  samples: IssueTraceSample[];
+  linkedCases: IssueDatasetCase[];
+  events: IssueEvent[];
+}
+
+export interface IssueCreateRequest {
+  title: string;
+  signalSource?: IssueSignalSource;
+  environment?: string | null;
+  appName?: string | null;
+  operationName?: string;
+  errorType?: string;
+  errorTemplate?: string;
+  traceId?: string;
+  isCritical?: boolean;
+  note?: string;
+}
+
+export interface IssueUpdateRequest {
+  status?: IssueStatus;
+  isCritical?: boolean;
+  title?: string;
+  fixedServiceVersion?: string | null;
+  verifiedReportUrl?: string | null;
+  ignoredReason?: string | null;
+  clearSuspectedRecurrence?: boolean;
+  note?: string;
+}
+
+export interface IssueTraceLinkRequest {
+  traceId: string;
+  outcome?: "failed" | "recovered";
+  note?: string;
+}
+
+export interface IssueTraceRemoveRequest {
+  reason?: string;
+}
+
+export interface IssueDatasetCaseLinkRequest {
+  datasetId: string;
+  datasetRevisionId: string;
+  caseId: string;
+  sourceTraceId?: string | null;
+}
+
+export interface IssueDatasetCaseLinkResponse {
+  linkedCase: IssueDatasetCase;
+  duplicateForTrace: boolean;
+  existingCaseCountForTrace: number;
+}
+
+export interface IssueSyncResponse {
+  scannedTraces: number;
+  issuesTouched: number;
+  linksRecorded: number;
+}
+
+export interface ReleaseReportSourceIssue {
+  issueId: string;
+  title: string;
+  status: IssueStatus;
+  isCritical: boolean;
+  caseIds: string[];
+}
+
+export interface ReleaseReportCreateRequest {
+  title?: string;
+  baselineExperimentId?: string | null;
+  candidateExperimentId: string;
+  gitCommit?: string | null;
+  pullRequestUrl?: string | null;
+  policy?: {
+    maxScoreDrop?: number;
+    maxPassRateDrop?: number;
+    maxRegressions?: number;
+    minCoverage?: number;
+    criticalCaseIds?: string[];
+    requiredEvaluators?: string[];
+    enforcementMode?: "observe" | "enforce";
+  };
+}
+
+export interface ReleaseReportSummary {
+  reportId: string;
+  projectId: string;
+  title: string;
+  verdict: "passed" | "needs_review" | "blocked";
+  enforcementMode: "observe" | "enforce";
+  baselineExperimentId: string | null;
+  baselineExperimentName: string | null;
+  candidateExperimentId: string;
+  candidateExperimentName: string;
+  datasetId: string | null;
+  datasetName: string | null;
+  datasetRevisionId: string | null;
+  datasetRevision: number | null;
+  effectiveCoverage: number | null;
+  comparablePairCount: number;
+  expectedPairCount: number;
+  regressedCaseCount: number;
+  regressedPairCount: number;
+  missingPairCount: number;
+  criticalFailedCaseCount: number;
+  gitCommit: string | null;
+  pullRequestUrl: string | null;
+  sourceIssueCount: number;
+  sharePath: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ReleaseReportDetail extends ReleaseReportSummary {
+  recommendedAction: string;
+  comparable: boolean;
+  datasetRevisionMismatch: boolean;
+  policy: import("./release-report.js").ReleaseGatePolicySnapshot;
+  blockers: import("./release-report.js").ReleaseReportBlocker[];
+  gaps: import("./release-report.js").ReleaseReportGap[];
+  metrics: import("./release-report.js").ReleaseReportMetrics;
+  evaluators: import("./release-report.js").ReleaseEvaluatorSummary[];
+  cases: import("./release-report.js").ReleaseCaseSummary[];
+  promptDiff: import("./release-report.js").EvaluatedReleaseReport["promptDiff"];
+  sourceIssues: ReleaseReportSourceIssue[];
+}
+
+export interface ReleaseReportListResponse {
+  items: ReleaseReportSummary[];
+  total: number;
 }
 
 export interface HealthResponse {

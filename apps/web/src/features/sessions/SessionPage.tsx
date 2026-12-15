@@ -9,6 +9,7 @@ import {
   Clock3,
   Copy,
   FileText,
+  Play,
   Sparkles,
   Wrench,
   X,
@@ -38,7 +39,7 @@ import {
   getConversationParts,
   TraceConversationView,
 } from "../traces/TraceConversationView.js";
-import type { TraceSpanView } from "../traces/model.js";
+import type { TraceSpanView, TraceView } from "../traces/model.js";
 import { useI18n, type TranslationKey } from "../../i18n.js";
 import { Button } from "@/components/ui/button";
 import { ErrorAlert } from "@/components/ui/error-alert";
@@ -90,12 +91,14 @@ import {
 export function SessionSheet({
   sessionId,
   onOpenTrace,
+  onReplaySpan,
   canViewContent,
   focusTraceId,
   focusRunName,
 }: {
   sessionId: string;
   onOpenTrace: (traceId: string) => void;
+  onReplaySpan?: (trace: TraceView, span: TraceSpanView) => void;
   canViewContent: boolean;
   focusTraceId?: string;
   focusRunName?: string;
@@ -724,7 +727,9 @@ export function SessionSheet({
                   runs={scopedRuns}
                   conversations={conversations}
                   locale={locale}
+                  canViewContent={canViewContent}
                   onOpenTrace={onOpenTrace}
+                  onReplaySpan={onReplaySpan}
                 />
               </TabsContent>
             </Tabs>
@@ -761,12 +766,16 @@ function RunsExplorer({
   runs,
   conversations,
   locale,
+  canViewContent,
   onOpenTrace,
+  onReplaySpan,
 }: {
   runs: TraceListItem[];
   conversations: TraceConversation[];
   locale: "en" | "zh-CN";
+  canViewContent: boolean;
   onOpenTrace: (traceId: string) => void;
+  onReplaySpan?: (trace: TraceView, span: TraceSpanView) => void;
 }) {
   const { t } = useI18n();
   const models = runs.map<RunTreeModel>((run) => {
@@ -993,8 +1002,16 @@ function RunsExplorer({
             model={selectedModel}
             span={selectedSpan}
             locale={locale}
+            canViewContent={canViewContent}
             onOpenTrace={() =>
               onOpenTrace(selectedModel.run.traceId)
+            }
+            onReplaySpan={
+              selectedSpan !== null &&
+              selectedModel.conversation !== undefined &&
+              onReplaySpan !== undefined
+                ? () => onReplaySpan(selectedModel.conversation!.trace, selectedSpan)
+                : undefined
             }
           />
         )}
@@ -1100,12 +1117,16 @@ function RunObservationDetail({
   model,
   span,
   locale,
+  canViewContent,
   onOpenTrace,
+  onReplaySpan,
 }: {
   model: RunTreeModel;
   span: TraceSpanView | null;
   locale: "en" | "zh-CN";
+  canViewContent: boolean;
   onOpenTrace: () => void;
+  onReplaySpan?: () => void;
 }) {
   const { t } = useI18n();
   const [format, setFormat] = useState<"formatted" | "raw">("formatted");
@@ -1256,15 +1277,34 @@ function RunObservationDetail({
             {model.run.serviceVersion ?? t("common.unknown")}
           </small>
         </div>
-        <Button
-          variant="ghost"
-          size="xs"
-          type="button"
-          onClick={onOpenTrace}
-        >
-          Open trace
-          <ArrowUpRight />
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {span?.type === "llm" && onReplaySpan !== undefined ? (
+            <Button
+              variant="outline"
+              size="xs"
+              type="button"
+              disabled={!canViewContent}
+              title={
+                canViewContent
+                  ? t("traceDetail.replaySpan")
+                  : t("traceDetail.replayRequiresContent")
+              }
+              onClick={onReplaySpan}
+            >
+              <Play size={12} />
+              {t("traceDetail.replaySpan")}
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="xs"
+            type="button"
+            onClick={onOpenTrace}
+          >
+            Open trace
+            <ArrowUpRight />
+          </Button>
+        </div>
       </header>
 
       <div className="session-observation-metrics">
