@@ -17,6 +17,7 @@
     "dev:web": "pnpm --filter @runprism/web dev",
     "db:migrate": "pnpm --filter @runprism/server db:migrate",
     "content:rekey": "pnpm --filter @runprism/server content:rekey",
+    "demo": "node examples/typescript/demo.mjs",
     "examples:ts": "pnpm --filter @runprism/example-typescript start",
     "examples:ts:capabilities": "pnpm --filter @runprism/example-typescript start:capabilities",
     "examples:python": "uv run --project examples/python python examples/python/run_all.py",

@@ -2,9 +2,17 @@
 
 这些示例演示已有 Agent 如何接入 Runprism SDK。主目录只包含 Coding
 和 Support 两类 Agent；`capabilities/` 存放可复用的单项能力夹具。
-所有 Agent 的决策都通过 `DEEPSEEK_API_KEY` 调用真实 DeepSeek 模型。
+Coding 和 Support 主示例的决策都通过 `DEEPSEEK_API_KEY` 调用真实 DeepSeek 模型。
 搜索、文件、订单和账单等工具仍然使用可重复的本地夹具，方便稳定复现
 Trace；模型、Token 和费用数据来自真实响应。
+
+## 无需模型密钥的演示
+
+按[快速开始](../README.zh-CN.md#快速开始)启动本地开发服务，在仓库根目录执行 `pnpm demo`。脚本使用默认开发管理员，在本地 API（127.0.0.1:4318）新建项目，签发临时上报令牌并在结束时撤销。每次运行保留项目和演示数据，便于打开终端链接复查。
+
+[两条样例](typescript/demo.json)分别模拟计费超时和成功取消。脚本先生成两条来源 Trace，再为三个版本各生成两条评测 Trace。真实 Worker 负责聚合和评分。打开第一份报告，检查 `billing-confirmed` 从通过变为失败的原因，再对照第二份报告查看修复效果。发布检查在本地完成，无需连接 GitHub Actions。
+
+如果只想上报单条 Trace，在启动前为根目录 `.env` 设置非空的本地 `RUNPRISM_INGEST_TOKEN`，然后执行 `node --env-file=.env examples/typescript/first-trace.mjs`。在默认项目的 Traces 页面查看 `support-agent`。
 
 ## 启动依赖
 

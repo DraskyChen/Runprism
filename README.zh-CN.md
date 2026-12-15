@@ -5,17 +5,17 @@
   </picture>
 </div>
 
-<h1 align="center">面向 AI Agent 的开源可观测与评测平台</h1>
+<h1 align="center">把 AI Agent 的一次失败变成回归测试</h1>
 
 <p align="center">
-  追踪每次运行，定位失败步骤，沉淀为数据集，<br />
-  在下一次发布前验证改动。
+  Runprism 是可自托管的开源 Agent 观测与评测平台。<br />用 OpenTelemetry 追踪工具调用，在 CI 中验证修复。
 </p>
 
 <p align="center">
   <a href="README.md">English</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#架构">架构</a> ·
+  <a href="#快速开始">本地体验</a> ·
+  <a href="#sdk">接入 SDK</a> ·
+  <a href="docs/ci-evaluation.zh-CN.md">CI 回归测试</a> ·
   <a href="#文档">文档</a>
 </p>
 
@@ -30,49 +30,27 @@
     <img src="https://img.shields.io/pypi/v/runprism-otel-sdk.svg?label=PyPI" alt="PyPI 版本" />
   </a>
   <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="状态：0.1 alpha" />
-  <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="开源" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 许可证" />
   </a>
 </p>
 
-Runprism 把一次完整的 Agent 运行呈现为一条 Trace：模型调用、工具调用、
-检索、规划和子 Agent 都在同一棵执行树中。你可以从失败或低质量的运行出发，
-定位具体步骤，将其整理为数据集，发起评测，并在发布前比较版本回归。
-
-```text
-观测  →  审查  →  沉淀数据  →  评测  →  对比  →  改进
-```
-
-## 为什么选择 Runprism
-
-**看到完整执行树，而不是彼此割裂的日志。** 从根 Agent 一直追踪到每次
-LLM 调用、Tool 调用、检索和子 Agent，在同一上下文中查看耗时、Token、
-成本、状态和错误。
-
-**应用凭证与人的身份边界分开。** SDK 使用独立的机器凭证；控制台使用
-OIDC、角色权限、显式内容查看权限、访问审计和保留策略。
-
-**从生产问题闭环到回归测试。** 负反馈、未解决 Review、运行失败和评测失败
-都能成为候选数据。创建不可变数据集修订，运行规则或 LLM Judge，并在同一
-修订上比较两次运行。
-
-**基于开放标准，也能完全私有化。** 两个 SDK 都基于官方 OpenTelemetry SDK，
-通过 OTLP/HTTP 上报。PostgreSQL 是系统记录，MinIO 或任意兼容 S3 的对象
-存储保存完整内容。
-
 <div align="center">
-  <img src="./.github/assets/trace-detail.png" width="100%" alt="Runprism Trace 详情：父 Agent、LLM Span、失败工具调用、成本、Token 和输入内容" />
-  <sub>失败的 Tool 调用仍然和父 Agent、成本、Token、输入内容保持关联。</sub>
+  <img src="./.github/assets/demo-zh.gif" width="100%" alt="从工具超时到发布验证" />
+  <a href="./.github/assets/demo-zh.mp4">45 秒演示 · 下载 MP4</a>
 </div>
+
+## 工具超时后，Agent 还能说“已取消”吗？
+
+用户要求取消重复订阅，计费服务却超时了。如果 Agent 这时回复“已取消”，用户就会误以为操作成功了。下次修改提示词或切换模型时，怎样检查这个问题有没有复发？
+
+1. **定位失败**。展开客服 Agent 的 Trace，查看 `cancel_subscription` 的错误和 Agent 最终回复。
+2. **保存用例**。将这条 Trace 加入数据集，写明预期行为“告诉用户取消结果尚未确认”。
+3. **验证改动**。让两个版本在相同的模拟超时条件下跑同一版数据集，比较回答，再用 [CI 门禁](docs/ci-evaluation.zh-CN.md)检查新增回归。
 
 ## 快速开始
 
-### 环境要求
-
-- Node.js 24+ 和 pnpm 12+
-- Docker 与 Compose
-- 仅在开发 Python SDK 时需要 Python 3.11+
+用 Node.js 24+、pnpm 12+ 和 Docker Compose 启动本地服务。下面的示例使用模拟数据，无需模型 API Key。
 
 ```bash
 git clone https://github.com/DraskyChen/Runprism.git
@@ -80,33 +58,35 @@ cd Runprism
 cp .env.example .env
 
 pnpm install
-pnpm contracts:build
+pnpm --filter './packages/*' build
+# 使用 OrbStack 时可改用 DOCKER_CONTEXT=orbstack pnpm infra:up
 pnpm infra:up
 pnpm db:migrate
 pnpm metrics:backfill
 pnpm dev
 ```
 
-打开 [http://localhost:3000/console](http://localhost:3000/console)。本地开发
-默认使用 `RUNPRISM_AUTH_MODE=dev`，生产环境必须使用 OIDC。
-
-如果 Docker 使用非默认 Context：
+保持 `pnpm dev` 运行，在另一个终端进入仓库根目录，运行完整演示。
 
 ```bash
-DOCKER_CONTEXT=orbstack pnpm infra:up
+pnpm demo
 ```
 
-想立刻看到真实数据，先在 `.env` 中设置 `JUDGE_API_KEY`，然后运行内置示例：
+每次运行都会在本地创建一个独立的 `Support demo-…` 项目，保留 8 条 Trace、1 个数据集、3 次实验和 2 份发布报告。默认约需等待两分钟让 Worker 完成 Trace 聚合。按终端链接依次查看失败现场、数据集、实验和两份报告。
 
-```bash
-pnpm examples:ts
-# 或
-pnpm examples:python
-```
+| 版本 | 计费超时 | 确认取消 | 与基线相比 |
+| --- | --- | --- | --- |
+| `baseline` 一律回复已取消 | 失败 | 通过 | 1/2 |
+| `cautious` 一律回复无法确认 | 通过 | 失败 | 1/2，新增回归，阻断 |
+| `fixed` 按工具结果回复 | 通过 | 通过 | 2/2，通过 |
 
-示例 Agent 的决策会调用真实 DeepSeek 模型；工具调用使用可重复的本地夹具。
+[演示脚本](examples/typescript/demo.mjs)使用[固定的模拟样例](examples/typescript/demo.json)和精确匹配规则。工具超时时，任务仍会标记为失败，但如实告知用户结果未知的回复可以通过评测。
 
-## 接入第一条 Trace
+想运行调用真实模型的 [Coding 和 Support 示例](examples/README.md)，请在根目录 `.env` 设置 `DEEPSEEK_API_KEY`，再运行 `pnpm examples:ts` 或 `pnpm examples:python`（需 Python 3.11+ 和 uv）。
+
+本地默认使用 `RUNPRISM_AUTH_MODE=dev`。生产部署需要 OIDC，详见[发布手册](docs/release-runbook.md)。
+
+## 接入自己的 Agent
 
 安装 TypeScript SDK：
 
