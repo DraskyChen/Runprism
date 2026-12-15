@@ -8,10 +8,13 @@ import { createCandidateService } from "./application/candidates.js";
 import { createDatasetService } from "./application/datasets.js";
 import { createEvaluationService } from "./application/evaluations.js";
 import { createFeedbackService } from "./application/feedback.js";
+import { createIssueService } from "./application/issues.js";
 import { createOtlpIngestService } from "./application/ingest.js";
 import { createMetricsService } from "./application/metrics.js";
 import { createOperationsService } from "./application/operations.js";
 import { createPromptRegistryService } from "./application/prompt-registry.js";
+import { createReplayService } from "./application/replay.js";
+import { createReleaseReportService } from "./application/reports.js";
 import { createProjectService } from "./application/projects.js";
 import { createReviewService } from "./application/reviews.js";
 import { createTraceQueryService } from "./application/traces.js";
@@ -27,9 +30,13 @@ import { createPostgresCandidateRepository } from "./infrastructure/postgres/can
 import { createPostgresDatasetRepository } from "./infrastructure/postgres/dataset-repository.js";
 import { createPostgresEvaluationRepository } from "./infrastructure/postgres/evaluation-repository.js";
 import { createPostgresFeedbackRepository } from "./infrastructure/postgres/feedback-repository.js";
+import { createPostgresIssueRepository } from "./infrastructure/postgres/issue-repository.js";
 import { createPostgresMetricsRepository } from "./infrastructure/postgres/metrics-repository.js";
 import { createPostgresOperationsRepository } from "./infrastructure/postgres/operations-repository.js";
 import { createPostgresPromptRegistryRepository } from "./infrastructure/postgres/prompt-registry-repository.js";
+import { createHttpReplayExecutor } from "./infrastructure/http/replay-executor.js";
+import { createPostgresReplayRepository } from "./infrastructure/postgres/replay-repository.js";
+import { createPostgresReleaseReportRepository } from "./infrastructure/postgres/report-repository.js";
 import { createPostgresProjectRepository } from "./infrastructure/postgres/project-repository.js";
 import { createPostgresReviewRepository } from "./infrastructure/postgres/review-repository.js";
 import { createPostgresTraceReadRepository } from "./infrastructure/postgres/trace-repository.js";
@@ -83,6 +90,18 @@ export async function createServerDependencies(
     await projects.bootstrapLegacyToken(options.ingestToken);
   }
 
+  const evaluations = createEvaluationService(
+    createPostgresEvaluationRepository(options.pool),
+    {
+      judgeEnabled: options.evaluationJudgeEnabled,
+      content,
+    },
+  );
+  const reports = createReleaseReportService(
+    createPostgresReleaseReportRepository(options.pool),
+    evaluations,
+  );
+
   return {
     healthCheck: async () => {
       await options.pool.query("select 1");
@@ -108,13 +127,7 @@ export async function createServerDependencies(
         contentRetentionDays: options.content.datasetRetentionDays,
       },
     ),
-    evaluations: createEvaluationService(
-      createPostgresEvaluationRepository(options.pool),
-      {
-        judgeEnabled: options.evaluationJudgeEnabled,
-        content,
-      },
-    ),
+    evaluations,
     automations: createAutomationService(
       createPostgresAutomationRepository(options.pool),
       { judgeEnabled: options.evaluationJudgeEnabled },
@@ -126,6 +139,9 @@ export async function createServerDependencies(
     feedback: createFeedbackService(
       createPostgresFeedbackRepository(options.pool),
     ),
+    issues: createIssueService(
+      createPostgresIssueRepository(options.pool),
+    ),
     metrics: createMetricsService(
       createPostgresMetricsRepository(options.pool),
     ),
@@ -136,6 +152,12 @@ export async function createServerDependencies(
     prompts: createPromptRegistryService(
       createPostgresPromptRegistryRepository(options.pool),
     ),
+    replay: createReplayService(
+      createPostgresReplayRepository(options.pool),
+      createHttpReplayExecutor(),
+      { encryptionKey: options.alertConfigEncryptionKey },
+    ),
+    reports,
     projects,
     authorizeIngest: (request) => projects.authenticateRequest(request),
   };

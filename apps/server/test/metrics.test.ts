@@ -139,6 +139,98 @@ describe("metrics service", () => {
       }),
     ).rejects.toBeInstanceOf(InvalidMetricsQueryError);
   });
+
+  it("reports unpriced LLM calls and per-evaluator online quality", async () => {
+    const metrics = createMetricsService(
+      {
+        async load() {
+          return {
+            rows: [
+              row({
+                traceCount: 10,
+                successCount: 8,
+                failedCount: 2,
+                costMicros: 0,
+              }),
+            ],
+            qualityRows: [
+              qualityRow({
+                traceCount: 10,
+                onlineEvaluationCount: 6,
+                passedEvaluationCount: 4,
+                scoreCount: 6,
+                scoreSum: 4.5,
+              }),
+            ],
+            dataThrough: new Date("2026-11-22T01:00:00.000Z"),
+            unpricedLlmCallCount: 4,
+            evaluatorQualityRows: [
+              {
+                evaluatorVersionId: "ev-1",
+                evaluatorName: "answer-quality",
+                evaluatorVersion: 2,
+                evaluatedTraceCount: 5,
+                scoredCount: 5,
+                passedCount: 4,
+                failedCount: 1,
+                unscorableCount: 0,
+                scoreCount: 5,
+                scoreSum: 4.0,
+              },
+              {
+                evaluatorVersionId: "ev-2",
+                evaluatorName: "tool-policy",
+                evaluatorVersion: 1,
+                evaluatedTraceCount: 4,
+                scoredCount: 2,
+                passedCount: 0,
+                failedCount: 2,
+                unscorableCount: 2,
+                scoreCount: 2,
+                scoreSum: 0.5,
+              },
+            ],
+          };
+        },
+      },
+      { now: () => new Date("2026-11-22T01:00:00.000Z") },
+    );
+
+    const response = await metrics.overview({
+      startedAfter: "2026-11-22T00:00:00.000Z",
+      startedBefore: "2026-11-22T01:00:00.000Z",
+    });
+
+    expect(response.unpricedLlmCallCount).toBe(4);
+    expect(response.evaluatorQuality).toEqual([
+      {
+        evaluatorVersionId: "ev-2",
+        evaluatorName: "tool-policy",
+        evaluatorVersion: 1,
+        evaluatedTraceCount: 4,
+        scoredCount: 2,
+        passedCount: 0,
+        failedCount: 2,
+        unscorableCount: 2,
+        passRate: 0,
+        averageScore: 0.25,
+        sampleCoverage: 0.4,
+      },
+      {
+        evaluatorVersionId: "ev-1",
+        evaluatorName: "answer-quality",
+        evaluatorVersion: 2,
+        evaluatedTraceCount: 5,
+        scoredCount: 5,
+        passedCount: 4,
+        failedCount: 1,
+        unscorableCount: 0,
+        passRate: 0.8,
+        averageScore: 0.8,
+        sampleCoverage: 0.5,
+      },
+    ]);
+  });
 });
 
 function qualityRow(

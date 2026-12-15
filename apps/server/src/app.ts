@@ -16,10 +16,13 @@ import { registerCiRoutes } from "./http/routes/ci.js";
 import { registerDatasetRoutes } from "./http/routes/datasets.js";
 import { registerEvaluationRoutes } from "./http/routes/evaluations.js";
 import { registerFeedbackRoute } from "./http/routes/feedback.js";
+import { registerIssueRoutes } from "./http/routes/issues.js";
 import { registerOtlpIngestRoute } from "./http/routes/ingest.js";
 import { registerMetricsRoutes } from "./http/routes/metrics.js";
 import { registerOperationsRoute } from "./http/routes/operations.js";
 import { registerPromptRoutes } from "./http/routes/prompts.js";
+import { registerReplayRoutes } from "./http/routes/replay.js";
+import { registerReportRoutes } from "./http/routes/reports.js";
 import { registerProjectRoutes } from "./http/routes/projects.js";
 import { registerReviewRoute } from "./http/routes/reviews.js";
 import { registerTraceRoutes } from "./http/routes/traces.js";
@@ -87,6 +90,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     options.dependencies.candidates,
     options.dependencies.humanAuth,
   );
+  registerIssueRoutes(
+    app,
+    options.dependencies.issues,
+    options.dependencies.humanAuth,
+  );
   registerDatasetRoutes(
     app,
     options.dependencies.datasets,
@@ -95,6 +103,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerEvaluationRoutes(
     app,
     options.dependencies.evaluations,
+    options.dependencies.humanAuth,
+  );
+  registerReportRoutes(
+    app,
+    options.dependencies.reports,
     options.dependencies.humanAuth,
   );
   registerAutomationRoutes(
@@ -132,6 +145,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     options.dependencies.prompts,
     options.dependencies.humanAuth,
   );
+  registerReplayRoutes(
+    app,
+    options.dependencies.replay,
+    options.dependencies.humanAuth,
+  );
   registerProjectRoutes(
     app,
     options.dependencies.projects,
@@ -141,6 +159,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     app,
     options.dependencies.datasets,
     options.dependencies.evaluations,
+    options.dependencies.reports,
     options.dependencies.projects,
   );
   registerOtlpIngestRoute(

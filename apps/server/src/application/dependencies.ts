@@ -7,9 +7,12 @@ import type { ContentService } from "./content.js";
 import type { DatasetService } from "./datasets.js";
 import type { EvaluationService } from "./evaluations.js";
 import type { FeedbackService } from "./feedback.js";
+import type { IssueService } from "./issues.js";
 import type { MetricsService } from "./metrics.js";
 import type { OperationsService } from "./operations.js";
 import type { PromptRegistryService } from "./prompt-registry.js";
+import type { ReplayService } from "./replay.js";
+import type { ReleaseReportService } from "./reports.js";
 import type {
   ProjectPrincipal,
   ProjectService,
@@ -38,10 +41,13 @@ export interface ServerDependencies {
   automations: AutomationService;
   alerts: AlertService;
   feedback: FeedbackService;
+  issues: IssueService;
   metrics: MetricsService;
   reviews: ReviewService;
   operations: OperationsService;
   prompts: PromptRegistryService;
+  replay: ReplayService;
+  reports: ReleaseReportService;
   projects: ProjectService;
   authorizeIngest: IngestRequestAuthorizer;
 }

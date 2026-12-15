@@ -819,6 +819,73 @@ function testDependencies(
       dismiss: async (traceId) => ({ traceId, dismissed: true }),
       restore: async (traceId) => ({ traceId, dismissed: false }),
     },
+    issues: {
+      list: async () => ({
+        items: [],
+        counts: {
+          open: 0,
+          new: 0,
+          investigating: 0,
+          awaitingVerification: 0,
+          verified: 0,
+          reopened: 0,
+          ignored: 0,
+          all: 0,
+        },
+        total: 0,
+      }),
+      get: async () => {
+        throw new Error("not configured");
+      },
+      create: async () => {
+        throw new Error("not configured");
+      },
+      update: async () => {
+        throw new Error("not configured");
+      },
+      linkTrace: async () => {
+        throw new Error("not configured");
+      },
+      removeTrace: async () => {
+        throw new Error("not configured");
+      },
+      linkDatasetCase: async () => {
+        throw new Error("not configured");
+      },
+      syncProject: async () => ({
+        scannedTraces: 0,
+        issuesTouched: 0,
+        linksRecorded: 0,
+      }),
+    },
+    replay: {
+      getConfig: async () => ({
+        targets: [],
+        recentRuns: [],
+        canReplay: true,
+        canManageTargets: true,
+      }),
+      createTarget: async () => {
+        throw new Error("not implemented");
+      },
+      updateTarget: async () => {
+        throw new Error("not implemented");
+      },
+      deleteTarget: async () => undefined,
+      execute: async () => {
+        throw new Error("not implemented");
+      },
+    },
+    reports: {
+      list: async () => ({ items: [], total: 0 }),
+      get: async () => {
+        throw new Error("not configured");
+      },
+      getMarkdown: async () => "",
+      create: async () => {
+        throw new Error("not configured");
+      },
+    },
     datasets: {
       list: async () => [],
       hasProject: async () => true,

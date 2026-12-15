@@ -1001,6 +1001,7 @@ function summaryQuery(where = ""): string {
   return `select
     e.id as evaluation_id, d.id as dataset_id, d.name as dataset_name,
     r.id as dataset_revision_id, r.revision as dataset_revision,
+    v.id as evaluator_version_id,
     v.name as evaluator_name, v.version as evaluator_version,
     v.kind as evaluator_kind, v.config as evaluator_config,
     e.trace_selector, e.status, e.total_cases,
@@ -1184,6 +1185,7 @@ interface EvaluationSummaryRow {
   dataset_name: string;
   dataset_revision_id: string;
   dataset_revision: number;
+  evaluator_version_id?: string;
   evaluator_name: string;
   evaluator_version: number;
   evaluator_kind: EvaluatorDefinition["kind"];
@@ -1285,6 +1287,9 @@ function mapEvaluationSummary(row: EvaluationSummaryRow): EvaluationSummary {
     datasetName: row.dataset_name,
     datasetRevisionId: row.dataset_revision_id,
     datasetRevision: row.dataset_revision,
+    ...(row.evaluator_version_id !== undefined
+      ? { evaluatorVersionId: row.evaluator_version_id }
+      : {}),
     evaluatorName: row.evaluator_name,
     evaluatorVersion: row.evaluator_version,
     evaluatorKind: row.evaluator_kind,

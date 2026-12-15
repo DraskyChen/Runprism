@@ -287,6 +287,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 
 | 主题 | 文档 |
 | --- | --- |
+| 产品方向与迭代规划 | [产品设计方案](docs/product-plan.zh-CN.md) · [分阶段执行计划](docs/product-delivery.zh-CN.md) |
 | 产品架构图 | [交互式 HTML](docs/product-architecture.html) |
 | 品牌与视觉规范 | [品牌规范](docs/brand.md) |
 | 系统设计 | [架构设计](docs/architecture.zh-CN.md) |

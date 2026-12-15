@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
+import { extractRuntimeIssueSignals } from "@runprism/contracts";
+
 import type {
   AggregationJobStore,
   AggregationTransaction,
@@ -174,6 +176,10 @@ function createTransaction(client: PoolClient): AggregationTransaction {
       }
     },
 
+    async syncIssues(trace, spans) {
+      await upsertWorkerRuntimeIssues(client, trace, spans);
+    },
+
     async schedule(traceId, notBefore) {
       await client.query(
         `update trace_aggregation_jobs set
@@ -324,4 +330,188 @@ function traceValues(trace: AggregatedTrace): unknown[] {
     trace.ingestState,
     trace.sealedAt,
   ];
+}
+
+async function upsertWorkerRuntimeIssues(
+  client: PoolClient,
+  trace: AggregatedTrace,
+  spans: StoredTraceSpan[],
+): Promise<void> {
+  const signals = extractRuntimeIssueSignals({
+    projectId: trace.projectId,
+    traceId: trace.traceId,
+    environment: trace.environment,
+    appName: trace.appName,
+    runName: trace.runName,
+    serviceVersion: trace.serviceVersion,
+    sessionId: trace.sessionId,
+    runStatus: trace.runStatus,
+    toolErrorCount: trace.toolErrorCount,
+    startTime: trace.startTime,
+    spans: spans.map((span) => ({
+      spanId: span.span_id,
+      spanType: span.span_type,
+      name: span.name,
+      status: span.status,
+      attributes: span.attributes ?? {},
+    })),
+  });
+  if (signals.length === 0) {
+    return;
+  }
+
+  for (const signal of signals) {
+    const issueResult = await client.query<{
+      id: string;
+      status: string;
+      fixed_service_version: string | null;
+      verified_at: Date | null;
+      suspected_recurrence: boolean;
+      inserted: boolean;
+    }>(
+      `insert into issues (
+        project_id, fingerprint, rule_version, signal_source,
+        environment, app_name, operation_name, error_type, error_template,
+        title, status, first_seen_at, last_seen_at
+      ) values (
+        $1, $2, $3, 'runtime_failure',
+        $4, $5, $6, $7, $8,
+        $9, 'new', $10, $10
+      )
+      on conflict (project_id, environment, fingerprint) do update set
+        first_seen_at = least(issues.first_seen_at, excluded.first_seen_at),
+        last_seen_at = greatest(issues.last_seen_at, excluded.last_seen_at),
+        updated_at = now()
+      returning
+        id, status, fixed_service_version, verified_at, suspected_recurrence,
+        (xmax = 0) as inserted`,
+      [
+        trace.projectId,
+        signal.fingerprint,
+        signal.ruleVersion,
+        signal.environment,
+        signal.appName,
+        signal.operationName,
+        signal.errorType,
+        signal.errorTemplate,
+        signal.title,
+        trace.startTime,
+      ],
+    );
+
+    const issue = issueResult.rows[0]!;
+    if (issue.inserted) {
+      await client.query(
+        `insert into issue_events (
+          issue_id, project_id, event_type, to_status,
+          actor_subject, actor_name, note, metadata
+        ) values ($1, $2, 'created', 'new', 'system', 'System', $3, $4::jsonb)`,
+        [
+          issue.id,
+          trace.projectId,
+          `Auto-grouped (${signal.ruleVersion})`,
+          JSON.stringify({
+            traceId: trace.traceId,
+            fingerprint: signal.fingerprint,
+            ruleVersion: signal.ruleVersion,
+          }),
+        ],
+      );
+    }
+
+    await client.query(
+      `insert into issue_traces (
+        issue_id, project_id, trace_id, failing_span_id, outcome,
+        service_version, session_id, trace_started_at
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8)
+      on conflict (issue_id, trace_id) do update set
+        failing_span_id = coalesce(excluded.failing_span_id, issue_traces.failing_span_id),
+        outcome = excluded.outcome,
+        service_version = excluded.service_version,
+        session_id = excluded.session_id,
+        trace_started_at = excluded.trace_started_at`,
+      [
+        issue.id,
+        trace.projectId,
+        trace.traceId,
+        signal.failingSpanId,
+        signal.outcome,
+        trace.serviceVersion,
+        trace.sessionId,
+        trace.startTime,
+      ],
+    );
+
+    if (
+      signal.outcome === "failed" &&
+      issue.status === "verified" &&
+      issue.verified_at !== null &&
+      trace.startTime.getTime() > issue.verified_at.getTime()
+    ) {
+      const sameFixedVersion =
+        issue.fixed_service_version !== null &&
+        issue.fixed_service_version !== "" &&
+        trace.serviceVersion === issue.fixed_service_version;
+
+      if (sameFixedVersion) {
+        await client.query(
+          `update issues
+           set status = 'reopened',
+               suspected_recurrence = false,
+               updated_at = now()
+           where id = $1 and project_id = $2`,
+          [issue.id, trace.projectId],
+        );
+        await client.query(
+          `insert into issue_events (
+            issue_id, project_id, event_type, from_status, to_status,
+            actor_subject, actor_name, note, metadata
+          ) values ($1, $2, 'reopened', 'verified', 'reopened', 'system', 'System', $3, $4::jsonb)`,
+          [
+            issue.id,
+            trace.projectId,
+            `Recurred on fixed version ${trace.serviceVersion}`,
+            JSON.stringify({
+              traceId: trace.traceId,
+              serviceVersion: trace.serviceVersion,
+            }),
+          ],
+        );
+      } else {
+        const alreadyLogged = await client.query<{ id: string }>(
+          `select id from issue_events
+           where issue_id = $1
+             and event_type = 'suspected_recurrence'
+             and metadata->>'traceId' = $2
+           limit 1`,
+          [issue.id, trace.traceId],
+        );
+        if (!issue.suspected_recurrence) {
+          await client.query(
+            `update issues
+             set suspected_recurrence = true,
+                 updated_at = now()
+             where id = $1 and project_id = $2`,
+            [issue.id, trace.projectId],
+          );
+        }
+        if (alreadyLogged.rows.length === 0) {
+          await client.query(
+            `insert into issue_events (
+              issue_id, project_id, event_type, actor_subject, actor_name, note, metadata
+            ) values ($1, $2, 'suspected_recurrence', 'system', 'System', $3, $4::jsonb)`,
+            [
+              issue.id,
+              trace.projectId,
+              `Matching failure observed on version ${trace.serviceVersion ?? "unknown"} after verification`,
+              JSON.stringify({
+                traceId: trace.traceId,
+                serviceVersion: trace.serviceVersion,
+              }),
+            ],
+          );
+        }
+      }
+    }
+  }
 }

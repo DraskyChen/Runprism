@@ -207,7 +207,7 @@ function collectRegressions(
       if (
         baseline === undefined ||
         baseline.passed !== true ||
-        candidate.passed === true
+        candidate.passed !== false
       ) {
         continue;
       }

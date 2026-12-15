@@ -81,6 +81,62 @@ describe("candidate service", () => {
     ).rejects.toBeInstanceOf(CandidateValidationError);
   });
 
+  it("normalizes and validates time window and run-scope filters", async () => {
+    const list = vi.fn().mockResolvedValue({
+      counts: {
+        active: 1,
+        negativeFeedback: 0,
+        reviewOpen: 0,
+        runtimeFailure: 1,
+        evaluationFailed: 0,
+        evaluationBlocked: 0,
+        dismissed: 0,
+      },
+      total: 1,
+      items: [],
+      nextCursor: null,
+    });
+    const service = createCandidateService(repository({ list }), {
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      windowHours: 720,
+    });
+
+    const result = await service.list({
+      filter: "runtime_failure",
+      startedAfter: "2026-11-23T10:00:00.000Z",
+      startedBefore: "2026-11-24T10:00:00.000Z",
+      environment: "prod",
+      appName: " support-agent ",
+      serviceVersion: " 1.4.0 ",
+    });
+
+    expect(list).toHaveBeenCalledWith({
+      projectId: "00000000-0000-4000-8000-000000000001",
+      startedAfter: "2026-11-23T10:00:00.000Z",
+      startedBefore: "2026-11-24T10:00:00.000Z",
+      environment: "prod",
+      appName: "support-agent",
+      serviceVersion: "1.4.0",
+      filter: "runtime_failure",
+      limit: 50,
+    });
+    expect(result.startedAfter).toBe("2026-11-23T10:00:00.000Z");
+    expect(result.startedBefore).toBe("2026-11-24T10:00:00.000Z");
+
+    await expect(
+      service.list({
+        startedAfter: "2026-11-24T10:00:00.000Z",
+        startedBefore: "2026-11-23T10:00:00.000Z",
+      }),
+    ).rejects.toBeInstanceOf(CandidateValidationError);
+    await expect(
+      service.list({ startedAfter: "not-a-timestamp" }),
+    ).rejects.toBeInstanceOf(CandidateValidationError);
+    await expect(
+      service.list({ environment: "invalid-env" }),
+    ).rejects.toBeInstanceOf(CandidateValidationError);
+  });
+
   it("records dismissals and restorations with the acting reviewer", async () => {
     const dismiss = vi.fn().mockResolvedValue(true);
     const restore = vi.fn().mockResolvedValue(true);

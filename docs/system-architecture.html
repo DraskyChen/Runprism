@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Runprism 系统架构与核心流程（2026-12-15）</title>
+<style>
+  :root {
+    --ink: #1b2330; --muted: #5d6b7e; --line: #c9d2df; --bg: #f6f8fb;
+    --blue: #2d8cff; --blue-soft: #e8f2ff; --orange: #ff8a5b; --orange-soft: #fff1ea;
+    --green: #2fa98c; --green-soft: #e6f6f1; --violet: #7a6cf0; --violet-soft: #efedff;
+    --gray-soft: #eef1f5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .page { max-width: 1160px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { margin: 0; font-size: 22px; }
+  h2 { font-size: 17px; margin: 36px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  nav { margin: 14px 0 4px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+  nav a { color: var(--blue); text-decoration: none; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0; color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 16px; height: 11px; border-radius: 3px; border: 1px solid var(--line); background: #fff; }
+  .sw.wip { border: 1.5px dashed var(--orange); background: var(--orange-soft); }
+  .sw.store { background: var(--green-soft); border-color: var(--green); }
+  .sw.ext { background: var(--gray-soft); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; overflow-x: auto; }
+  svg { display: block; width: 100%; height: auto; min-width: 900px; }
+  svg text { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; fill: var(--ink); }
+  svg .t { font-size: 13px; font-weight: 600; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .lbl { font-size: 11px; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  svg .wipt { fill: #c4552b; }
+  svg .box { fill: #fff; stroke: var(--line); stroke-width: 1.2; }
+  svg .grp { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.2; }
+  svg .grp2 { fill: var(--violet-soft); stroke: var(--violet); stroke-width: 1.2; }
+  svg .store { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.2; }
+  svg .ext { fill: var(--gray-soft); stroke: var(--line); stroke-width: 1.2; }
+  svg .wip { fill: var(--orange-soft); stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  svg .note { fill: #fffbe6; stroke: #e6c65c; stroke-width: 1; }
+  svg .arr { stroke: #5d6b7e; stroke-width: 1.4; fill: none; }
+  svg .ret { stroke: #8a96a8; stroke-width: 1.2; fill: none; stroke-dasharray: 5 4; }
+  svg .warr { stroke: var(--orange); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: #c9d2df; stroke-width: 1.2; stroke-dasharray: 3 4; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; background: var(--gray-soft); }
+  code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--gray-soft); padding: 1px 4px; border-radius: 4px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px dashed var(--orange); background: var(--orange-soft); color: #c4552b; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <h1>Runprism 系统架构与核心流程</h1>
+  <p class="muted">技术视角速览 · 依据 2026-12-15 工作区代码（main 最新提交 a576b3f + 未提交改动）。功能路线图视角见 <code>product-architecture.html</code>，详细设计见 <code>architecture.zh-CN.md</code>、<code>code-architecture.zh-CN.md</code>。</p>
+  <p>Runprism 是团队内部使用的私有化 Agent 可观测与评测平台：Agent 通过轻量 OTel SDK 上报 Trace，平台负责排障、沉淀数据集、评测、版本对比、CI 门禁与告警。</p>
+  <nav>
+    <a href="#arch">1. 系统架构</a><a href="#ingest">2. Trace 接入时序</a><a href="#loop">3. 质量闭环</a><a href="#ci">4. CI 门禁时序</a><a href="#auth">5. 认证与项目</a><a href="#code">6. 代码导读</a>
+  </nav>
+  <div class="legend">
+    <span><i class="sw"></i>已提交、已运行</span>
+    <span><i class="sw store"></i>存储</span>
+    <span><i class="sw ext"></i>外部系统</span>
+    <span><i class="sw wip"></i>开发中（工作区未提交）：Issues、发布报告、Replay</span>
+  </div>
+</header>
+
+<!-- ============ 1. 系统架构 ============ -->
+<h2 id="arch">1. 系统架构（部署视图）</h2>
+<p class="muted">模块化单体：3 个应用进程 + PostgreSQL + MinIO，生产用 Docker Compose（另有一次性 <code>migrate</code> 容器）。PostgreSQL 是唯一系统记录源，完整内容放对象存储。</p>
+<div class="card">
+<svg viewBox="0 0 1100 660" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7e"/></marker>
+    <marker id="a1o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a5b"/></marker>
+  </defs>
+
+  <!-- callers -->
+  <text x="20" y="22" class="s">调用方</text>
+  <rect x="20" y="40" width="190" height="110" rx="8" class="box"/>
+  <text x="32" y="62" class="t">业务 Agent 应用</text>
+  <text x="32" y="84" class="s">runprism-otel-sdk（TS/Python）</text>
+  <text x="32" y="102" class="s">Span 语义：run / llm / tool</text>
+  <text x="32" y="120" class="s">OpenAI 包装器 · 内容上传</text>
+  <text x="32" y="138" class="s">基于官方 OpenTelemetry SDK</text>
+
+  <rect x="20" y="180" width="190" height="90" rx="8" class="box"/>
+  <text x="32" y="202" class="t">CI / 发布流水线</text>
+  <text x="32" y="224" class="s">Action：runprism-eval</text>
+  <text x="32" y="242" class="s">SDK runDataset 重跑用例</text>
+  <text x="32" y="260" class="s">runprism-cli：报告与门禁</text>
+
+  <rect x="20" y="300" width="190" height="60" rx="8" class="box"/>
+  <text x="32" y="322" class="t">浏览器</text>
+  <text x="32" y="342" class="s">Viewer / Reviewer / Admin</text>
+
+  <rect x="20" y="400" width="190" height="90" rx="8" class="grp"/>
+  <text x="32" y="422" class="t">web 容器</text>
+  <text x="32" y="444" class="s">nginx + React SPA（Vite）</text>
+  <text x="32" y="462" class="s">/api /auth /v1 → server</text>
+  <text x="32" y="480" class="s">其余路径 → 静态页面</text>
+
+  <!-- server -->
+  <rect x="290" y="30" width="290" height="530" rx="10" class="grp"/>
+  <text x="305" y="54" class="t">server · Fastify :4318</text>
+  <g>
+    <rect x="305" y="70" width="260" height="50" rx="6" class="box"/>
+    <text x="315" y="90" class="t" style="font-size:12px">接入</text>
+    <text x="315" y="110" class="s">OTLP /v1/traces · /api/v1/content</text>
+    <rect x="305" y="130" width="260" height="50" rx="6" class="box"/>
+    <text x="315" y="150" class="t" style="font-size:12px">认证与项目上下文</text>
+    <text x="315" y="170" class="s">Project Token（机器）· OIDC 会话（人）</text>
+    <rect x="305" y="190" width="260" height="50" rx="6" class="box"/>
+    <text x="315" y="210" class="t" style="font-size:12px">观测查询</text>
+    <text x="315" y="230" class="s">traces · sessions · metrics · 运维健康</text>
+    <rect x="305" y="250" width="260" height="62" rx="6" class="box"/>
+    <text x="315" y="270" class="t" style="font-size:12px">质量闭环</text>
+    <text x="315" y="288" class="s">candidates · reviews · datasets</text>
+    <text x="315" y="304" class="s">evaluations · experiments · prompts</text>
+    <rect x="305" y="322" width="260" height="50" rx="6" class="box"/>
+    <text x="315" y="342" class="t" style="font-size:12px">CI API</text>
+    <text x="315" y="362" class="s">/api/v1/ci/*：取用例 · 登记实验 · 报告</text>
+    <rect x="305" y="382" width="260" height="50" rx="6" class="box"/>
+    <text x="315" y="402" class="t" style="font-size:12px">配置与告警</text>
+    <text x="315" y="422" class="s">项目 · Token · 捕获策略 · 告警规则</text>
+    <rect x="305" y="442" width="260" height="50" rx="6" class="wip"/>
+    <text x="315" y="462" class="t wipt" style="font-size:12px">开发中</text>
+    <text x="315" y="482" class="s">issues · reports（发布报告）· replay</text>
+    <text x="305" y="520" class="s">分层：routes → application → ports</text>
+    <text x="305" y="538" class="s">　　　← infrastructure（postgres/otlp/minio）</text>
+  </g>
+
+  <!-- stores -->
+  <rect x="630" y="30" width="200" height="40" rx="6" class="ext"/>
+  <text x="642" y="55" class="s">migrate（一次性）· SQL 001–030</text>
+
+  <rect x="630" y="100" width="200" height="275" rx="10" class="store"/>
+  <text x="642" y="124" class="t">PostgreSQL 16</text>
+  <text x="642" y="142" class="s">唯一系统记录源</text>
+  <text x="642" y="166" class="s">事实：spans · span_events</text>
+  <text x="642" y="186" class="s">投影：traces · sessions</text>
+  <text x="642" y="206" class="s">指标：trace_metrics_hourly</text>
+  <text x="642" y="226" class="s">任务：trace_aggregation_jobs</text>
+  <text x="642" y="246" class="s">项目：projects · tokens · 策略</text>
+  <text x="642" y="266" class="s">评测：datasets · experiments</text>
+  <text x="642" y="286" class="s">　　　evaluation_runs · scores</text>
+  <text x="642" y="306" class="s">Prompt：prompt_snapshots</text>
+  <text x="642" y="326" class="s">告警：alert_rules / events</text>
+  <text x="642" y="350" class="s wipt">开发中：issues 等 3 组表</text>
+
+  <rect x="630" y="400" width="200" height="90" rx="10" class="store"/>
+  <text x="642" y="424" class="t">MinIO / S3 兼容</text>
+  <text x="642" y="446" class="s">完整内容对象（加密）</text>
+  <text x="642" y="464" class="s">Prompt · 回复 · 工具载荷</text>
+  <text x="642" y="482" class="s">Judge 审计内容</text>
+
+  <!-- worker -->
+  <rect x="880" y="30" width="200" height="530" rx="10" class="grp2"/>
+  <text x="895" y="54" class="t">worker · 单进程轮询</text>
+  <g font-size="12">
+    <rect x="895" y="70" width="170" height="40" rx="6" class="box"/><text x="905" y="95" style="font-size:12px">① Trace 聚合·计费·封口</text>
+    <rect x="895" y="118" width="170" height="40" rx="6" class="box"/><text x="905" y="143" style="font-size:12px">② 指标小时汇总</text>
+    <rect x="895" y="166" width="170" height="40" rx="6" class="box"/><text x="905" y="191" style="font-size:12px">③ 实验评测</text>
+    <rect x="895" y="214" width="170" height="40" rx="6" class="box"/><text x="905" y="239" style="font-size:12px">④ 在线评测自动化</text>
+    <rect x="895" y="262" width="170" height="40" rx="6" class="box"/><text x="905" y="287" style="font-size:12px">⑤ 告警规则评估</text>
+    <rect x="895" y="310" width="170" height="40" rx="6" class="box"/><text x="905" y="335" style="font-size:12px">⑥ 飞书通知发送</text>
+    <rect x="895" y="358" width="170" height="40" rx="6" class="box"/><text x="905" y="383" style="font-size:12px">⑦ 内容保留期清理</text>
+  </g>
+  <text x="895" y="424" class="s">③ 规则 / 工具轨迹 / LLM Judge</text>
+  <text x="895" y="444" class="s">启动时同步 pricing.yaml 价目</text>
+  <text x="895" y="464" class="s">任务表 + SKIP LOCKED 领取</text>
+  <rect x="895" y="480" width="170" height="44" rx="6" class="wip"/>
+  <text x="905" y="499" class="s wipt">开发中：① 内顺带</text>
+  <text x="905" y="515" class="s wipt">归并运行失败 → issues</text>
+
+  <!-- externals -->
+  <rect x="290" y="595" width="290" height="44" rx="8" class="wip"/>
+  <text x="305" y="622" class="s wipt">Replay 目标模型（OpenAI 兼容，按项目限额）</text>
+  <rect x="630" y="595" width="200" height="44" rx="8" class="ext"/>
+  <text x="642" y="622" class="s">DeepSeek（LLM Judge 模型）</text>
+  <rect x="880" y="595" width="200" height="44" rx="8" class="ext"/>
+  <text x="892" y="622" class="s">飞书群机器人（签名卡片）</text>
+
+  <!-- arrows -->
+  <path d="M210,95 L303,95" class="arr" marker-end="url(#a1)"/>
+  <text x="250" y="88" class="lbl" text-anchor="middle">OTLP·内容</text>
+  <path d="M210,240 C255,240 255,347 303,347" class="arr" marker-end="url(#a1)"/>
+  <text x="250" y="290" class="lbl" text-anchor="middle">CI API</text>
+  <path d="M115,360 L115,398" class="arr" marker-end="url(#a1)"/>
+  <text x="140" y="384" class="lbl">HTTPS</text>
+  <path d="M210,445 L288,445" class="arr" marker-end="url(#a1)"/>
+  <text x="250" y="438" class="lbl" text-anchor="middle">反代</text>
+  <path d="M582,200 L628,200" class="arr" marker-start="url(#a1)" marker-end="url(#a1)"/>
+  <text x="605" y="193" class="lbl" text-anchor="middle">SQL</text>
+  <path d="M582,445 L628,445" class="arr" marker-start="url(#a1)" marker-end="url(#a1)"/>
+  <text x="605" y="438" class="lbl" text-anchor="middle">内容</text>
+  <path d="M878,200 L832,200" class="arr" marker-start="url(#a1)" marker-end="url(#a1)"/>
+  <text x="855" y="193" class="lbl" text-anchor="middle">轮询</text>
+  <path d="M878,445 L832,445" class="arr" marker-end="url(#a1)"/>
+  <text x="855" y="438" class="lbl" text-anchor="middle">读/删</text>
+  <path d="M730,70 L730,98" class="arr" marker-end="url(#a1)"/>
+  <path d="M435,560 L435,593" class="warr" marker-end="url(#a1o)"/>
+  <path d="M905,560 C880,580 850,600 832,612" class="arr" marker-end="url(#a1)"/>
+  <path d="M1000,560 L1000,593" class="arr" marker-end="url(#a1)"/>
+</svg>
+</div>
+
+<!-- ============ 2. Trace 接入时序 ============ -->
+<h2 id="ingest">2. Trace 接入与聚合（时序图）</h2>
+<p class="muted">核心原则：<b>Span 是事实、Trace 是投影</b>。Ingest 只写 Span 并入队任务，Trace 汇总唯一由 Worker 计算；内容捕获在运行开始前决定，事后无法补录。</p>
+<div class="card">
+<svg viewBox="0 0 1100 730" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7e"/></marker>
+    <marker id="a2r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a96a8"/></marker>
+  </defs>
+  <!-- lanes -->
+  <g>
+    <rect x="45" y="16" width="130" height="36" rx="6" class="box"/><text x="110" y="39" text-anchor="middle" class="t">Agent + SDK</text>
+    <rect x="265" y="16" width="130" height="36" rx="6" class="grp"/><text x="330" y="39" text-anchor="middle" class="t">server</text>
+    <rect x="475" y="16" width="130" height="36" rx="6" class="store"/><text x="540" y="39" text-anchor="middle" class="t">PostgreSQL</text>
+    <rect x="655" y="16" width="130" height="36" rx="6" class="store"/><text x="720" y="39" text-anchor="middle" class="t">MinIO</text>
+    <rect x="815" y="16" width="130" height="36" rx="6" class="grp2"/><text x="880" y="39" text-anchor="middle" class="t">worker</text>
+    <rect x="955" y="16" width="130" height="36" rx="6" class="box"/><text x="1020" y="39" text-anchor="middle" class="t">浏览器</text>
+    <path d="M110,52 V720 M330,52 V720 M540,52 V720 M720,52 V720 M880,52 V720 M1020,52 V720" class="life"/>
+  </g>
+
+  <rect x="15" y="72" width="190" height="34" rx="6" class="note"/>
+  <text x="110" y="94" text-anchor="middle" style="font-size:12px">① 运行开始即定采样与捕获策略</text>
+
+  <path d="M110,140 L328,140" class="arr" marker-end="url(#a2)"/>
+  <text x="220" y="133" text-anchor="middle" class="lbl">② 已脱敏内容 POST /api/v1/content</text>
+  <path d="M330,172 L718,172" class="arr" marker-end="url(#a2)"/>
+  <text x="625" y="165" text-anchor="middle" class="lbl">写入对象（加密）</text>
+  <path d="M330,202 L538,202" class="arr" marker-end="url(#a2)"/>
+  <text x="435" y="195" text-anchor="middle" class="lbl">content_objects 元数据</text>
+  <path d="M330,232 L112,232" class="ret" marker-end="url(#a2r)"/>
+  <text x="220" y="225" text-anchor="middle" class="lbl">content_id（Span 只带引用）</text>
+
+  <path d="M110,285 L328,285" class="arr" marker-end="url(#a2)"/>
+  <text x="220" y="278" text-anchor="middle" class="lbl">③ POST /v1/traces</text>
+  <text x="220" y="300" text-anchor="middle" class="lbl">OTLP protobuf + Bearer Token</text>
+
+  <rect x="200" y="318" width="260" height="46" rx="6" class="note"/>
+  <text x="330" y="337" text-anchor="middle" style="font-size:12px">④ 鉴权 · scope · 限额 → 解码 OTLP</text>
+  <text x="330" y="355" text-anchor="middle" style="font-size:12px">→ 映射 gen_ai / OpenInference → 校验脱敏</text>
+
+  <path d="M330,395 L538,395" class="arr" marker-end="url(#a2)"/>
+  <text x="435" y="388" text-anchor="middle" class="lbl">⑤ 单事务写 spans / sessions / batch</text>
+  <text x="435" y="410" text-anchor="middle" class="lbl">+ 入队 trace_aggregation_jobs</text>
+  <path d="M330,440 L112,440" class="ret" marker-end="url(#a2r)"/>
+  <text x="220" y="433" text-anchor="middle" class="lbl">partial success（拒收 → ingest_rejects）</text>
+
+  <path d="M880,488 L542,488" class="arr" marker-end="url(#a2)"/>
+  <text x="710" y="481" text-anchor="middle" class="lbl">⑥ 领取任务（SKIP LOCKED）· 读 Span</text>
+  <rect x="780" y="505" width="200" height="46" rx="6" class="note"/>
+  <text x="880" y="524" text-anchor="middle" style="font-size:12px">纯函数聚合 · 按价目计费</text>
+  <text x="880" y="542" text-anchor="middle" style="font-size:12px">封口 open → sealed_complete/partial</text>
+  <path d="M880,582 L542,582" class="arr" marker-end="url(#a2)"/>
+  <text x="710" y="575" text-anchor="middle" class="lbl">写 traces 投影 · 小时指标</text>
+  <text x="710" y="597" text-anchor="middle" class="lbl wipt">[开发中] upsert issues</text>
+
+  <path d="M1020,635 L332,635" class="arr" marker-end="url(#a2)"/>
+  <text x="675" y="628" text-anchor="middle" class="lbl">⑦ Trace 列表 / 详情 / Session / Dashboard（按项目上下文查询 PG）</text>
+  <path d="M1020,672 L332,672" class="arr" marker-end="url(#a2)"/>
+  <text x="675" y="665" text-anchor="middle" class="lbl">查看完整内容（独立权限）</text>
+  <path d="M330,705 L718,705" class="arr" marker-end="url(#a2)"/>
+  <text x="525" y="698" text-anchor="middle" class="lbl">校验项目归属 + 访问审计 → 流式读取</text>
+</svg>
+</div>
+<p class="muted">要点：同 <code>(trace_id, span_id)</code> 幂等；子 Span 先到时 Trace 投影字段可为空；根 Span 结束后宽限 120s 或空闲 15min 封口，迟到 Span 在窗口内会触发重新聚合（<code>aggregation_revision</code> 递增）。</p>
+
+<!-- ============ 3. 质量闭环 ============ -->
+<h2 id="loop">3. 质量闭环（追踪 → 数据集 → 评测 → 对比 → 发布 → 监控）</h2>
+<p class="muted">上两行是"发布前"回归链路，最下一行是"线上"监控支线。所有对象都归属某个项目（Project）。</p>
+<div class="card">
+<svg viewBox="0 0 1100 500" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7e"/></marker>
+  </defs>
+  <text x="30" y="24" class="s">发布前回归链路</text>
+  <!-- row 1 -->
+  <rect x="30" y="40" width="230" height="86" rx="8" class="box"/>
+  <text x="44" y="64" class="t">线上 / 测试 Trace</text>
+  <text x="44" y="86" class="s">带应用版本、模型、Prompt 快照</text>
+  <text x="44" y="104" class="s">实验 Trace 带 agent.eval.case_id</text>
+
+  <rect x="300" y="40" width="230" height="86" rx="8" class="box"/>
+  <text x="314" y="64" class="t">发现问题样本</text>
+  <text x="314" y="86" class="s">候选池（自动筛出 + 忽略/恢复）</text>
+  <text x="314" y="104" class="s">人工 Review → 人工分 Score</text>
+  <rect x="300" y="132" width="230" height="30" rx="6" class="wip"/>
+  <text x="314" y="152" class="s wipt">开发中：Issues 自动归并失败</text>
+
+  <rect x="570" y="40" width="230" height="86" rx="8" class="box"/>
+  <text x="584" y="64" class="t">数据集修订</text>
+  <text x="584" y="86" class="s">从选中 Trace 原子导入</text>
+  <text x="584" y="104" class="s">修订不可变 · 条目复制内容快照</text>
+
+  <rect x="840" y="40" width="230" height="86" rx="8" class="box"/>
+  <text x="854" y="64" class="t">实验：重跑 Agent</text>
+  <text x="854" y="86" class="s">SDK runDataset 逐用例执行</text>
+  <text x="854" y="104" class="s">CI 或本地；登记 Prompt 快照</text>
+
+  <!-- row 2 -->
+  <rect x="840" y="210" width="230" height="86" rx="8" class="grp2"/>
+  <text x="854" y="234" class="t">评测运行（worker）</text>
+  <text x="854" y="256" class="s">规则 · 工具轨迹 · LLM Judge</text>
+  <text x="854" y="274" class="s">结果追加写入 scores</text>
+
+  <rect x="570" y="210" width="230" height="86" rx="8" class="box"/>
+  <text x="584" y="234" class="t">实验对比</text>
+  <text x="584" y="256" class="s">前提：同数据集修订 + 同评测器版本</text>
+  <text x="584" y="274" class="s">质量 / 平均成本 / P95 逐用例差值</text>
+
+  <rect x="300" y="210" width="230" height="86" rx="8" class="wip"/>
+  <text x="314" y="234" class="t wipt">发布报告 · CI 门禁</text>
+  <text x="314" y="256" class="s">passed / needs_review / blocked</text>
+  <text x="314" y="274" class="s">observe 或 enforce 模式</text>
+
+  <rect x="30" y="210" width="230" height="86" rx="8" class="box"/>
+  <text x="44" y="234" class="t">合并发布</text>
+  <text x="44" y="256" class="s">Prompt 随代码走 PR / CI</text>
+  <text x="44" y="274" class="s">新版本产生新的线上 Trace</text>
+
+  <path d="M260,83 L298,83" class="arr" marker-end="url(#a3)"/>
+  <path d="M530,83 L568,83" class="arr" marker-end="url(#a3)"/>
+  <text x="549" y="76" class="lbl" text-anchor="middle">入集</text>
+  <path d="M800,83 L838,83" class="arr" marker-end="url(#a3)"/>
+  <path d="M955,126 L955,208" class="arr" marker-end="url(#a3)"/>
+  <text x="962" y="170" class="lbl">按 case_id 匹配 Trace</text>
+  <path d="M840,253 L802,253" class="arr" marker-end="url(#a3)"/>
+  <path d="M570,253 L532,253" class="arr" marker-end="url(#a3)"/>
+  <path d="M300,253 L262,253" class="arr" marker-end="url(#a3)"/>
+  <path d="M145,210 L145,128" class="arr" marker-end="url(#a3)"/>
+  <text x="152" y="172" class="lbl">上线</text>
+  <path d="M415,162 C415,185 700,180 860,208" class="ret" marker-end="url(#a3)"/>
+  <text x="640" y="185" class="lbl">Judge 校准：人工分 vs Judge 一致率</text>
+
+  <!-- row 3 -->
+  <text x="30" y="350" class="s">线上监控支线（worker 定时执行）</text>
+  <rect x="30" y="366" width="230" height="86" rx="8" class="grp2"/>
+  <text x="44" y="390" class="t">在线评测自动化</text>
+  <text x="44" y="412" class="s">按规则抽样新 Trace · 可 backfill</text>
+  <text x="44" y="430" class="s">深度复核规则 · 失败可重试</text>
+
+  <rect x="300" y="366" width="230" height="86" rx="8" class="box"/>
+  <text x="314" y="390" class="t">质量指标 Dashboard</text>
+  <text x="314" y="412" class="s">成功率 · 负反馈率 · 在线通过率</text>
+  <text x="314" y="430" class="s">P95 · 成本 · 按版本分组对比</text>
+
+  <rect x="570" y="366" width="230" height="86" rx="8" class="grp2"/>
+  <text x="584" y="390" class="t">告警评估</text>
+  <text x="584" y="412" class="s">失败率 / P95 / 成本 / 在线通过率</text>
+  <text x="584" y="430" class="s">firing / resolved 去重</text>
+
+  <rect x="840" y="366" width="230" height="86" rx="8" class="ext"/>
+  <text x="854" y="390" class="t">飞书通知</text>
+  <text x="854" y="412" class="s">加密存储 Webhook 与签名密钥</text>
+  <text x="854" y="430" class="s">签名卡片推送到群</text>
+
+  <path d="M30,83 L14,83 L14,409 L28,409" class="arr" marker-end="url(#a3)"/>
+  <path d="M260,409 L298,409" class="arr" marker-end="url(#a3)"/>
+  <text x="279" y="402" class="lbl" text-anchor="middle">scores</text>
+  <path d="M530,409 L568,409" class="arr" marker-end="url(#a3)"/>
+  <path d="M800,409 L838,409" class="arr" marker-end="url(#a3)"/>
+  <path d="M685,452 C685,480 960,480 960,454" class="ret"/>
+  <text x="820" y="490" class="lbl" text-anchor="middle">告警可下钻到 Trace 列表</text>
+</svg>
+</div>
+
+<!-- ============ 4. CI 门禁时序 ============ -->
+<h2 id="ci">4. CI 回归门禁（时序图）</h2>
+<p class="muted">CI 侧全部使用项目 Token 调用 <code>/api/v1/ci/*</code>；Agent 在 CI 作业进程内被 runDataset 驱动，产生的 Trace 走正常 OTLP 接入。步骤 ⑦–⑧ 属于开发中的发布报告。</p>
+<div class="card">
+<svg viewBox="0 0 1100 470" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7e"/></marker>
+    <marker id="a4r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a96a8"/></marker>
+    <marker id="a4o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a5b"/></marker>
+  </defs>
+  <rect x="50" y="16" width="200" height="36" rx="6" class="box"/><text x="150" y="39" text-anchor="middle" class="t">CI 作业（runDataset + Agent）</text>
+  <rect x="380" y="16" width="160" height="36" rx="6" class="grp"/><text x="460" y="39" text-anchor="middle" class="t">server</text>
+  <rect x="640" y="16" width="160" height="36" rx="6" class="store"/><text x="720" y="39" text-anchor="middle" class="t">PostgreSQL</text>
+  <rect x="890" y="16" width="160" height="36" rx="6" class="grp2"/><text x="970" y="39" text-anchor="middle" class="t">worker</text>
+  <path d="M150,52 V460 M460,52 V460 M720,52 V460 M970,52 V460" class="life"/>
+
+  <path d="M150,85 L458,85" class="arr" marker-end="url(#a4)"/>
+  <text x="305" y="78" text-anchor="middle" class="lbl">① GET /ci/datasets/:id/revisions/:rev（固定修订）</text>
+  <rect x="45" y="105" width="210" height="46" rx="6" class="note"/>
+  <text x="150" y="124" text-anchor="middle" style="font-size:12px">② 逐用例运行被测 Agent</text>
+  <text x="150" y="142" text-anchor="middle" style="font-size:12px">Trace 带 agent.eval.case_id</text>
+  <path d="M150,175 L458,175" class="arr" marker-end="url(#a4)"/>
+  <text x="305" y="168" text-anchor="middle" class="lbl">③ OTLP /v1/traces（同第 2 节接入链路）</text>
+  <path d="M150,210 L458,210" class="arr" marker-end="url(#a4)"/>
+  <text x="305" y="203" text-anchor="middle" class="lbl">④ POST /ci/experiments（登记实验 + Prompt 快照）</text>
+  <path d="M460,232 L718,232" class="arr" marker-end="url(#a4)"/>
+  <text x="590" y="225" text-anchor="middle" class="lbl">experiment + evaluation_runs</text>
+  <path d="M970,270 L722,270" class="arr" marker-end="url(#a4)"/>
+  <text x="845" y="263" text-anchor="middle" class="lbl">⑤ 领取评测运行</text>
+  <path d="M970,300 L722,300" class="arr" marker-end="url(#a4)"/>
+  <text x="845" y="293" text-anchor="middle" class="lbl">按 case_id 匹配 · 评测 · 写 scores</text>
+  <path d="M150,335 L458,335" class="arr" marker-end="url(#a4)"/>
+  <path d="M458,350 L152,350" class="ret" marker-end="url(#a4r)"/>
+  <text x="305" y="328" text-anchor="middle" class="lbl">⑥ 轮询 GET /ci/experiments/:id 至完成</text>
+  <path d="M150,395 L458,395" class="warr" marker-end="url(#a4o)"/>
+  <text x="305" y="388" text-anchor="middle" class="lbl wipt">⑦ runprism-cli：POST /ci/reports（与基线对比）</text>
+  <path d="M458,430 L152,430" class="warr" marker-end="url(#a4o)"/>
+  <text x="305" y="423" text-anchor="middle" class="lbl wipt">⑧ Markdown 报告 → PR；verdict=passed 退出码 0，否则 1</text>
+</svg>
+</div>
+
+<!-- ============ 5. 认证与项目 ============ -->
+<h2 id="auth">5. 认证与项目模型</h2>
+<div class="grid2">
+  <div class="card">
+    <b>机器身份（Agent / CI）</b>
+    <p>Project API Token：只存哈希，带 scope、最近使用时间、可吊销。<b>数据归属由 Token 所属项目决定</b>，客户端无法自报项目。dev 模式自动使用 default 项目。</p>
+  </div>
+  <div class="card">
+    <b>人员身份（控制台）</b>
+    <p>OIDC（Authorization Code + PKCE）或 dev 身份 → 服务端会话；全局角色 viewer / reviewer / admin。请求带项目上下文，所有资源 ID 都校验项目归属，跨项目访问与"不存在"表现一致。查看完整内容需单独权限并留审计。</p>
+  </div>
+</div>
+
+<!-- ============ 6. 代码导读 ============ -->
+<h2 id="code">6. 代码导读</h2>
+<div class="card">
+<table>
+  <tr><th style="width:24%">目录</th><th>职责</th><th style="width:30%">建议先读</th></tr>
+  <tr><td><code>packages/contracts</code></td><td>唯一契约源：遥测属性 YAML → 生成 TS/Python 常量；跨进程 API DTO</td><td><code>schema/</code>、<code>registry/</code>、<code>src/api.ts</code></td></tr>
+  <tr><td><code>packages/sdk-typescript</code><br><code>packages/sdk-python</code></td><td>OTel 之上的语义封装：tracing、捕获策略、内容上传、OpenAI 包装器、runDataset</td><td><code>tracing.ts</code>、<code>dataset.ts</code>、<code>openai.ts</code></td></tr>
+  <tr><td><code>apps/server</code></td><td>Fastify。<code>http/routes</code> 只做协议翻译 → <code>application</code> 用例 → <code>infrastructure/postgres|otlp|minio</code> 适配器</td><td><code>composition.ts</code>、<code>application/ingest.ts</code>、<code>infrastructure/postgres/ingest-store.ts</code></td></tr>
+  <tr><td><code>apps/worker</code></td><td>单循环依次处理 7 类任务；<code>domain/</code> 为无 I/O 纯函数（聚合、轨迹、Judge 校验）</td><td><code>main.ts</code>、<code>domain/trace-aggregation.ts</code></td></tr>
+  <tr><td><code>apps/web</code></td><td>React + Vite + shadcn/ui；按 <code>features/*</code> 划分（traces、sessions、candidates、datasets、evaluations、metrics、prompts、settings…）</td><td><code>Console.tsx</code>、<code>features/traces/</code></td></tr>
+  <tr><td><code>packages/metrics</code> · <code>evaluators</code> · <code>alerts</code></td><td>Server 与 Worker 共用的纯函数：指标口径与延迟直方图、评测器规则、告警判定</td><td>各包 <code>src/index.ts</code></td></tr>
+  <tr><td><code>packages/cli</code> · <code>.github/actions/runprism-eval</code></td><td>CI 端：实验对比、发布报告与门禁退出码</td><td><code>cli.ts</code>、<code>gate.ts</code></td></tr>
+  <tr><td><code>apps/server/migrations</code></td><td>SQL 001–030（028–030 为未提交的 issues / release_reports / replay）</td><td><code>001_initial.sql</code>、<code>018_projects.sql</code></td></tr>
+  <tr><td><code>infra/</code> · <code>scripts/</code></td><td>Compose（dev / production）、nginx、备份恢复、发布冒烟；<code>check-architecture.mjs</code> 强制依赖方向</td><td><code>compose.production.yaml</code></td></tr>
+</table>
+<p class="muted" style="margin-top:10px">本地起步：<code>pnpm infra:up</code> → <code>pnpm db:migrate</code> → <code>pnpm dev</code>；跑示例 Agent：<code>pnpm examples:ts</code>。完整校验：<code>pnpm check</code>（含架构依赖检查）。</p>
+</div>
+
+<h2>与现有文档的差异</h2>
+<p><span class="tag">开发中</span> Issues（失败归并与状态流转）、发布报告（CI 门禁结论）、Replay（受控环境回放单次模型调用）三块已在工作区实现但尚未提交，<code>architecture.zh-CN.md</code>（12-12）还未收录；对应计划见 <code>product-delivery.zh-CN.md</code> 的阶段二至四。</p>
+</div>
+</body>
+</html>

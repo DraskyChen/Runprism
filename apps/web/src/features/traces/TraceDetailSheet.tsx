@@ -5,6 +5,7 @@ import {
   Database,
   Gauge,
   Link2,
+  Play,
   Wrench,
   X,
 } from "lucide-react";
@@ -55,6 +56,7 @@ export function TraceDetailSheet({
   onOpenSession,
   onOpenDatasets,
   onOpenEvaluations,
+  onReplaySpan,
   error,
 }: {
   trace: TraceView;
@@ -67,6 +69,7 @@ export function TraceDetailSheet({
     datasetId: string;
     revisionId: string;
   }) => void;
+  onReplaySpan?: (span: TraceSpanView) => void;
   error: string | null;
 }) {
   const { t } = useI18n();
@@ -246,6 +249,8 @@ export function TraceDetailSheet({
                     span={selectedSpan}
                     tab={inspectorTab}
                     onTabChange={setInspectorTab}
+                    canReplay={me.canViewContent}
+                    onReplaySpan={onReplaySpan}
                   />
                 )}
               </div>
@@ -286,11 +291,15 @@ function SpanDetail({
   span,
   tab,
   onTabChange,
+  canReplay,
+  onReplaySpan,
 }: {
   traceId: string;
   span: TraceSpanView;
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
+  canReplay: boolean;
+  onReplaySpan?: (span: TraceSpanView) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -305,6 +314,24 @@ function SpanDetail({
             {spanTypeLabel(span.type)} · {formatDuration(span.latencyMs)}
           </small>
         </div>
+        {span.type === "llm" && onReplaySpan !== undefined ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            disabled={!canReplay}
+            title={
+              canReplay
+                ? t("traceDetail.replaySpan")
+                : t("traceDetail.replayRequiresContent")
+            }
+            onClick={() => onReplaySpan(span)}
+          >
+            <Play size={12} />
+            {t("traceDetail.replaySpan")}
+          </Button>
+        ) : null}
       </div>
       <Tabs
         value={tab}

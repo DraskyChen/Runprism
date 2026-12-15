@@ -3,6 +3,7 @@ import {
   BellRing,
   Database,
   KeyRound,
+  Play,
   Search,
   Siren,
   type LucideIcon,
@@ -22,12 +23,14 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { AlertSettingsSection } from "../operations/OperationsPage.js";
+import { ReplaySettingsSection } from "../replay/ReplaySettingsSection.js";
 import { ProjectSettings } from "./ProjectSettings.js";
 import { fetchCapturePolicy, updateCapturePolicy } from "./api.js";
 
-type SettingsSection =
+export type SettingsSection =
   | "projects"
   | "capture"
+  | "replay"
   | "notifications"
   | "alerts";
 
@@ -60,6 +63,12 @@ const SETTINGS_GROUPS: Array<{
         description: "采样与内容捕获",
         icon: Database,
       },
+      {
+        id: "replay",
+        label: "模型回放",
+        description: "受控模型目标、预算与流量标识",
+        icon: Play,
+      },
     ],
   },
   {
@@ -84,11 +93,18 @@ const SETTINGS_GROUPS: Array<{
 export function SettingsPanel({
   canManage,
   projectId,
+  initialSection = "capture",
+  onReplayTargetsChange,
 }: {
   canManage: boolean;
   projectId: string;
+  initialSection?: SettingsSection;
+  onReplayTargetsChange?: () => void;
 }) {
-  const [section, setSection] = useState<SettingsSection>("capture");
+  const [section, setSection] = useState<SettingsSection>(initialSection);
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visibleGroups = SETTINGS_GROUPS.map((group) => ({
@@ -182,6 +198,21 @@ export function SettingsPanel({
           value="capture"
         >
           <CaptureSettings canManage={canManage} projectId={projectId} />
+        </TabsContent>
+        <TabsContent
+          className="settings-tab-content"
+          value="replay"
+        >
+          <SettingsContent
+            title="模型回放"
+            description="配置允许用于单次模型回放的服务端点、模型白名单、每日预算与调试流量标识。"
+          >
+            <ReplaySettingsSection
+              canManage={canManage}
+              projectId={projectId}
+              onChanged={onReplayTargetsChange}
+            />
+          </SettingsContent>
         </TabsContent>
         <TabsContent
           className="settings-tab-content"

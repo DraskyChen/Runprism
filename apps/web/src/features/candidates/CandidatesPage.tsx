@@ -62,18 +62,30 @@ import {
   useTablePagination,
 } from "@/components/ui/table-pagination";
 
-type CandidateFilter =
+export type CandidateFilter =
   | "active"
   | CandidateReason
   | "dismissed";
 
+export interface CandidateScope {
+  startedAfter?: string;
+  startedBefore?: string;
+  environment?: string;
+  appName?: string;
+  serviceVersion?: string;
+}
+
 export function CandidatesPage({
   canManage,
+  initialFilter = "active",
+  initialScope,
   onOpenTrace,
   onOpenDatasets,
   onOpenEvaluations,
 }: {
   canManage: boolean;
+  initialFilter?: CandidateFilter;
+  initialScope?: CandidateScope;
   onOpenTrace: (traceId: string) => void;
   onOpenDatasets: () => void;
   onOpenEvaluations: (selection: {
@@ -83,7 +95,8 @@ export function CandidatesPage({
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<TraceCandidateListResponse | null>(null);
-  const [filter, setFilter] = useState<CandidateFilter>("active");
+  const [filter, setFilter] = useState<CandidateFilter>(initialFilter);
+  const [scope, setScope] = useState<CandidateScope>(initialScope ?? {});
   const [search, setSearch] = useState("");
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<
     Set<string>
@@ -104,6 +117,11 @@ export function CandidatesPage({
       const page = await fetchCandidates({
         filter,
         search,
+        startedAfter: scope.startedAfter,
+        startedBefore: scope.startedBefore,
+        environment: scope.environment,
+        appName: scope.appName,
+        serviceVersion: scope.serviceVersion,
         limit: 50,
       });
       if (generation === requestGeneration.current) {
@@ -119,7 +137,7 @@ export function CandidatesPage({
         setLoading(false);
       }
     }
-  }, [filter, search]);
+  }, [filter, scope, search]);
 
   useEffect(() => {
     const timeout = window.setTimeout(
@@ -161,6 +179,11 @@ export function CandidatesPage({
       const page = await fetchCandidates({
         filter,
         search,
+        startedAfter: scope.startedAfter,
+        startedBefore: scope.startedBefore,
+        environment: scope.environment,
+        appName: scope.appName,
+        serviceVersion: scope.serviceVersion,
         cursor: data.nextCursor,
         limit: 50,
       });
@@ -274,7 +297,50 @@ export function CandidatesPage({
 
       <div className="candidate-policy-note">
         <Inbox size={16} />
-        <span>{t("candidates.policy")}</span>
+        <span>
+          {scope.startedAfter !== undefined ||
+          (scope.environment !== undefined && scope.environment !== "all") ||
+          (scope.appName !== undefined && scope.appName.trim() !== "") ||
+          (scope.serviceVersion !== undefined &&
+            scope.serviceVersion.trim() !== "")
+            ? [
+                scope.environment !== undefined && scope.environment !== "all"
+                  ? `${t("common.environment")}: ${scope.environment}`
+                  : null,
+                scope.appName !== undefined && scope.appName.trim() !== ""
+                  ? `${t("common.application")}: ${scope.appName}`
+                  : null,
+                scope.serviceVersion !== undefined &&
+                scope.serviceVersion.trim() !== ""
+                  ? `${t("common.serviceVersion")}: ${scope.serviceVersion}`
+                  : null,
+                scope.startedAfter !== undefined
+                  ? `${formatScopeTimestamp(scope.startedAfter)} – ${
+                      scope.startedBefore !== undefined
+                        ? formatScopeTimestamp(scope.startedBefore)
+                        : t("common.live")
+                    }`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : t("candidates.policy")}
+        </span>
+        {scope.startedAfter !== undefined ||
+        (scope.environment !== undefined && scope.environment !== "all") ||
+        (scope.appName !== undefined && scope.appName.trim() !== "") ||
+        (scope.serviceVersion !== undefined &&
+          scope.serviceVersion.trim() !== "") ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            className="ml-auto"
+            onClick={() => setScope({})}
+          >
+            {t("overview.resetFilters")}
+          </Button>
+        ) : null}
       </div>
 
       {error === null ? null : (
@@ -623,4 +689,16 @@ function canonicalReason(reason: CandidateReason): string {
 
 function message(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
+}
+
+function formatScopeTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hours}:${minutes}`;
 }

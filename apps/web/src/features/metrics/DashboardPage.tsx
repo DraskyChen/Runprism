@@ -69,14 +69,24 @@ import {
 export function DashboardPage({
   onDrilldown,
   initialPromptVersion = "",
+  initialFilters,
+  fixedWindow,
 }: {
   onDrilldown: (drilldown: DashboardDrilldown) => void;
   initialPromptVersion?: string;
+  initialFilters?: Partial<DashboardFilters>;
+  fixedWindow?: { startedAfter?: string; startedBefore?: string };
 }) {
   const { locale, t } = useI18n();
-  const dashboard = useDashboard({
-    promptVersion: initialPromptVersion,
-  });
+  const dashboard = useDashboard(
+    {
+      ...initialFilters,
+      ...(initialPromptVersion === ""
+        ? {}
+        : { promptVersion: initialPromptVersion }),
+    },
+    fixedWindow,
+  );
   const overview = dashboard.overview;
   const summary = overview?.summary;
 

@@ -3,6 +3,7 @@ import type {
   MetricsBreakdownResponse,
   MetricsBreakdownRow,
   MetricsDimension,
+  MetricsEvaluatorQuality,
   MetricsGranularity,
   MetricsOverviewResponse,
   MetricsPoint,
@@ -36,10 +37,25 @@ export interface NormalizedMetricsQuery {
   serviceVersion?: string;
 }
 
+export interface MetricEvaluatorQualityRow {
+  evaluatorVersionId: string;
+  evaluatorName: string;
+  evaluatorVersion: number;
+  evaluatedTraceCount: number;
+  scoredCount: number;
+  passedCount: number;
+  failedCount: number;
+  unscorableCount: number;
+  scoreCount: number;
+  scoreSum: number;
+}
+
 export interface MetricsRollupRead {
   rows: MetricRollupRow[];
   qualityRows: MetricQualityRow[];
   dataThrough: Date | null;
+  unpricedLlmCallCount?: number;
+  evaluatorQualityRows?: MetricEvaluatorQualityRow[];
 }
 
 export interface MetricsRepository {
@@ -93,6 +109,40 @@ export function createMetricsService(
         normalized.startedBefore,
       );
       const series = buildSeries(data.rows, data.qualityRows, granularity);
+      const qualityTotals = aggregateQualityRows(data.qualityRows);
+      const summary = summaryFromRows(data.rows, qualityTotals);
+      const coverageDenominator = Math.max(
+        summary.traceCount,
+        qualityTotals.traceCount,
+      );
+      const evaluatorQuality: MetricsEvaluatorQuality[] = [
+        ...(data.evaluatorQualityRows ?? []),
+      ]
+        .map((row) => ({
+          evaluatorVersionId: row.evaluatorVersionId,
+          evaluatorName: row.evaluatorName,
+          evaluatorVersion: row.evaluatorVersion,
+          evaluatedTraceCount: row.evaluatedTraceCount,
+          scoredCount: row.scoredCount,
+          passedCount: row.passedCount,
+          failedCount: row.failedCount,
+          unscorableCount: row.unscorableCount,
+          passRate: ratio(row.passedCount, row.scoredCount),
+          averageScore:
+            row.scoreCount === 0 ? null : row.scoreSum / row.scoreCount,
+          sampleCoverage:
+            coverageDenominator === 0
+              ? null
+              : Math.min(1, row.evaluatedTraceCount / coverageDenominator),
+        }))
+        .sort(
+          (left, right) =>
+            right.failedCount - left.failedCount ||
+            right.unscorableCount - left.unscorableCount ||
+            right.evaluatedTraceCount - left.evaluatedTraceCount ||
+            left.evaluatorName.localeCompare(right.evaluatorName) ||
+            right.evaluatorVersion - left.evaluatorVersion,
+        );
       return {
         scope: {
           startedAfter: normalized.startedAfter.toISOString(),
@@ -101,11 +151,10 @@ export function createMetricsService(
           generatedAt: now().toISOString(),
           dataThrough: data.dataThrough?.toISOString() ?? null,
         },
-        summary: summaryFromRows(
-          data.rows,
-          aggregateQualityRows(data.qualityRows),
-        ),
+        summary,
         series,
+        unpricedLlmCallCount: data.unpricedLlmCallCount ?? 0,
+        evaluatorQuality,
       };
     },
 
