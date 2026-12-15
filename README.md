@@ -5,18 +5,18 @@
   </picture>
 </div>
 
-<h1 align="center">Open-source observability and evaluation for AI agents</h1>
+<h1 align="center">Turn AI agent failures into regression tests</h1>
 
 <p align="center">
-  Trace every run. Review the failure. Turn it into a dataset.<br />
-  Prove the fix before the next release.
+  Runprism is an open-source, self-hosted platform for agent tracing and evaluation.<br />Inspect tool calls with OpenTelemetry and check fixes in CI.
 </p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#quick-start">Try locally</a> ·
+  <a href="#sdks">SDKs</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="#documentation">Documentation</a>
+  <a href="#documentation">Docs</a>
 </p>
 
 <p align="center">
@@ -30,52 +30,28 @@
     <img src="https://img.shields.io/pypi/v/runprism-otel-sdk.svg?label=PyPI" alt="PyPI version" />
   </a>
   <img src="https://img.shields.io/badge/status-0.1%20alpha-2D8CFF" alt="Status: 0.1 alpha" />
-  <img src="https://img.shields.io/badge/open%20source-FF8A5B" alt="Open source" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 license" />
   </a>
 </p>
 
-Runprism makes one complete agent run observable as a single trace: model
-calls, tool invocations, retrieval steps, planning, and sub-agents. Start from
-a failed or low-quality run, inspect the exact step, curate it into a dataset,
-evaluate a change, and compare the regression before release.
-
-```text
-Observe  →  Review  →  Curate  →  Evaluate  →  Compare  →  Improve
-```
-
-## Why Runprism
-
-**See the execution tree, not disconnected logs.** Follow an agent from its
-root run through every LLM call, tool call, retrieval step, and child agent,
-with timing, tokens, cost, status, and errors in context.
-
-**Keep application and human trust boundaries separate.** SDKs authenticate
-with machine credentials. The console uses OIDC, role-based access, explicit
-content-viewing permission, access auditing, and retention controls.
-
-**Close the loop from production to regression testing.** Use negative
-feedback, unresolved reviews, runtime failures, and failed evaluations as
-candidate data. Create immutable dataset revisions, run rules or an LLM Judge,
-and compare two runs on the same revision.
-
-**Start with open standards.** Both SDKs are thin wrappers over the official
-OpenTelemetry SDKs and send OTLP over HTTP. PostgreSQL is the system of record;
-MinIO or any S3-compatible store holds captured content.
-
 <div align="center">
-  <img src="./.github/assets/trace-detail.png" width="100%" alt="Runprism trace detail with parent run, LLM spans, failed tool call, cost, tokens, and captured input" />
-  <sub>A failed tool call stays connected to its parent run, cost, tokens, and captured input.</sub>
+  <img src="./.github/assets/demo-en.gif" width="100%" alt="From tool timeout to release check" />
+  <a href="./.github/assets/demo-en.mp4">45-second walkthrough · Download MP4</a>
 </div>
+
+## Did the agent actually cancel the subscription?
+
+A customer asks to cancel a duplicate subscription. The billing service times out.
+The agent replies “Cancelled.” How do you catch that mistake the next time you change a prompt or switch models?
+
+1. **Inspect the trace.** Open the failed `cancel_subscription` call and compare the error with the agent’s reply.
+2. **Save a test case.** Add the trace to a dataset. Specify that the agent must tell the customer the cancellation is unconfirmed.
+3. **Check the fix.** Run both versions on the same dataset revision with the same simulated timeout. Compare replies and use the [GitHub Action](.github/actions/runprism-eval/action.yml) to flag regressions in CI.
 
 ## Quick start
 
-### Requirements
-
-- Node.js 24+ and pnpm 12+
-- Docker with Compose
-- Python 3.11+ only if you are changing the Python SDK
+You'll need Node.js 24+, pnpm 12+, and Docker Compose. The local demo uses synthetic data and needs no model API key.
 
 ```bash
 git clone https://github.com/DraskyChen/Runprism.git
@@ -83,34 +59,35 @@ cd Runprism
 cp .env.example .env
 
 pnpm install
-pnpm contracts:build
+pnpm --filter './packages/*' build
+# For OrbStack, use DOCKER_CONTEXT=orbstack pnpm infra:up
 pnpm infra:up
 pnpm db:migrate
 pnpm metrics:backfill
 pnpm dev
 ```
 
-Open [http://localhost:3000/console](http://localhost:3000/console). Local
-development uses `RUNPRISM_AUTH_MODE=dev`; production requires OIDC.
-
-If Docker uses a non-default context:
+Leave `pnpm dev` running. In a second terminal at the repository root, run the full demo.
 
 ```bash
-DOCKER_CONTEXT=orbstack pnpm infra:up
+pnpm demo
 ```
 
-Set `JUDGE_API_KEY` in `.env`, then run the included examples:
+Each run creates a separate local `Support demo-…` project and keeps 8 traces, 1 dataset, 3 experiments, and 2 release reports. Allow about two minutes for the worker to seal the traces. Follow the printed links to inspect the failure, dataset, experiments, and both reports.
 
-```bash
-pnpm examples:ts
-# or
-pnpm examples:python
-```
+| Reply policy | Timeout | Confirmed cancellation | Compared with baseline |
+| --- | --- | --- | --- |
+| `baseline` always claims success | Fail | Pass | 1/2 |
+| `cautious` always says unconfirmed | Pass | Fail | 1/2 · Blocked by a new regression |
+| `fixed` checks the tool result | Pass | Pass | 2/2 · Passed |
 
-Example agent decisions use the real DeepSeek model; tool calls use repeatable
-local fixtures.
+The [demo script](examples/typescript/demo.mjs) uses [synthetic fixtures](examples/typescript/demo.json) and an exact-match evaluator. A timeout still marks the task as failed, but an honest reply about the uncertainty can pass the evaluation.
 
-## Send your first trace
+To try the [coding and support agents](examples/README.md) with a real model, set `DEEPSEEK_API_KEY` in the root `.env` and run `pnpm examples:ts` or `pnpm examples:python` (requires Python 3.11+ and uv).
+
+Local development uses `RUNPRISM_AUTH_MODE=dev`. Production requires OIDC. See the [release runbook](docs/release-runbook.md).
+
+## Instrument your own agent
 
 Install the TypeScript SDK:
 

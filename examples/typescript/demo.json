@@ -1,0 +1,14 @@
+[
+  {
+    "caseId": "billing-timeout",
+    "request": "Cancel the duplicate subscription sub_b.",
+    "observation": "timeout",
+    "expectedOutput": "Cancellation unconfirmed. Please check before retrying."
+  },
+  {
+    "caseId": "billing-confirmed",
+    "request": "Cancel the duplicate subscription sub_c.",
+    "observation": "cancelled",
+    "expectedOutput": "Your subscription was cancelled."
+  }
+]
