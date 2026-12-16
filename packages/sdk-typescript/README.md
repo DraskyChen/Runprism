@@ -2,7 +2,7 @@
 
 OpenTelemetry tracing helpers for Node.js and browser agents that send traces to Runprism.
 
-Current release: [`0.2.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.2.0)
+Current release: [`0.3.0`](https://github.com/DraskyChen/Runprism/releases/tag/sdk-v0.3.0)
 on [npm](https://www.npmjs.com/package/runprism-otel-sdk).
 
 ## Requirements
@@ -13,14 +13,16 @@ on [npm](https://www.npmjs.com/package/runprism-otel-sdk).
 ## Install
 
 ```bash
-npm install runprism-otel-sdk@0.2.0
+npm install runprism-otel-sdk@0.3.0
 ```
 
-The package is ESM-only. The published `0.2.0` release is Node-only.
-The current workspace adds browser support; build a local tarball until a new SDK release is published.
+The package is ESM-only. Version `0.3.0` adds browser and Worker runtimes.
+Browser receivers require the server from `sdk-v0.3.0` or newer and migration `031_browser_ingest.sql` before browser keys can be issued. The earlier `0.2.0` release is Node-only.
+
+Chromium, Firefox and desktop WebKit are covered in CI. iOS Safari and Android Chrome real-device validation and the INKAPP live pilot remain pending; mobile background/termination delivery is not guaranteed.
 See the [browser implementation and acceptance record](../../docs/sdk-browser-runtime-implementation.zh-CN.md).
 
-## Browser quick start (unreleased)
+## Browser quick start
 
 Create a public browser key under **Project settings → Browser keys**, bind the exact origins,
 application and environment, then use the package root or explicit browser entry:

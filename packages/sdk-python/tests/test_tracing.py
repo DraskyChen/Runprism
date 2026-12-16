@@ -51,7 +51,7 @@ def test_agent_llm_and_failed_tool_spans_share_one_trace(
     llm = by_name["chat"]
     tool = by_name["query_order"]
 
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
     assert root.resource.attributes["agent.sdk.version"] == __version__
     assert root.attributes[Attr.AGENT_SPAN_TYPE] == "agent.run"
     assert root.attributes[Attr.AGENT_RUN_STATUS] == "success"

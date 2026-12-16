@@ -4,7 +4,25 @@ The TypeScript and Python SDKs share one package version and one release tag.
 Registry versions are immutable; never reuse a published version for different
 bytes.
 
-## Current release
+## SDK 0.3.0
+
+The browser runtime release uses `sdk-v0.3.0` and synchronized npm/PyPI version
+`0.3.0`. The tag identifies the exact release source and the GitHub Release
+contains the verified npm, wheel, sdist and SHA256SUMS artifacts.
+
+- TypeScript: Node >=22.15, ESM, browser/Worker conditional exports and explicit
+  `/node`, `/browser`, `/adapters/pi` entries.
+- Python: >=3.11, synchronized SDK version and telemetry attribute constants.
+- Browser receivers require migration `031_browser_ingest.sql`; server deployment
+  is separate from package publication.
+- Desktop Chromium/Firefox/WebKit and package smoke tests are covered in CI.
+  iOS/Android real-device checks and the INKAPP live pilot remain pending and are
+  disclosed in the [release notes](releases/sdk-v0.3.0.md).
+
+The publication jobs still require the protected `sdk-release` approval. This
+release is also the first validation of the canonical npm Trusted Publisher.
+
+## Previous release: 0.2.0
 
 | Field | Value |
 | --- | --- |
@@ -59,12 +77,12 @@ ESM-only.
 | CommonJS | Not supported | ESM package only |
 | Runprism telemetry contract | Major version `0` | `0.1` |
 
-The current workspace contains an **unreleased** browser runtime. Its Node
+SDK `0.3.0` adds the browser runtime. Its Node
 runtime requires `>=22.15.0`, matching the locked OpenTelemetry dependencies;
 CI now tests Node 22.15 and 24 and the three browser engines. The table above
 records the historical `0.2.0` release, not the new implementation's acceptance.
 See [browser implementation and pending acceptance](sdk-browser-runtime-implementation.zh-CN.md).
-Choose a new synchronized SDK version before publishing these changed bytes.
+SDK `0.3.0` uses a new synchronized version; the published `0.2.0` artifacts remain immutable.
 
 ## Published artifacts
 
