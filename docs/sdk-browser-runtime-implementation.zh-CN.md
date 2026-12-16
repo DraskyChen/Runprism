@@ -52,20 +52,20 @@ CORS 只覆盖上述四个浏览器端点，预检无需凭证，使用有效 Ke
 | npm 安装包 | Node 成功/失败烟测、根与显式 Node 入口单例、dataset 导出通过 |
 | 浏览器安装包 | esbuild、Vite 构建通过；不安装 Node 类型的消费项目声明检查通过，浏览器模块图无 Node runtime/内置模块 |
 | Chromium | 160.0.8195.19：原生 async/await、跨域 protobuf/内容/反馈、Worker、真实导航离开通过 |
+| Firefox | 162.0：Linux CI 上原生 async/await、跨域 protobuf/内容/反馈、Worker、真实导航离开通过 |
 | WebKit | 27.2：同上通过 |
 | Python | Ruff、mypy、10 项测试，以及 wheel/sdist 成功/失败安装烟测通过；契约快照同步生成 |
 | Key 管理界面 | 本地模拟 API 下创建、原始值展示、撤销流程通过；截图保存在 `.audit/browser-runtime/browser-key-settings.png` |
 | Web 构建 | 通过；修复本机缺失的 tslib 安装目录后重新验证，未改变该依赖版本 |
 | 许可证与包体 | 浏览器产物约 123 kB（gzip 约 29 kB）；构建核查所绑定 OTel 依赖均为 Apache-2.0，并生成第三方声明。Node engine 修正为依赖实际要求的 >=22.15.0 |
 
-安装包证据在本地 `artifacts/sdk`；日志在本机临时目录中，后续可由 CI 重新生成。CI 和 SDK 发布工作流默认执行 Chromium/Firefox/WebKit 三种引擎以及安装包检查；本地可通过 `SDK_BROWSER_ENGINES` 明确选择实际可运行的引擎，不能将选跑称为全矩阵通过。
+安装包证据在本地 `artifacts/sdk`；[PR #26 首轮 CI](https://github.com/DraskyChen/Runprism/actions/runs/49757798379) 的九项检查全部通过，包括三浏览器、Node 22.15、Python 3.11/3.12/3.13 和容器构建。首轮数据库任务有三组历史测试因缺少 `RUNPRISM_TEST_DATABASE_URL` 被跳过；本轮补上该变量，要求后续 CI 执行全部 16 项集成测试。CI 和 SDK 发布工作流默认执行 Chromium/Firefox/WebKit 三种引擎以及安装包检查；本地可通过 `SDK_BROWSER_ENGINES` 明确选择实际可运行的引擎，不能将选跑称为全矩阵通过。
 
 ## 尚未通过的验收与发布限制
 
-- Firefox 162.0 的本机 Playwright 进程在启动阶段报 `Could not find profile folder`。更换临时目录并使用已存在的独立 profile 后仍失败，因此本轮未取得 Firefox 执行证据；需在 CI 或可用机器补齐。
 - iOS Safari、Android Chrome 真机后台、恢复、离开及强杀测试尚未执行。单元测试中的 hidden/BFCache 事件分支验证不能替代真机验收，桌面 WebKit 也不能替代 iOS Safari。
 - 队列与内存额度是初始工程值，未完成目标移动设备上的持续负载和内存压测。内存队列无法保证断网、系统终止或浏览器共享 keepalive 配额不足时送达。
 - INKAPP 实际 `streamFn`、SSE 转换、结算恢复 usage、runId/traceId 持久化与真实任务回查留到下一轮试点；本轮不修改业务协议，不宣称已展示真实 INKAPP 链路。
-- 未选择新版本号、未部署、未发布。代码推送不代表完成发布验收。补齐浏览器和真机验收、实际试点并完成发布复核后，再确定版本与发布。
+- 未选择新版本号、未部署、未发布。代码推送不代表完成发布验收。补齐真机验收、实际试点并完成发布复核后，再确定版本与发布。
 
 接入示例见 [SDK README](../packages/sdk-typescript/README.md)。

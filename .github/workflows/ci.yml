@@ -107,6 +107,7 @@ jobs:
           - 9001:9001
     env:
       DATABASE_URL: postgres://runprism:runprism_dev@127.0.0.1:5432/runprism
+      RUNPRISM_TEST_DATABASE_URL: postgres://runprism:runprism_dev@127.0.0.1:5432/runprism
       S3_ENDPOINT: http://127.0.0.1:9000
       S3_REGION: us-east-1
       S3_BUCKET: runprism-content
