@@ -91,7 +91,7 @@ pnpm demo
 安装 TypeScript SDK：
 
 ```bash
-npm install runprism-otel-sdk@0.2.0
+npm install runprism-otel-sdk@0.3.0
 ```
 
 ```ts
@@ -160,8 +160,10 @@ try {
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
-| Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
+| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.3.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| Python 3.11+ | `pip install runprism-otel-sdk==0.3.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.3.0/) |
+
+`0.3.0` 为同一 npm 包增加浏览器 Runtime。浏览器接收端须升级并执行迁移 `031_browser_ingest.sql`；见 [SDK 浏览器指南](packages/sdk-typescript/README.md#browser-quick-start)。
 
 npm 包仅支持 ESM。两个运行时都会在最低支持版本上做 Smoke Test，并通过
 `sdk-v*` GitHub 标签同步发布。

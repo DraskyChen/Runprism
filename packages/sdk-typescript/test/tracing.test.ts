@@ -38,7 +38,7 @@ afterAll(async () => {
 
 describe("Runprism TypeScript SDK", () => {
   it("exposes the packaged SDK version", () => {
-    expect(SDK_VERSION).toBe("0.2.0");
+    expect(SDK_VERSION).toBe("0.3.0");
   });
 
   it("creates one trace for the run, LLM call, and failed tool call", async () => {

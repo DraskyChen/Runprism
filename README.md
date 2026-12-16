@@ -92,7 +92,7 @@ Local development uses `RUNPRISM_AUTH_MODE=dev`. Production requires OIDC. See t
 Install the TypeScript SDK:
 
 ```bash
-npm install runprism-otel-sdk@0.2.0
+npm install runprism-otel-sdk@0.3.0
 ```
 
 ```ts
@@ -162,8 +162,10 @@ maintained.
 
 | Runtime | Install | Import | Release |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
-| Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
+| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.3.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| Python 3.11+ | `pip install runprism-otel-sdk==0.3.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.3.0/) |
+
+Version `0.3.0` adds browser tracing through the same npm package. Browser receivers must be upgraded with migration `031_browser_ingest.sql`; see the [browser guide](packages/sdk-typescript/README.md#browser-quick-start).
 
 The npm package is ESM-only. Both runtimes are verified on their minimum
 runtime and published under `sdk-v*` GitHub tags.
