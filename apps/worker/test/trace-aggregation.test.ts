@@ -123,6 +123,20 @@ describe("trace aggregation", () => {
       "2026-11-21T00:02:03.000Z",
     );
   });
+  it("seals a browser trace with a missing subtree as partial even if its root claims success", () => {
+    const root = span({ span_id: "root", span_type: "agent.run", attributes: { "agent.run.status": "success", "agent.run.expected_child_spans": 2 } });
+    const child = span({ span_id: "child", parent_span_id: "root", span_type: "llm.call" });
+    const partial = aggregateTraceSpans("trace", [root, child], clock("2026-11-21T00:15:01Z"));
+    expect(partial.ingestState).toBe("sealed_partial"); expect(partial.usageMissingCount).toBe(1);
+    root.attributes["agent.run.expected_child_spans"] = 1;
+    expect(aggregateTraceSpans("trace", [root, child], clock("2026-11-21T00:15:01Z")).ingestState).toBe("sealed_complete");
+  });
+  it("keeps unknown and actual zero usage distinct, and marks a browser trace without an agent root partial", () => {
+    const llm = span({ span_id: "llm", span_type: "llm.call", input_tokens: "0", output_tokens: "0", resource_attributes: { "agent.sdk.runtime": "browser" } });
+    const trace = aggregateTraceSpans("trace", [llm], clock("2026-11-21T00:15:01Z"));
+    expect(trace.usageMissingCount).toBe(0); expect(trace.ingestState).toBe("sealed_partial");
+  });
+
 });
 
 function clock(now: string) {

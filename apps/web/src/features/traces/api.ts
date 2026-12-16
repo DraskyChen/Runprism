@@ -177,6 +177,7 @@ function queryParameters(
 ): URLSearchParams {
   const params = new URLSearchParams();
   params.set("startedAfter", startedAfter);
+  if (filters.credentialKind !== undefined && filters.credentialKind !== "all") params.set("credentialKind", filters.credentialKind);
   if (filters.startedBefore !== undefined) {
     params.set("startedBefore", filters.startedBefore);
   }
@@ -238,6 +239,9 @@ function toTraceView(trace: TraceListItem): TraceView {
     status: normalizeTraceStatus(trace.runStatus),
     ingestState: trace.ingestState,
     latencyMs: trace.latencyMs ?? 0,
+    costKnown: trace.costMicros !== null,
+    usageKnown: trace.inputTokens !== null && trace.outputTokens !== null,
+    credentialKind: trace.credentialKind,
     costMicros: trace.costMicros ?? 0,
     inputTokens: trace.inputTokens ?? 0,
     outputTokens: trace.outputTokens ?? 0,

@@ -365,7 +365,7 @@ async function loadWork(
       c.id as evaluation_case_id, c.case_id, c.candidate_trace_id,
       i.input_content_ref, i.expected_output_content_ref, i.expected_behavior,
       c.candidate_output_content_ref,
-      t.duration_ms, t.cost_micros, t.tool_error_count, t.step_count,
+      t.duration_ms, case when t.usage_missing_count > 0 then null else t.cost_micros end as cost_micros, t.tool_error_count, t.step_count,
       coalesce((
         select jsonb_agg(
           jsonb_build_object(

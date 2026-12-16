@@ -219,7 +219,7 @@ export function createPostgresEvaluationRepository(
           t.trace_id,
           s.output_content_ref as candidate_output_content_ref,
           t.duration_ms,
-          t.cost_micros,
+          case when t.usage_missing_count > 0 then null else t.cost_micros end as cost_micros,
           t.tool_error_count,
           t.step_count,
           coalesce((
@@ -780,6 +780,11 @@ async function loadCandidateTraces(
     "t.project_id = $3",
   ];
   const selector = input.traceSelector;
+  if (selector.credentialKind !== undefined) {
+    values.push(selector.credentialKind);
+    conditions.push(`exists (select 1 from trace_ownership o where o.trace_id = t.trace_id and o.credential_kind = $${values.length})`);
+  }
+
   if (selector.startedBefore !== undefined) {
     values.push(selector.startedBefore);
     conditions.push(`t.start_time < $${values.length}`);
@@ -883,7 +888,7 @@ async function loadEvaluation(
       c.id as evaluation_case_id, c.dataset_item_id, c.case_id,
       c.candidate_trace_id, c.status, c.score, c.passed, c.reason, c.error,
       t.duration_ms as candidate_latency_ms,
-      t.cost_micros as candidate_cost_micros,
+      case when t.usage_missing_count > 0 then null else t.cost_micros end as candidate_cost_micros,
       j.status as judge_status, j.provider as judge_provider,
       j.model as judge_model, j.prompt_content_ref, j.response_content_ref,
       j.input_tokens as judge_input_tokens,
@@ -1021,7 +1026,7 @@ function summaryQuery(where = ""): string {
   join evaluator_versions v on v.id = e.evaluator_version_id
   left join lateral (
     select
-      avg(t.cost_micros)::double precision as average_cost_micros,
+      avg(case when t.usage_missing_count > 0 then null else t.cost_micros end)::double precision as average_cost_micros,
       percentile_cont(0.5) within group (
         order by t.duration_ms::double precision
       ) as p50_latency_ms,

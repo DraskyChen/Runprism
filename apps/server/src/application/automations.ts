@@ -23,6 +23,7 @@ import type { HumanPrincipal } from "./auth.js";
 import { DEFAULT_PROJECT_ID } from "./projects.js";
 
 export interface NormalizedAutomationSelector {
+  credentialKind?: "project_token" | "browser";
   appName?: string;
   promptVersion?: string;
   serviceVersion?: string;
@@ -454,7 +455,9 @@ export function normalizeAutomationSelector(
   ) {
     throw new AutomationValidationError("Invalid selector.runStatus");
   }
+  if (input.credentialKind !== undefined && !["project_token", "browser"].includes(input.credentialKind)) throw new AutomationValidationError("Invalid selector.credentialKind");
   return {
+    ...optionalEntry("credentialKind", input.credentialKind),
     ...optionalEntry(
       "appName",
       optionalText(input.appName, "selector.appName", 200),

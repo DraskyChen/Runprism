@@ -38,6 +38,7 @@ export function registerContentRoutes(
       const apiKey = request.headers["x-api-key"];
       const principal = await authorizeIngest({
         authorization: request.headers.authorization,
+        origin: request.headers.origin,
         apiKey: typeof apiKey === "string" ? apiKey : apiKey?.[0],
       });
       if (principal === null) {
@@ -64,7 +65,7 @@ export function registerContentRoutes(
             redactionRuleVersion: request.body.redactionRuleVersion,
             body: Buffer.from(request.body.content, "utf8"),
           },
-          { projectId: principal.projectId },
+          { projectId: principal.projectId, browserKeyId: principal.browser?.id },
         );
         const response: ContentUploadResponse = {
           contentId: record.contentId,

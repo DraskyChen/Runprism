@@ -207,6 +207,7 @@ export function TraceListPage({
     eligibleTraces.length > 0 &&
     eligibleTraces.every((trace) => selectedTraceIds.has(trace.id));
   const activeFilterCount = [
+    filters.credentialKind !== undefined && filters.credentialKind !== "all",
     filters.timeRange !== DEFAULT_FILTERS.timeRange,
     filters.environment !== DEFAULT_FILTERS.environment,
     filters.status !== DEFAULT_FILTERS.status,
@@ -220,6 +221,7 @@ export function TraceListPage({
   ].filter(Boolean).length;
 
   const resetFilters = () => {
+    setFilter("credentialKind", "all");
     setFilter("timeRange", DEFAULT_FILTERS.timeRange);
     setFilter("startedAfter", undefined);
     setFilter("startedBefore", undefined);
@@ -470,6 +472,7 @@ export function TraceListPage({
                     : []),
                 ]}
               />
+              <Select label="采集来源" value={filters.credentialKind ?? "all"} onChange={(value) => setFilter("credentialKind", value as TraceFilters["credentialKind"])} options={[["all", "全部来源"], ["project_token", "服务端凭证"], ["browser", "浏览器公开 Key"]]} />
               <Select
                 label={t("common.environment")}
                 value={filters.environment}
@@ -851,7 +854,7 @@ export function TraceListPage({
                       ) : null}
                       {visibleColumns.has("cost") ? (
                         <TableCell>
-                          {formatCost(trace.costMicros)}
+                          {(trace.costKnown === false ? "—" : formatCost(trace.costMicros))}
                         </TableCell>
                       ) : null}
                       {visibleColumns.has("model") ? (
@@ -867,9 +870,7 @@ export function TraceListPage({
                       ) : null}
                       {visibleColumns.has("tokens") ? (
                         <TableCell>
-                          {(
-                            trace.inputTokens + trace.outputTokens
-                          ).toLocaleString()}
+                          {(trace.usageKnown === false ? "—" : (trace.inputTokens + trace.outputTokens).toLocaleString())}
                         </TableCell>
                       ) : null}
                       {visibleColumns.has("steps") ? (

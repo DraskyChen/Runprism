@@ -16,9 +16,9 @@ export function createPostgresContentRepository(
         `insert into content_objects (
           content_id, project_id, object_key, owner_app, content_kind, media_type,
           capture_mode, size_bytes, sha256, redaction_rule_version,
-          encryption, status, expires_at
+          encryption, status, expires_at, browser_key_id
         ) values (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
         )`,
         [
           record.contentId,
@@ -34,6 +34,7 @@ export function createPostgresContentRepository(
           record.encryption,
           record.status,
           record.expiresAt,
+          record.browserKeyId ?? null,
         ],
       );
     },

@@ -116,8 +116,11 @@ async function verifyNpmArchive(archive, expectedName) {
   for (const required of [
     "package/README.md",
     "package/LICENSE",
-    "package/dist/index.js",
-    "package/dist/index.d.ts",
+    "package/dist/node/index.js",
+    "package/dist/browser/index.js",
+    "package/dist/adapters/pi/index.js",
+    "package/dist/types/index.d.ts",
+    "package/dist/types/browser.d.ts",
   ]) {
     if (!files.includes(required)) {
       throw new Error(`npm package is missing ${required}`);
@@ -193,6 +196,7 @@ async function smokeTypeScript(archive, tempRoot, environment) {
     cwd: directory,
     env: environment,
   });
+  run("pnpm", ["--filter", "runprism-otel-sdk", "browser:verify", directory], { env: environment });
 }
 
 async function smokePython(wheel, tempRoot, environment) {

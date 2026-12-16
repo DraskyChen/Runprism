@@ -52,6 +52,8 @@ jobs:
         run: pnpm check
       - name: Verify SDK release metadata
         run: pnpm sdk:check
+      - name: Install browser test engines
+        run: pnpm --filter runprism-otel-sdk exec playwright install --with-deps chromium firefox webkit
       - name: Build and smoke-test packages
         run: pnpm sdk:verify
       - uses: actions/upload-artifact@v4
@@ -60,7 +62,7 @@ jobs:
           path: artifacts/sdk
           if-no-files-found: error
 
-  node20-smoke:
+  node22-smoke:
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -69,12 +71,12 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && inputs.release_tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22.15.0"
       - uses: actions/download-artifact@v4
         with:
           name: sdk-packages
           path: artifacts/sdk
-      - name: Smoke-test npm package on Node.js 20
+      - name: Smoke-test npm package on Node.js 22.15
         run: |
           TEMP_DIR="$(mktemp -d)"
           cd "$TEMP_DIR"
@@ -115,7 +117,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/sdk-v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
     needs:
       - verify
-      - node20-smoke
+      - node22-smoke
     runs-on: ubuntu-latest
     environment: sdk-release
     permissions:
@@ -144,7 +146,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/sdk-v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
     needs:
       - verify
-      - node20-smoke
+      - node22-smoke
       - python-smoke
     runs-on: ubuntu-latest
     environment: sdk-release

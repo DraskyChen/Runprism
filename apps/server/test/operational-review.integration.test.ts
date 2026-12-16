@@ -100,11 +100,11 @@ describe.skipIf(!enabled)("operational review integration", () => {
         },
       },
       content: {
-        endpoint: "http://127.0.0.1:9000",
+        endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
         region: "us-east-1",
-        bucket: "runprism-content",
-        accessKey: "runprism",
-        secretKey: "runprism_dev_secret",
+        bucket: process.env.S3_BUCKET ?? "runprism-content",
+        accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+        secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
         maxBytes: 2 * 1024 * 1024,
         retentionDays: 30,
         datasetRetentionDays: 180,
@@ -266,11 +266,11 @@ describe.skipIf(!enabled)("operational review integration", () => {
         [datasetContentIds],
       );
       const blobs = createMinioContentStore({
-        endpoint: "http://127.0.0.1:9000",
+        endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
         region: "us-east-1",
-        bucket: "runprism-content",
-        accessKey: "runprism",
-        secretKey: "runprism_dev_secret",
+        bucket: process.env.S3_BUCKET ?? "runprism-content",
+        accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+        secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
       });
       for (const row of sourceContent.rows) {
         cleanupObjectKeys.push(row.object_key);
@@ -858,18 +858,18 @@ describe.skipIf(!enabled)("operational review integration", () => {
       createPostgresEvaluationWorkerStore(
         pool,
         createObjectTextReader({
-          endpoint: "http://127.0.0.1:9000",
+          endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "runprism-content",
-          accessKey: "runprism",
-          secretKey: "runprism_dev_secret",
+          bucket: process.env.S3_BUCKET ?? "runprism-content",
+          accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+          secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
         }),
         createObjectTextWriter({
-          endpoint: "http://127.0.0.1:9000",
+          endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "runprism-content",
-          accessKey: "runprism",
-          secretKey: "runprism_dev_secret",
+          bucket: process.env.S3_BUCKET ?? "runprism-content",
+          accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+          secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
         }),
       ),
     );
@@ -982,18 +982,18 @@ describe.skipIf(!enabled)("operational review integration", () => {
       createPostgresEvaluationWorkerStore(
         pool,
         createObjectTextReader({
-          endpoint: "http://127.0.0.1:9000",
+          endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "runprism-content",
-          accessKey: "runprism",
-          secretKey: "runprism_dev_secret",
+          bucket: process.env.S3_BUCKET ?? "runprism-content",
+          accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+          secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
         }),
         createObjectTextWriter({
-          endpoint: "http://127.0.0.1:9000",
+          endpoint: process.env.S3_ENDPOINT ?? "http://127.0.0.1:9000",
           region: "us-east-1",
-          bucket: "runprism-content",
-          accessKey: "runprism",
-          secretKey: "runprism_dev_secret",
+          bucket: process.env.S3_BUCKET ?? "runprism-content",
+          accessKey: process.env.S3_ACCESS_KEY ?? "runprism",
+          secretKey: process.env.S3_SECRET_KEY ?? "runprism_dev_secret",
         }),
       ),
       {

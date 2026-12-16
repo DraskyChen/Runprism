@@ -1,3 +1,5 @@
+import { createBrowserIngestService } from "./application/browser-ingest.js";
+import { createPostgresBrowserIngestRepository } from "./infrastructure/postgres/browser-ingest-repository.js";
 import type { Pool } from "pg";
 
 import type { ServerDependencies } from "./application/dependencies.js";
@@ -90,6 +92,7 @@ export async function createServerDependencies(
     await projects.bootstrapLegacyToken(options.ingestToken);
   }
 
+  const browserIngest = createBrowserIngestService(createPostgresBrowserIngestRepository(options.pool));
   const evaluations = createEvaluationService(
     createPostgresEvaluationRepository(options.pool),
     {
@@ -103,6 +106,7 @@ export async function createServerDependencies(
   );
 
   return {
+    browserIngest,
     healthCheck: async () => {
       await options.pool.query("select 1");
     },
@@ -159,6 +163,6 @@ export async function createServerDependencies(
     ),
     reports,
     projects,
-    authorizeIngest: (request) => projects.authenticateRequest(request),
+    authorizeIngest: (request) => request.authorization?.startsWith("Bearer rp_browser_") ? browserIngest.authenticate(request.authorization, request.origin) : projects.authenticateRequest(request),
   };
 }

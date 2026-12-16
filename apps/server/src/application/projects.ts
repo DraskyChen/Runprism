@@ -19,6 +19,8 @@ import { signCapturePolicy } from "./capture-policy.js";
 export { DEFAULT_PROJECT_ID };
 
 export interface ProjectPrincipal {
+  credentialKind?: "project_token" | "browser";
+  browser?: import("./browser-ingest.js").BrowserKeyRecord;
   projectId: string;
   tokenId: string;
   scopes: ProjectTokenScope[];

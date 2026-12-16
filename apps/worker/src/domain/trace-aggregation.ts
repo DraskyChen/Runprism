@@ -48,6 +48,8 @@ export interface AggregatedTrace {
   llmCallCount: number;
   toolCallCount: number;
   toolErrorCount: number;
+  usageMissingCount: number;
+  costMissingCount: number;
   inputTokens: number;
   outputTokens: number;
   costMicros: number;
@@ -80,7 +82,11 @@ export function aggregateTraceSpans(
   const firstSpan = spans[0];
   const lastSpan = spans[spans.length - 1];
   const fallback = root ?? firstSpan;
-  if (firstSpan === undefined || lastSpan === undefined || fallback === undefined) {
+  if (
+    firstSpan === undefined ||
+    lastSpan === undefined ||
+    fallback === undefined
+  ) {
     throw new Error(`Trace ${traceId} has no usable spans`);
   }
 
@@ -92,24 +98,42 @@ export function aggregateTraceSpans(
   const model =
     firstLlm === undefined
       ? null
-      : stringValue(firstLlm.attributes["gen_ai.request.model"]) ?? null;
+      : (stringValue(firstLlm.attributes["gen_ai.request.model"]) ?? null);
   const promptVersion =
     stringValue(rootAttributes["agent.prompt.version"]) ??
     (firstLlm === undefined
       ? null
-      : stringValue(firstLlm.attributes["agent.prompt.version"]) ?? null);
+      : (stringValue(firstLlm.attributes["agent.prompt.version"]) ?? null));
   const evalCaseId = stringValue(rootAttributes["agent.eval.case_id"]);
   const sealAfter =
     root === undefined
       ? new Date(lastSpan.end_time.getTime() + clock.idleTimeoutMs)
       : new Date(root.end_time.getTime() + clock.rootSealGraceMs);
   const sealed = clock.now >= sealAfter;
-  const ingestState =
-    !sealed
-      ? "open"
-      : root === undefined
-        ? "sealed_partial"
-        : "sealed_complete";
+  const expected = rootAttributes["agent.run.expected_child_spans"];
+  const expectedMismatch =
+    typeof expected === "number" &&
+    Number.isSafeInteger(expected) &&
+    expected >= 0 &&
+    spanIds.size - 1 !== expected;
+  const missingParent = spans.some(
+    (span) => span.parent_span_id !== null && !spanIds.has(span.parent_span_id),
+  );
+  const browserRuntime =
+    root?.resource_attributes["agent.ingest.credential_kind"] === "browser" ||
+    ["browser", "worker"].includes(
+      String(root?.resource_attributes["agent.sdk.runtime"]),
+    );
+  const incomplete =
+    root === undefined ||
+    (browserRuntime && root.span_type !== "agent.run") ||
+    expectedMismatch ||
+    missingParent;
+  const ingestState = !sealed
+    ? "open"
+    : incomplete
+      ? "sealed_partial"
+      : "sealed_complete";
 
   return {
     traceId,
@@ -138,10 +162,15 @@ export function aggregateTraceSpans(
     llmCallCount: llmSpans.length,
     toolCallCount: toolSpans.length,
     toolErrorCount: toolSpans.filter((span) => span.status === "ERROR").length,
+    costMissingCount: llmSpans.filter((span) => span.cost_micros === null)
+      .length,
+    usageMissingCount: llmSpans.filter(
+      (span) => span.input_tokens === null || span.output_tokens === null,
+    ).length,
     inputTokens: sumNumeric(spans, "input_tokens"),
     outputTokens: sumNumeric(spans, "output_tokens"),
     costMicros: sumNumeric(spans, "cost_micros"),
-    completeness: root === undefined ? "incomplete" : "complete",
+    completeness: incomplete ? "incomplete" : "complete",
     ingestState,
     sealedAt: sealed ? clock.now : null,
     sealAfter: sealed ? null : sealAfter,

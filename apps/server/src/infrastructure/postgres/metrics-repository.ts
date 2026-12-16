@@ -140,14 +140,14 @@ export function createPostgresMetricsRepository(
                and bucket_start < $3`,
             [query.projectId, query.startedAfter, query.startedBefore],
           ),
-          pool.query<{ unpriced_llm_call_count: number }>(
-            `select count(*)::integer as unpriced_llm_call_count
+          pool.query<{ unpriced_llm_call_count: number; usage_missing_call_count: number }>(
+            `select count(*) filter (where s.cost_micros is null)::integer as unpriced_llm_call_count,
+               count(*) filter (where s.input_tokens is null or s.output_tokens is null)::integer as usage_missing_call_count
              from spans s
              join traces t
                on t.trace_id = s.trace_id
              where ${qualityConditions.join(" and ")}
-               and s.span_type = 'llm.call'
-               and s.cost_micros is null`,
+               and s.span_type = 'llm.call'`,
             qualityValues,
           ),
           pool.query<EvaluatorQualityDbRow>(
@@ -204,6 +204,7 @@ export function createPostgresMetricsRepository(
                   60 * 60 * 1000,
               ),
         unpricedLlmCallCount: unpriced.rows[0]?.unpriced_llm_call_count ?? 0,
+        usageMissingCallCount: unpriced.rows[0]?.usage_missing_call_count ?? 0,
         evaluatorQualityRows: evaluatorQuality.rows.map(mapEvaluatorQualityRow),
       };
     },

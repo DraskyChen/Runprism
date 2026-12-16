@@ -272,3 +272,5 @@ export function assertSupportedSchemaVersion(version: string): void {
   }
 }
 
+
+export type { BrowserKeyInput, BrowserKeyRecord, BrowserKeyIssueResponse, BrowserConfig } from "./browser.js";

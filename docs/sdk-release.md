@@ -59,6 +59,13 @@ ESM-only.
 | CommonJS | Not supported | ESM package only |
 | Runprism telemetry contract | Major version `0` | `0.1` |
 
+The current workspace contains an **unreleased** browser runtime. Its Node
+runtime requires `>=22.15.0`, matching the locked OpenTelemetry dependencies;
+CI now tests Node 22.15 and 24 and the three browser engines. The table above
+records the historical `0.2.0` release, not the new implementation's acceptance.
+See [browser implementation and pending acceptance](sdk-browser-runtime-implementation.zh-CN.md).
+Choose a new synchronized SDK version before publishing these changed bytes.
+
 ## Published artifacts
 
 GitHub Release assets are the canonical fallback when a registry is

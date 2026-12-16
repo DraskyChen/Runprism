@@ -19,6 +19,7 @@ export type ReviewIssueArea =
   | "other";
 
 export interface TraceListQuery {
+  credentialKind?: "project_token" | "browser";
   search?: string;
   status?: string;
   environment?: string;
@@ -37,6 +38,8 @@ export interface TraceListQuery {
 }
 
 export interface TraceListItem {
+  credentialKind?: "project_token" | "browser";
+  usageMissingCount?: number;
   traceId: string;
   runName: string;
   userId?: string | null;
@@ -320,6 +323,7 @@ export interface TraceCandidateActionResponse {
 }
 
 export interface FeedbackItem {
+  credentialKind?: "project_token" | "browser";
   feedbackId: string;
   traceId: string;
   spanId: string | null;
@@ -557,6 +561,7 @@ export interface MetricsOverviewResponse {
   summary: MetricsSummary;
   series: MetricsPoint[];
   unpricedLlmCallCount?: number;
+  usageMissingCallCount?: number;
   evaluatorQuality?: MetricsEvaluatorQuality[];
 }
 
@@ -802,6 +807,7 @@ export type EvaluatorDefinition =
   | LlmJudgeDefinition;
 
 export interface EvaluationTraceSelector {
+  credentialKind?: "project_token" | "browser";
   appName?: string;
   promptVersion?: string;
   serviceVersion?: string;
@@ -914,6 +920,7 @@ export interface EvaluationAutomationStats {
 }
 
 export interface EvaluationAutomationSelector {
+  credentialKind?: "project_token" | "browser";
   appName?: string;
   promptVersion?: string;
   serviceVersion?: string;

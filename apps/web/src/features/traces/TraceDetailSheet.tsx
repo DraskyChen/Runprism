@@ -164,12 +164,12 @@ export function TraceDetailSheet({
           </span>
           <span>
             <Gauge size={14} />
-            <strong>{formatCost(trace.costMicros)}</strong>
+            <strong>{(trace.costKnown === false ? "—" : formatCost(trace.costMicros))}</strong>
           </span>
           <span>
             <Braces size={14} />
             <strong>
-              {(trace.inputTokens + trace.outputTokens).toLocaleString()}
+              {(trace.usageKnown === false ? "—" : (trace.inputTokens + trace.outputTokens).toLocaleString())}
             </strong>
             {t("session.tokens")}
           </span>

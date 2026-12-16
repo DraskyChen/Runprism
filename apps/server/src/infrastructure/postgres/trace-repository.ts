@@ -41,6 +41,10 @@ export function createPostgresTraceReadRepository(
         values.push(query.startedBefore);
         conditions.push(`t.start_time < $${values.length}`);
       }
+      if (query.credentialKind !== undefined) {
+        values.push(query.credentialKind);
+        conditions.push(`exists (select 1 from trace_ownership o where o.trace_id = t.trace_id and o.credential_kind = $${values.length})`);
+      }
       addExactFilter(conditions, values, "t.run_status", query.status);
       addExactFilter(conditions, values, "t.environment", query.environment);
       addExactFilter(conditions, values, "t.app_name", query.appName);
@@ -111,7 +115,8 @@ export function createPostgresTraceReadRepository(
           t.eval_case_id,
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
-          t.start_time, t.ingest_state,
+          t.start_time, t.ingest_state, t.usage_missing_count,
+          (select credential_kind from trace_ownership where trace_id = t.trace_id) as credential_kind,
           root_span.attributes->>'agent.input.summary' as input_summary,
           root_span.attributes->>'agent.output.summary' as output_summary,
           root_span.attributes->>'agent.user.id' as user_id,
@@ -247,7 +252,8 @@ export function createPostgresTraceReadRepository(
           t.eval_case_id,
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
-          t.start_time, t.ingest_state,
+          t.start_time, t.ingest_state, t.usage_missing_count,
+          (select credential_kind from trace_ownership where trace_id = t.trace_id) as credential_kind,
           root_span.user_id,
           latest_review.status as review_status
         from traces t
@@ -284,7 +290,8 @@ export function createPostgresTraceReadRepository(
           t.eval_case_id,
           t.environment, t.run_status, t.duration_ms, t.cost_micros,
           t.input_tokens, t.output_tokens, t.step_count, t.tool_error_count,
-          t.start_time, t.ingest_state, t.stop_reason,
+          t.start_time, t.ingest_state, t.usage_missing_count,
+          (select credential_kind from trace_ownership where trace_id = t.trace_id) as credential_kind, t.stop_reason,
           root_span.user_id,
           latest_review.status as review_status
         from traces t
@@ -348,7 +355,7 @@ export function createPostgresTraceReadRepository(
         ),
         pool.query<FeedbackRow>(
           `select
-            id, trace_id, span_id, event_id, type, actor_ref, comment, created_at
+            id, trace_id, span_id, event_id, type, actor_ref, comment, created_at, credential_kind
           from feedback
           where trace_id = $1
           order by created_at desc, id desc
@@ -390,6 +397,8 @@ export function createPostgresTraceReadRepository(
 }
 
 interface TraceRow {
+  credential_kind?: string;
+  usage_missing_count?: number;
   trace_id: string;
   run_name: string | null;
   user_id?: string | null;
@@ -459,6 +468,7 @@ interface SpanRow {
 }
 
 interface FeedbackRow {
+  credential_kind?: string;
   id: string;
   trace_id: string;
   span_id: string | null;
@@ -517,6 +527,8 @@ interface ReviewRow {
 function mapTraceListItem(row: TraceRow): TraceListItem {
   return {
     traceId: row.trace_id,
+    credentialKind: row.credential_kind === "browser" ? "browser" : "project_token",
+    usageMissingCount: row.usage_missing_count ?? 0,
     runName: row.run_name ?? "Untitled agent run",
     userId: row.user_id ?? null,
     sessionId: row.session_id,
@@ -533,9 +545,9 @@ function mapTraceListItem(row: TraceRow): TraceListItem {
         ? row.run_status
         : null,
     latencyMs: numberOrNull(row.duration_ms),
-    costMicros: numberOrNull(row.cost_micros),
-    inputTokens: numberOrNull(row.input_tokens),
-    outputTokens: numberOrNull(row.output_tokens),
+    costMicros: (row.usage_missing_count ?? 0) > 0 ? null : numberOrNull(row.cost_micros),
+    inputTokens: (row.usage_missing_count ?? 0) > 0 ? null : numberOrNull(row.input_tokens),
+    outputTokens: (row.usage_missing_count ?? 0) > 0 ? null : numberOrNull(row.output_tokens),
     stepCount: row.step_count,
     toolErrorCount: row.tool_error_count,
     inputSummary: row.input_summary ?? null,
@@ -638,6 +650,7 @@ function mapTraceSpan(row: SpanRow): TraceSpan {
 
 function mapFeedback(row: FeedbackRow): FeedbackItem {
   return {
+    credentialKind: row.credential_kind === "browser" ? "browser" : "project_token",
     feedbackId: row.id,
     traceId: row.trace_id,
     spanId: row.span_id,

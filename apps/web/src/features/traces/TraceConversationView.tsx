@@ -240,8 +240,8 @@ export function TraceConversationView({
               <span>
                 {formatDateTime(trace.startedAt, locale)} ·{" "}
                 {formatDuration(trace.latencyMs)} ·{" "}
-                {formatCost(trace.costMicros)} ·{" "}
-                {(trace.inputTokens + trace.outputTokens).toLocaleString()}{" "}
+                {(trace.costKnown === false ? "—" : formatCost(trace.costMicros))} ·{" "}
+                {(trace.usageKnown === false ? "—" : (trace.inputTokens + trace.outputTokens).toLocaleString())}{" "}
                 {t("session.tokens")}
               </span>
               {onOpenTrace === undefined ? null : (

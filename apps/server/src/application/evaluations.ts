@@ -41,6 +41,7 @@ import {
 } from "./content.js";
 
 export interface NormalizedEvaluationTraceSelector {
+  credentialKind?: "project_token" | "browser";
   appName?: string;
   promptVersion?: string;
   serviceVersion?: string;
@@ -1205,6 +1206,7 @@ function normalizeSelector(
   ) {
     throw new EvaluationValidationError("Invalid traceSelector.environment");
   }
+  if (input.credentialKind !== undefined && !["project_token", "browser"].includes(input.credentialKind)) throw new EvaluationValidationError("Invalid traceSelector.credentialKind");
   const startedBefore =
     parseDate(input.startedBefore, "traceSelector.startedBefore") ??
     now.toISOString();
@@ -1217,6 +1219,7 @@ function normalizeSelector(
     );
   }
   return {
+    ...optionalEntry("credentialKind", input.credentialKind),
     ...optionalEntry(
       "appName",
       optionalText(input.appName, "traceSelector.appName", 256),

@@ -162,7 +162,7 @@ maintained.
 
 | Runtime | Install | Import | Release |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
 | Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
 The npm package is ESM-only. Both runtimes are verified on their minimum

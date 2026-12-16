@@ -18,6 +18,7 @@ export interface ContentUploadInput {
 }
 
 export interface ContentRecord {
+  browserKeyId?: string;
   contentId: string;
   projectId: string;
   objectKey: string;
@@ -71,6 +72,7 @@ export interface ContentService {
 }
 
 export interface ContentUploadOptions {
+  browserKeyId?: string;
   retentionDays?: number;
   projectId?: string;
 }
@@ -157,6 +159,7 @@ export function createContentService(
       const record: ContentRecord = {
         contentId,
         projectId: uploadOptions.projectId ?? DEFAULT_PROJECT_ID,
+        browserKeyId: uploadOptions.browserKeyId,
         objectKey,
         ownerApp: input.ownerApp,
         contentKind: input.contentKind,

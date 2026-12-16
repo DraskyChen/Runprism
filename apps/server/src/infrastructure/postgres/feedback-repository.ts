@@ -27,11 +27,11 @@ export function createPostgresFeedbackRepository(
 
       const inserted = await pool.query<FeedbackRow>(
         `insert into feedback (
-          project_id, trace_id, span_id, event_id, type, actor_ref, comment
-        ) values ($1, $2, $3, $4, $5, $6, $7)
+          project_id, trace_id, span_id, event_id, type, actor_ref, comment, credential_kind, browser_key_id
+        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         on conflict (trace_id, event_id) where event_id is not null do nothing
         returning
-          id, trace_id, span_id, event_id, type, actor_ref, comment, created_at`,
+          id, trace_id, span_id, event_id, type, actor_ref, comment, created_at, credential_kind`,
         [
           projectId,
           input.traceId,
@@ -40,6 +40,7 @@ export function createPostgresFeedbackRepository(
           input.type,
           input.actorRef,
           input.comment,
+          input.credentialKind ?? "project_token", input.browserKeyId ?? null,
         ],
       );
       const created = inserted.rows[0];
@@ -49,7 +50,7 @@ export function createPostgresFeedbackRepository(
 
       const existing = await pool.query<FeedbackRow>(
         `select
-          id, trace_id, span_id, event_id, type, actor_ref, comment, created_at
+          id, trace_id, span_id, event_id, type, actor_ref, comment, created_at, credential_kind
         from feedback
         where project_id = $1 and trace_id = $2 and event_id = $3`,
         [projectId, input.traceId, input.eventId],
@@ -64,6 +65,7 @@ export function createPostgresFeedbackRepository(
 }
 
 interface FeedbackRow {
+  credential_kind?: string;
   id: string;
   trace_id: string;
   span_id: string | null;
@@ -76,6 +78,7 @@ interface FeedbackRow {
 
 function mapFeedback(row: FeedbackRow): FeedbackItem {
   return {
+    credentialKind: row.credential_kind === "browser" ? "browser" : "project_token",
     feedbackId: row.id,
     traceId: row.trace_id,
     spanId: row.span_id,

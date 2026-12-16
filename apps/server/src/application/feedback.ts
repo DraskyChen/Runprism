@@ -23,10 +23,13 @@ export interface FeedbackService {
   create(
     input: FeedbackWriteRequest,
     projectId?: string,
+    source?: { credentialKind: "browser" | "project_token"; browserKeyId?: string },
   ): Promise<FeedbackWriteResponse>;
 }
 
 export interface NormalizedFeedback {
+  credentialKind?: "browser" | "project_token";
+  browserKeyId?: string;
   traceId: string;
   spanId: string | null;
   eventId: string;
@@ -68,9 +71,9 @@ export function createFeedbackService(
   repository: FeedbackRepository,
 ): FeedbackService {
   return {
-    async create(input, projectId) {
+    async create(input, projectId, source) {
       return repository.create(
-        normalizeFeedback(input),
+        { ...normalizeFeedback(input), ...source },
         projectId ?? DEFAULT_PROJECT_ID,
       );
     },

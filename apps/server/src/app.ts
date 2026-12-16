@@ -1,3 +1,4 @@
+import { registerBrowserIngest } from "./http/routes/browser-ingest.js";
 import Fastify, {
   type FastifyInstance,
   type FastifyServerOptions,
@@ -69,6 +70,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   void app.register(cookie);
   registerProtobufParsers(app);
+  registerBrowserIngest(app, options.dependencies.browserIngest, options.dependencies.humanAuth);
   registerHealthRoute(app, options.dependencies.healthCheck);
   registerAuthRoutes(app, options.dependencies.humanAuth, {
     secureCookies: options.secureCookies ?? false,
@@ -166,6 +168,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     app,
     options.dependencies.ingest,
     options.dependencies.authorizeIngest,
+    options.dependencies.browserIngest,
   );
 
   return app;

@@ -1,3 +1,4 @@
+import * as nodeEntry from "runprism-otel-sdk/node";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
@@ -13,6 +14,9 @@ import {
   withLlmCall,
   withToolCall,
 } from "runprism-otel-sdk";
+
+assert.equal(nodeEntry.configureTracing, configureTracing);
+assert.equal(typeof nodeEntry.runDataset, "function");
 
 const mode = process.argv[2] ?? "success";
 assert.ok(mode === "success" || mode === "failure", `Unknown mode ${mode}`);

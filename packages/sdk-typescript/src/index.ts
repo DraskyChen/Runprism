@@ -47,6 +47,16 @@ export {
   type WrapOpenAIOptions,
 } from "./openai.js";
 export {
+  startAgentRun,
+  startLlmCall,
+  startToolCall,
+  startRetrieval,
+  startSubAgent,
+  type SpanHandle,
+  type LlmSpanHandle,
+  type AgentRunSpanHandle,
+  type SpanEndOptions,
+  type AgentRunEndOptions,
   currentSpanId,
   currentTraceId,
   traceTool,
@@ -65,3 +75,7 @@ export {
   type TraceToolOptions,
 } from "./tracing.js";
 
+
+export { serializeTelemetryContext, deserializeTelemetryContext, type TelemetryContext, type SerializedTelemetryContext } from "./telemetry-context.js";
+
+export { reportFeedback, type FeedbackOptions } from "./feedback.js";

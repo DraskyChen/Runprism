@@ -113,11 +113,11 @@ function createTransaction(client: PoolClient): AggregationTransaction {
           last_span_at, start_time, end_time, root_ended_at, duration_ms,
           step_count, llm_call_count, tool_call_count, tool_error_count,
           input_tokens, output_tokens, cost_micros, currency, completeness,
-          ingest_state, sealed_at, aggregation_revision
+          ingest_state, sealed_at, aggregation_revision, usage_missing_count
         ) values (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
-          $28, $29, $30, $31, $32, 1
+          $28, $29, $30, $31, $32, 1, $33
         )
         on conflict (trace_id) do update set
           session_id = excluded.session_id,
@@ -144,6 +144,7 @@ function createTransaction(client: PoolClient): AggregationTransaction {
           llm_call_count = excluded.llm_call_count,
           tool_call_count = excluded.tool_call_count,
           tool_error_count = excluded.tool_error_count,
+          usage_missing_count = excluded.usage_missing_count,
           input_tokens = excluded.input_tokens,
           output_tokens = excluded.output_tokens,
           cost_micros = excluded.cost_micros,
@@ -227,7 +228,7 @@ async function priceSpans(
   )) {
     const provider = stringValue(span.attributes["gen_ai.provider.name"]);
     const model = stringValue(span.attributes["gen_ai.request.model"]);
-    if (provider === null || model === null) {
+    if (span.input_tokens === null || span.output_tokens === null || provider === null || model === null) {
       continue;
     }
 
@@ -322,13 +323,14 @@ function traceValues(trace: AggregatedTrace): unknown[] {
     trace.llmCallCount,
     trace.toolCallCount,
     trace.toolErrorCount,
-    trace.inputTokens,
-    trace.outputTokens,
-    trace.costMicros,
+    trace.usageMissingCount > 0 ? null : trace.inputTokens,
+    trace.usageMissingCount > 0 ? null : trace.outputTokens,
+    trace.costMissingCount > 0 ? null : trace.costMicros,
     "USD",
     trace.completeness,
     trace.ingestState,
     trace.sealedAt,
+    trace.usageMissingCount,
   ];
 }
 

@@ -133,6 +133,10 @@ conformance_levels:
       - feedback
 
 resource_attributes:
+  - name: agent.sdk.runtime
+    type: string
+    req: optional
+    description: "SDK runtime: node, browser, or worker"
   - name: service.name
     type: string
     req: required
@@ -200,6 +204,10 @@ common_attributes:
 span_types:
   agent.run:
     attributes:
+      - name: agent.run.expected_child_spans
+        type: int
+        req: optional
+        description: Number of recording descendant spans created by the run
       - name: agent.session.id
         type: string
         req: required
