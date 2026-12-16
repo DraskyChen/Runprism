@@ -106,7 +106,7 @@ export function createPostgresOnlineEvaluationStore(
       const result = await pool.query<TargetRow>(
         `select
           s.input_content_ref, s.output_content_ref,
-          t.duration_ms, t.cost_micros, t.tool_error_count, t.step_count,
+          t.duration_ms, case when t.usage_missing_count > 0 then null else t.cost_micros end as cost_micros, t.tool_error_count, t.step_count,
           coalesce((
             select jsonb_agg(
               jsonb_build_object(
@@ -407,6 +407,10 @@ async function enqueueAutomation(
       conditions.push(`${column} = $${values.length}`);
     }
   }
+  if (selector.credentialKind !== undefined) {
+    values.push(selector.credentialKind);
+    conditions.push(`exists (select 1 from trace_ownership o where o.trace_id = t.trace_id and o.credential_kind = $${values.length})`);
+  }
   const spanSelector = automation.span_selector as SpanSelector;
   if (automation.target_type === "span") {
     for (const [column, value] of [
@@ -515,6 +519,7 @@ function mapWork(row: OnlineEvaluationWorkRow): OnlineEvaluationWork {
 }
 
 interface Selector {
+  credentialKind?: "project_token" | "browser";
   appName?: string;
   promptVersion?: string;
   serviceVersion?: string;

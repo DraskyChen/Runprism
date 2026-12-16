@@ -21,6 +21,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run quality gates
         run: pnpm check
+      - name: Install browser test engines
+        run: pnpm --filter runprism-otel-sdk exec playwright install --with-deps chromium firefox webkit
       - name: Verify installable SDK packages
         run: pnpm sdk:verify
       - uses: actions/upload-artifact@v4
@@ -31,19 +33,19 @@ jobs:
       - name: Build Web
         run: pnpm --filter @runprism/web build
 
-  sdk-node20:
+  sdk-node22:
     needs: quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22.15.0"
       - uses: actions/download-artifact@v4
         with:
           name: sdk-packages
           path: artifacts/sdk
-      - name: Smoke-test npm package on Node.js 20
+      - name: Smoke-test npm package on Node.js 22.15
         run: |
           TEMP_DIR="$(mktemp -d)"
           cd "$TEMP_DIR"

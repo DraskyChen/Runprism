@@ -86,6 +86,7 @@ let responseTypePromise: Promise<Type> | undefined;
 
 export async function decodeOtlpTraceRequest(
   buffer: Uint8Array,
+  limits?: { maxSpans: number },
 ): Promise<DecodedOtlpBatch> {
   const requestType = await getRequestType();
   const message = requestType.decode(buffer);
@@ -102,12 +103,15 @@ export async function decodeOtlpTraceRequest(
   const rejected: RejectedSpan[] = [];
   const receivedAt = new Date().toISOString();
 
+  let spanCount = 0;
   for (const resourceSpans of request.resourceSpans ?? []) {
+    if (limits !== undefined && (resourceSpans.resource?.attributes?.length ?? 0) > 128) throw new Error("Resource attribute limit exceeded");
     const resourceAttributes = toAttributes(
       resourceSpans.resource?.attributes ?? [],
     );
     for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
       for (const rawSpan of scopeSpans.spans ?? []) {
+        if (limits !== undefined && (++spanCount > limits.maxSpans || (rawSpan.attributes?.length ?? 0) > 128 || (rawSpan.events?.length ?? 0) > 64)) throw new Error("Browser decoded limits exceeded");
         const decoded = decodeSpan(rawSpan, resourceAttributes, receivedAt);
         if ("reason" in decoded) {
           rejected.push(decoded);

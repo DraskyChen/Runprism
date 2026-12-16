@@ -59,3 +59,14 @@ export async function revokeProjectToken(
     throw new Error(`Unable to revoke project token (${response.status})`);
   }
 }
+
+export async function fetchBrowserKeys(projectId: string) {
+  return (await getJson<{ items: import("@runprism/contracts").BrowserKeyRecord[] }>(`/api/v1/projects/${encodeURIComponent(projectId)}/browser-keys`)).items;
+}
+export async function issueBrowserKey(projectId: string, input: import("@runprism/contracts").BrowserKeyInput) {
+  return postJson<import("@runprism/contracts").BrowserKeyIssueResponse, import("@runprism/contracts").BrowserKeyInput>(`/api/v1/projects/${encodeURIComponent(projectId)}/browser-keys`, input);
+}
+export async function revokeBrowserKey(projectId: string, id: string): Promise<void> {
+  const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/browser-keys/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin", headers: projectAwareHeaders() });
+  if (!response.ok) throw new Error(`无法撤销浏览器 Key (${response.status})`);
+}

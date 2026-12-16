@@ -23,6 +23,7 @@ import type { TraceQueryService } from "./traces.js";
 export interface IngestRequestMetadata {
   authorization?: string;
   apiKey?: string;
+  origin?: string;
 }
 
 export type IngestRequestAuthorizer = (
@@ -30,6 +31,7 @@ export type IngestRequestAuthorizer = (
 ) => Promise<ProjectPrincipal | null>;
 
 export interface ServerDependencies {
+  browserIngest?: import("./browser-ingest.js").BrowserIngestService;
   healthCheck: () => Promise<void>;
   humanAuth: HumanAuth;
   traces: TraceQueryService;

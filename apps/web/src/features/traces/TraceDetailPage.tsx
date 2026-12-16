@@ -211,6 +211,8 @@ export function TraceDetailPage({
         <ErrorAlert message={error} className="detail-error" />
       )}
 
+      {trace.credentialKind === "browser" ? <p className="text-sm text-muted-foreground">浏览器来源 · 状态与用户反馈由客户端声明</p> : null}
+      {trace.usageKnown === false ? <p className="text-sm text-muted-foreground">部分模型调用未返回 usage，Token 与费用保持未知。</p> : null}
       <section className="trace-kpis">
         <Metric
           icon={<Timer size={16} />}
@@ -221,19 +223,19 @@ export function TraceDetailPage({
         <Metric
           icon={<Gauge size={16} />}
           label={t("traces.cost")}
-          value={formatCost(trace.costMicros)}
+          value={(trace.costKnown === false ? "—" : formatCost(trace.costMicros))}
           detail={t("traceDetail.totalCost")}
         />
         <Metric
           icon={<Braces size={16} />}
           label={t("traceDetail.inputTokens")}
-          value={trace.inputTokens.toLocaleString()}
+          value={(trace.usageKnown === false ? "—" : trace.inputTokens.toLocaleString())}
           detail={t("traceDetail.allLlmCalls")}
         />
         <Metric
           icon={<Activity size={16} />}
           label={t("traceDetail.outputTokens")}
-          value={trace.outputTokens.toLocaleString()}
+          value={(trace.usageKnown === false ? "—" : trace.outputTokens.toLocaleString())}
           detail={t("traceDetail.allLlmCalls")}
         />
       </section>
@@ -765,7 +767,7 @@ export function ReviewPanel({
             {trace.feedback.map((feedback) => (
               <article key={feedback.feedbackId}>
                 <div>
-                  <strong>{feedbackTypeLabel(feedback.type, t)}</strong>
+                  <strong>{feedbackTypeLabel(feedback.type, t)}{feedback.credentialKind === "browser" ? " · 客户端声明" : ""}</strong>
                   <span>{formatTimestamp(feedback.createdAt, locale)}</span>
                 </div>
                 {feedback.comment === null ? null : (

@@ -55,6 +55,7 @@ export interface MetricsRollupRead {
   qualityRows: MetricQualityRow[];
   dataThrough: Date | null;
   unpricedLlmCallCount?: number;
+  usageMissingCallCount?: number;
   evaluatorQualityRows?: MetricEvaluatorQualityRow[];
 }
 
@@ -154,6 +155,7 @@ export function createMetricsService(
         summary,
         series,
         unpricedLlmCallCount: data.unpricedLlmCallCount ?? 0,
+        usageMissingCallCount: data.usageMissingCallCount ?? 0,
         evaluatorQuality,
       };
     },

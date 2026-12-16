@@ -22,12 +22,32 @@
   ],
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.15.0"
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "browser": {
+        "types": "./dist/types/browser.d.ts",
+        "import": "./dist/browser/index.js"
+      },
+      "node": {
+        "types": "./dist/types/index.d.ts",
+        "import": "./dist/node/index.js"
+      },
+      "types": "./dist/types/browser.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./browser": {
+      "types": "./dist/types/browser.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./node": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/node/index.js"
+    },
+    "./adapters/pi": {
+      "types": "./dist/types/adapters/pi.d.ts",
+      "import": "./dist/adapters/pi/index.js"
     }
   },
   "files": [
@@ -36,10 +56,11 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
     "prepack": "pnpm build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "browser:verify": "node scripts/browser-smoke.mjs"
   },
   "publishConfig": {
     "access": "public",
@@ -48,14 +69,18 @@
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-proto": "0.301.2",
+    "@opentelemetry/otlp-transformer": "0.301.2",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-node": "0.301.2",
     "@opentelemetry/sdk-trace": "3.1.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
     "typescript": "7.0.2",
+    "vite": "8.3.8",
     "vitest": "5.1.1"
-  }
+  },
+  "sideEffects": false
 }
-

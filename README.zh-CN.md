@@ -160,7 +160,7 @@ try {
 
 | 运行时 | 安装 | 导入名 | 发布地址 |
 | --- | --- | --- | --- |
-| TypeScript / Node.js 20+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
+| TypeScript / Node.js 22.15+ | `npm install runprism-otel-sdk@0.2.0` | `runprism-otel-sdk` | [npm](https://www.npmjs.com/package/runprism-otel-sdk) |
 | Python 3.11+ | `pip install runprism-otel-sdk==0.2.0` | `runprism` | [PyPI](https://pypi.org/project/runprism-otel-sdk/0.2.0/) |
 
 npm 包仅支持 ESM。两个运行时都会在最低支持版本上做 Smoke Test，并通过
@@ -274,6 +274,7 @@ CONFIRM_RESTORE=yes pnpm restore /path/to/runprism-snapshot
 | 模块边界 | [代码架构](docs/code-architecture.zh-CN.md) |
 | 运行 SDK 示例 | [示例](examples/README.md) |
 | 发布兼容 SDK | [SDK 发布](docs/sdk-release.md) |
+| 浏览器 SDK | [实现与验收记录](docs/sdk-browser-runtime-implementation.zh-CN.md) · [设计](docs/sdk-browser-runtime.zh-CN.md) |
 | 迁移基础设施名称 | [基础设施迁移](docs/migrating-infrastructure.md) |
 | 单团队部署 | [发布运行手册](docs/release-runbook.md) |
 | 查看容量证据 | [容量基线](docs/capacity.md) |

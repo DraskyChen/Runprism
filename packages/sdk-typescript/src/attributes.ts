@@ -9,6 +9,7 @@ export const REDACTION_RULE_VERSION = "agent-ops-redaction-v1";
 const SUMMARY_MAX_CHARS = 256;
 
 export interface CommonSpanOptions {
+  extensions?: Record<string, string | number | boolean>;
   contentRecorded?: ContentRecorded;
   inputSummary?: string;
   outputSummary?: string;
@@ -22,6 +23,7 @@ export function commonAttributes(
 ): Attributes {
   const contentRecorded = options.contentRecorded ?? "metadata_only";
   return {
+    ...extensionAttributes(options.extensions),
     [ATTR.agentSpanType]: spanType,
     [ATTR.agentContentRecorded]: contentRecorded,
     [ATTR.agentRedactionApplied]: REDACTION_RULE_VERSION,
@@ -58,6 +60,7 @@ export function redact(value: string): string {
       /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}\b/gi,
       "$1[REDACTED_TOKEN]",
     )
+    .replace(/\brp_(?:browser_)?[A-Za-z0-9_-]{16,}\b/g, "[REDACTED_API_KEY]")
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_API_KEY]");
 }
 
@@ -82,7 +85,9 @@ function optional(key: string, value: string | undefined): Attributes {
 
 function normalizeError(error: unknown): Error {
   if (error instanceof Error) {
-    return error;
+    const safe = new Error(redact(error.message).slice(0, 1024));
+    safe.name = redact(error.name).slice(0, 128);
+    return safe;
   }
   if (typeof error === "string") {
     return new Error(redact(error));
@@ -90,3 +95,7 @@ function normalizeError(error: unknown): Error {
   return new Error("Unknown error");
 }
 
+
+export function extensionAttributes(values?: Record<string, string | number | boolean>): Attributes {
+  return Object.fromEntries(Object.entries(values ?? {}).filter(([key]) => /^agent\.x\.[a-z0-9_]+\.[a-z0-9_.]+$/.test(key)).slice(0, 32).map(([key, value]) => [key, typeof value === "string" ? redact(value).slice(0, 1024) : value]));
+}

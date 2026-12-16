@@ -1,3 +1,4 @@
+import { BrowserKeySettings } from "./BrowserKeySettings.js";
 import type {
   ProjectSummary,
   ProjectTokenIssueResponse,
@@ -157,6 +158,7 @@ export function ProjectSettings({
 
         {canManage ? (
           <>
+            <BrowserKeySettings projectId={projectId} />
             <section className="settings-section">
               <div className="settings-section-heading">
                 <h3>创建项目</h3>

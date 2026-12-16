@@ -20,6 +20,7 @@ export interface TraceCursor {
 }
 
 export interface NormalizedTraceListQuery {
+  credentialKind?: "project_token" | "browser";
   projectId: string;
   search?: string;
   status?: string;
@@ -267,6 +268,7 @@ export function normalizeTraceListQuery(
   now: Date,
   projectId = DEFAULT_PROJECT_ID,
 ): NormalizedTraceListQuery {
+  if (query.credentialKind !== undefined && !["browser", "project_token"].includes(query.credentialKind)) throw new InvalidTraceQueryError("Invalid credentialKind");
   const requestedLimit = Number(query.limit ?? 50);
   const limit = Number.isFinite(requestedLimit)
     ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 200)
@@ -294,6 +296,7 @@ export function normalizeTraceListQuery(
 
   return {
     projectId,
+    ...optionalEntry("credentialKind", query.credentialKind),
     ...optionalEntry("search", optionalText(query.search)),
     ...optionalEntry("status", optionalFilter(query.status)),
     ...optionalEntry("environment", optionalFilter(query.environment)),

@@ -1,17 +1,7 @@
-import {
-  context,
-  SpanKind,
-  SpanStatusCode,
-  trace,
-  type Attributes,
-  type Context,
-  type Span,
-} from "@opentelemetry/api";
-
-import { commonAttributes, recordError } from "./attributes.js";
-import { captureContent } from "./content.js";
-import { ATTR } from "./generated.js";
-import { getAgentTracer } from "./runtime.js";
+import { context, type Context } from "@opentelemetry/api";
+import { startLlmCall, type LlmSpanHandle } from "./tracing.js";
+import type { TelemetryContext } from "./telemetry-context.js";
+import { safely, recordTelemetryHealth } from "./telemetry-health.js";
 
 type AnyFunction = (...args: unknown[]) => unknown;
 type AnyRecord = Record<string, unknown>;
@@ -29,6 +19,7 @@ interface ClientLike {
 }
 
 export interface WrapOpenAIOptions {
+  parent?: TelemetryContext;
   /**
    * Provider written to gen_ai.provider.name. Defaults to "openai", or
    * "deepseek" when the client's baseURL contains "deepseek".
@@ -60,6 +51,8 @@ interface Telemetry {
 }
 
 interface StreamState {
+  retainedBytes: number;
+  truncated: boolean;
   text: string;
   chunks: unknown[];
   telemetry: Telemetry;
@@ -153,29 +146,14 @@ function instrumentCreate(
   const request = isObject(args[0]) ? args[0] : {};
   const requestModel = stringValue(request.model) ?? "unknown";
   const streaming = request.stream === true;
-  const span = getAgentTracer().startSpan(name, {
-    kind: SpanKind.INTERNAL,
-    attributes: {
-      ...commonAttributes("llm.call"),
-      [ATTR.genAiProviderName]: provider,
-      [ATTR.genAiRequestModel]: requestModel,
-      ...optional(ATTR.genAiRequestTemperature, numberValue(request.temperature)),
-      ...optional(ATTR.genAiRequestTopP, numberValue(request.top_p)),
-      ...optional(ATTR.genAiRequestMaxTokens, numberValue(request.max_tokens)),
-      ...(streaming ? { [ATTR.agentLlmStreaming]: true } : {}),
-    },
+  const handle = startLlmCall({
+    name, provider, requestModel, parent: options.parent, streaming,
+    temperature: numberValue(request.temperature), topP: numberValue(request.top_p), maxTokens: numberValue(request.max_tokens),
+    inputContent: options.captureContent === true ? safely(() => options.inputContent?.(request) ?? request.messages ?? request.input ?? request) : undefined,
   });
-  const spanContext = trace.setSpan(context.active(), span);
-  const inputContent =
-    options.captureContent === true
-      ? captureContent(
-          "llm_input",
-          options.inputContent?.(request) ??
-            request.messages ??
-            request.input ??
-            request,
-        )
-      : Promise.resolve(undefined);
+  const span = handle;
+  const spanContext = handle.context.otel;
+  const inputContent = Promise.resolve(undefined);
 
   let result: unknown;
   try {
@@ -198,10 +176,11 @@ function instrumentCreate(
             spanContext,
             inputContent,
             {
+              retainedBytes: 0, truncated: false,
               text: "",
               chunks: [],
               telemetry: {
-                ...readTelemetry(undefined),
+                ...readTelemetrySafe(undefined),
                 streaming: true,
               },
             },
@@ -225,9 +204,10 @@ function instrumentCreate(
       spanContext,
       inputContent,
       {
+        retainedBytes: 0, truncated: false,
         text: "",
         chunks: [],
-        telemetry: { ...readTelemetry(undefined), streaming: true },
+        telemetry: { ...readTelemetrySafe(undefined), streaming: true },
       },
       options,
     );
@@ -309,7 +289,7 @@ function ProxyPromiseCatch<T>(
 
 function traceStream(
   stream: AsyncIterable<unknown>,
-  span: Span,
+  span: LlmSpanHandle,
   spanContext: Context,
   inputContent: Promise<string | undefined>,
   state: StreamState,
@@ -330,7 +310,8 @@ function traceStream(
       await finishError(span, inputContent, error);
       return;
     }
-    await finishSuccess(span, inputContent, output, options, state.telemetry);
+    if (state.truncated) recordTelemetryHealth("contentDropped");
+    await finishSuccess(span, inputContent, output, state.truncated ? { ...options, captureContent: false } : options, state.telemetry);
   };
 
   const wrapped: AsyncIterableIterator<unknown> = {
@@ -347,9 +328,14 @@ function traceStream(
           });
           return chunk;
         }
-        state.chunks.push(chunk.value);
-        mergeTelemetry(state.telemetry, readTelemetry(chunk.value));
-        state.text += readOutputText(chunk.value);
+        if (options.captureContent === true && !state.truncated) {
+          const serialized = safely(() => JSON.stringify(chunk.value));
+          const bytes = serialized === undefined ? Infinity : new TextEncoder().encode(serialized).byteLength;
+          if (state.retainedBytes + bytes > 262144 || state.chunks.length >= 256) { state.truncated = true; state.chunks = []; }
+          else { state.retainedBytes += bytes; state.chunks.push(chunk.value); }
+        }
+        mergeTelemetry(state.telemetry, readTelemetrySafe(chunk.value));
+        if (options.captureContent === true && state.text.length < 262144) state.text += (safely(() => readOutputText(chunk.value)) ?? "").slice(0, 262144 - state.text.length);
         return chunk;
       } catch (error) {
         await finish(error);
@@ -372,64 +358,21 @@ function traceStream(
 }
 
 async function finishSuccess(
-  span: Span,
-  inputContent: Promise<string | undefined>,
+  span: LlmSpanHandle,
+  _inputContent: Promise<string | undefined>,
   response: unknown,
   options: WrapOpenAIOptions,
   streamTelemetry?: Telemetry,
 ): Promise<void> {
-  const telemetry = streamTelemetry ?? readTelemetry(response);
-  writeTelemetry(span, telemetry);
-  const outputContent =
-    options.captureContent === true
-      ? captureContent(
-          "llm_output",
-          options.outputContent?.(response, {
-            text: streamTelemetry?.outputTokens === undefined
-              ? readOutputText(response)
-              : "",
-            chunks:
-              isObject(response) && Array.isArray(response.chunks)
-                ? response.chunks
-                : [],
-          }) ?? response,
-        )
-      : Promise.resolve(undefined);
-  await attachContent(span, inputContent, outputContent);
-  span.setStatus({ code: SpanStatusCode.OK });
-  span.end();
+  span.setTelemetry(streamTelemetry ?? readTelemetrySafe(response));
+  span.end({ outputContent: options.captureContent === true ? safely(() => options.outputContent?.(response, {
+    text: isObject(response) && typeof response.text === "string" ? response.text : readOutputText(response),
+    chunks: isObject(response) && Array.isArray(response.chunks) ? response.chunks : [],
+  }) ?? response) : undefined });
 }
+async function finishError(span: LlmSpanHandle, _inputContent: Promise<string | undefined>, error: unknown): Promise<void> { span.end({ error }); }
 
-async function finishError(
-  span: Span,
-  inputContent: Promise<string | undefined>,
-  error: unknown,
-): Promise<void> {
-  await attachContent(span, inputContent);
-  span.setStatus({ code: SpanStatusCode.ERROR });
-  recordError(span, error, "model");
-  span.end();
-}
-
-async function attachContent(
-  span: Span,
-  inputContent: Promise<string | undefined>,
-  outputContent: Promise<string | undefined> = Promise.resolve(undefined),
-): Promise<void> {
-  const [inputRef, outputRef] = await Promise.all([
-    inputContent,
-    outputContent,
-  ]);
-  if (inputRef === undefined && outputRef === undefined) {
-    return;
-  }
-  span.setAttributes({
-    [ATTR.agentContentRecorded]: "full",
-    ...(inputRef === undefined ? {} : { [ATTR.agentInputRef]: inputRef }),
-    ...(outputRef === undefined ? {} : { [ATTR.agentOutputRef]: outputRef }),
-  });
-}
-
+function readTelemetrySafe(value: unknown): Telemetry { return safely(() => readTelemetry(value)) ?? {}; }
 function readTelemetry(value: unknown): Telemetry {
   const response = isObject(value) ? value : {};
   const usage = isObject(response.usage) ? response.usage : {};
@@ -483,21 +426,6 @@ function mergeTelemetry(target: Telemetry, next: Telemetry): void {
       target[key] = next[key] as never;
     }
   }
-}
-
-function writeTelemetry(span: Span, telemetry: Telemetry): void {
-  span.setAttributes({
-    ...optional(ATTR.genAiUsageInputTokens, telemetry.inputTokens),
-    ...optional(ATTR.genAiUsageOutputTokens, telemetry.outputTokens),
-    ...optional(ATTR.agentLlmTokensCached, telemetry.cachedTokens),
-    ...optional(ATTR.agentLlmTokensReasoning, telemetry.reasoningTokens),
-    ...optional(ATTR.genAiResponseModel, telemetry.responseModel),
-    ...optional(
-      ATTR.genAiResponseFinishReasons,
-      telemetry.finishReasons,
-    ),
-    ...optional(ATTR.agentLlmStreaming, telemetry.streaming),
-  });
 }
 
 function readOutputText(value: unknown): string {
@@ -574,8 +502,4 @@ function numberValue(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
     ? value
     : undefined;
-}
-
-function optional(key: string, value: unknown): Attributes {
-  return value === undefined ? {} : { [key]: value };
 }

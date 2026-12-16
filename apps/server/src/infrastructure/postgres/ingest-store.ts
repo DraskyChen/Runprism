@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
 import {
+  InvalidOtlpBatchError,
   isSpanBeyondLateness,
   type IngestBatchWrite,
 } from "../../application/ingest.js";
@@ -37,6 +38,19 @@ export async function persistBatch(
 
   try {
     await client.query("begin");
+    if (input.credentialKind === "browser") {
+      for (const traceId of [...new Set(input.spans.map((span) => span.traceId))].sort()) {
+        await client.query(`insert into trace_ownership (trace_id, project_id, credential_kind, browser_key_id)
+          values ($1, $2, 'browser', $3) on conflict (trace_id) do nothing`, [traceId, input.projectId, input.browserKeyId]);
+        const owner = (await client.query("select * from trace_ownership where trace_id = $1 for update", [traceId])).rows[0];
+        if (owner.project_id !== input.projectId || owner.credential_kind !== "browser" || owner.browser_key_id !== input.browserKeyId) throw new InvalidOtlpBatchError("Trace credential ownership conflict");
+      }
+      const references = [...new Set(input.spans.flatMap((span) => [span.inputContentId, span.outputContentId]).filter((id): id is string => id !== undefined))];
+      if (references.length > 0) {
+        const owned = await client.query(`select content_id from content_objects where content_id = any($1::uuid[]) and project_id = $2 and browser_key_id = $3 and status = 'available' and (expires_at is null or expires_at > now())`, [references, input.projectId, input.browserKeyId]);
+        if (owned.rows.length !== references.length) throw new InvalidOtlpBatchError("Content reference ownership conflict");
+      }
+    }
     await client.query(
       `insert into ingest_batches (
         batch_id, project_id, owner_app, received_at, request_bytes, payload_digest,
@@ -89,18 +103,18 @@ export async function persistBatch(
       }
 
       const claimed = await client.query<{ project_id: string }>(
-        `insert into trace_ownership (trace_id, project_id)
-         values ($1, $2)
+        `insert into trace_ownership (trace_id, project_id, credential_kind, browser_key_id)
+         values ($1, $2, $3, $4)
          on conflict (trace_id) do nothing
          returning project_id`,
-        [span.traceId, input.projectId],
+        [span.traceId, input.projectId, input.credentialKind ?? "project_token", input.browserKeyId ?? null],
       );
       if ((claimed.rowCount ?? 0) === 0) {
-        const owner = await client.query<{ project_id: string }>(
-          "select project_id from trace_ownership where trace_id = $1",
+        const owner = await client.query<{ project_id: string; credential_kind: string; browser_key_id: string | null }>(
+          "select project_id, credential_kind, browser_key_id from trace_ownership where trace_id = $1",
           [span.traceId],
         );
-        if (owner.rows[0]?.project_id !== input.projectId) {
+        if (owner.rows[0]?.project_id !== input.projectId || owner.rows[0]?.credential_kind !== (input.credentialKind ?? "project_token") || (owner.rows[0]?.browser_key_id ?? null) !== (input.browserKeyId ?? null)) {
           conflictCount += 1;
           await client.query(
             `insert into ingest_rejects (
@@ -111,7 +125,7 @@ export async function persistBatch(
               input.projectId,
               span.traceId,
               span.spanId,
-              "trace_id belongs to another project",
+              "trace_id belongs to another project or credential",
             ],
           );
           continue;

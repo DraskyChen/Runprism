@@ -73,6 +73,25 @@ describe("signed capture policy", () => {
       droppedSpans: 1,
     });
   });
+  it("isolates synchronous exporter failures and ignores duplicate completion callbacks", () => {
+    resetTelemetryHealth();
+    const exporter = new CountingSpanExporter({
+      export(_spans, callback) {
+        callback({ code: 1 });
+        callback({ code: 1 });
+        throw new Error("after completion");
+      },
+      shutdown: async () => undefined,
+    });
+    let calls = 0;
+    expect(() =>
+      exporter.export([{} as never], () => {
+        calls++;
+      }),
+    ).not.toThrow();
+    expect(calls).toBe(1);
+    expect(getTelemetryHealth().exportFailures).toBe(1);
+  });
 });
 
 function sign(payload: Record<string, unknown>): string {

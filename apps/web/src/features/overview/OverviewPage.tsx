@@ -141,6 +141,7 @@ export function OverviewPage({
 
   const currentSummary = overview.metrics.data?.summary ?? null;
   const previousSummary = overview.previousMetrics.data?.summary ?? null;
+  const usageMissingCalls = overview.metrics.data?.usageMissingCallCount ?? 0;
   const unpricedCalls = overview.metrics.data?.unpricedLlmCallCount ?? 0;
   const evaluatorQuality: MetricsEvaluatorQuality[] =
     overview.metrics.data?.evaluatorQuality ?? [];
@@ -654,7 +655,7 @@ export function OverviewPage({
                   </strong>
                   <small>
                     {unpricedCalls > 0
-                      ? t("overview.unpricedCalls", { count: unpricedCalls })
+                      ? `${t("overview.unpricedCalls", { count: unpricedCalls })}${usageMissingCalls > 0 ? ` · ${usageMissingCalls} 次调用缺失 usage，汇总仅含已知用量` : ""}`
                       : formatCountDelta(
                           currentSummary.costMicros,
                           previousSummary?.costMicros ?? null,

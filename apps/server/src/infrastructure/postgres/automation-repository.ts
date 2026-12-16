@@ -519,6 +519,10 @@ function addSelectorConditions(
   conditions: string[],
   values: unknown[],
 ): void {
+  if (selector.credentialKind !== undefined) {
+    values.push(selector.credentialKind);
+    conditions.push(`exists (select 1 from trace_ownership o where o.trace_id = t.trace_id and o.credential_kind = $${values.length})`);
+  }
   for (const [column, value] of [
     ["t.app_name", selector.appName],
     ["t.prompt_version", selector.promptVersion],
@@ -622,6 +626,10 @@ async function loadMatchingTraces(
     "t.ingest_state = 'sealed_complete'",
     "t.project_id = $3",
   ];
+  if (automation.selector.credentialKind !== undefined) {
+    values.push(automation.selector.credentialKind);
+    conditions.push(`exists (select 1 from trace_ownership o where o.trace_id = t.trace_id and o.credential_kind = $${values.length})`);
+  }
   for (const [column, value] of [
     ["t.app_name", automation.selector.appName],
     ["t.prompt_version", automation.selector.promptVersion],

@@ -8,34 +8,38 @@ import {
 } from "./generated.js";
 import {
   context,
+  createContextKey,
   SpanKind,
   SpanStatusCode,
   trace,
   type Attributes,
   type Span,
+  type Context,
 } from "@opentelemetry/api";
-
 import {
   commonAttributes,
+  extensionAttributes,
   redact,
   recordError,
   summarize,
   type CommonSpanOptions,
 } from "./attributes.js";
+import { captureContent, createRunCaptureContext } from "./content.js";
 import {
-  captureContent,
-  withRunCaptureDecision,
-} from "./content.js";
-import { getAgentTracer } from "./runtime.js";
+  getAgentTracer,
+  registerOpenRun,
+  trackTelemetry,
+} from "./runtime-state.js";
+import { parentContext, type TelemetryContext } from "./telemetry-context.js";
+import { recordTelemetryHealth, safely } from "./telemetry-health.js";
 
 export interface ContentSpanOptions<TResult = unknown> {
   inputContent?: unknown;
   extractOutputContent?: (result: TResult) => unknown;
+  parent?: TelemetryContext;
 }
-
 export interface AgentRunOptions<TResult = unknown>
-  extends CommonSpanOptions,
-    ContentSpanOptions<TResult> {
+  extends CommonSpanOptions, ContentSpanOptions<TResult> {
   name?: string;
   sessionId: string;
   taskType: string;
@@ -44,97 +48,58 @@ export interface AgentRunOptions<TResult = unknown>
   promptVersion?: string;
   evalCaseId?: string;
 }
-
+export interface SpanEndOptions {
+  error?: unknown;
+  outputSummary?: string;
+  outputContent?: unknown;
+  interrupted?: boolean;
+}
+export interface AgentRunEndOptions extends SpanEndOptions {
+  status?: RunStatus;
+  stopReason?: string;
+}
+export interface SpanHandle {
+  readonly context: TelemetryContext;
+  readonly traceId: string;
+  readonly spanId: string;
+  end(result?: SpanEndOptions): void;
+}
+export interface LlmSpanHandle extends SpanHandle {
+  setTelemetry(value: LlmCallTelemetry): void;
+}
 export interface AgentRunHandle {
   complete(status: RunStatus, stopReason?: string): void;
   setUserId(userId: string): void;
   setCost(costMicros: number, currency: string): void;
   setOutputSummary(outputSummary: string): void;
 }
-
-export async function withAgentRun<T>(
-  options: AgentRunOptions<T>,
-  operation: (run: AgentRunHandle) => Promise<T>,
-): Promise<T> {
-  const span = getAgentTracer().startSpan(options.name ?? "agent.run", {
-    kind: SpanKind.INTERNAL,
-    attributes: {
-      ...commonAttributes("agent.run", options),
-      [ATTR.agentSessionId]: options.sessionId,
-      [ATTR.agentTaskType]: normalizeTaskType(options.taskType),
-      ...optional(ATTR.agentRunId, options.runId),
-      ...optional(ATTR.agentUserId, options.userId),
-      ...optional(ATTR.agentPromptVersion, options.promptVersion),
-      ...optional(ATTR.agentEvalCaseId, options.evalCaseId),
-    },
-  });
-  return context.with(trace.setSpan(context.active(), span), () =>
-    withRunCaptureDecision(
-      `${options.runId ?? options.sessionId}:${span.spanContext().spanId}`,
-      async () => {
-    const inputContent = captureOptional("agent_input", options.inputContent);
-    let businessStatus: RunStatus | undefined;
-    let stopReason: string | undefined;
-    const handle: AgentRunHandle = {
-      complete(status, reason) {
-        businessStatus = status;
-        stopReason = reason;
-      },
-      setUserId(userId) {
-        span.setAttribute(ATTR.agentUserId, userId);
-      },
-      setCost(costMicros, currency) {
-        span.setAttributes({
-          [ATTR.agentRunCostTotal]: costMicros,
-          [ATTR.agentCostCurrency]: currency,
-        });
-      },
-      setOutputSummary(outputSummary) {
-        span.setAttribute(
-          ATTR.agentOutputSummary,
-          summarize(outputSummary) ?? "",
-        );
-      },
-    };
-
-    try {
-      const result = await operation(handle);
-      const outputContent = captureOptional(
-        "agent_output",
-        options.extractOutputContent?.(result),
-      );
-      await attachContent(span, inputContent, outputContent);
-      const finalStatus = businessStatus ?? "partial";
-      span.setAttribute(ATTR.agentRunStatus, finalStatus);
-      if (stopReason !== undefined) {
-        span.setAttribute(ATTR.agentRunStopReason, stopReason);
-      }
-      span.setStatus({
-        code:
-          finalStatus === "success" ? SpanStatusCode.OK : SpanStatusCode.ERROR,
-        ...(finalStatus === "success"
-          ? {}
-          : { message: `Agent run finished as ${finalStatus}` }),
-      });
-      return result;
-    } catch (error) {
-      await attachContent(span, inputContent);
-      span.setAttributes({
-        [ATTR.agentRunStatus]: "failed",
-        [ATTR.agentRunStopReason]: "error",
-      });
-      span.setStatus({ code: SpanStatusCode.ERROR });
-      recordError(span, error, "other");
-      throw error;
-    } finally {
-      span.end();
-    }
-      },
-    ),
-  );
+export interface AgentRunSpanHandle
+  extends AgentRunHandle, Omit<SpanHandle, "end"> {
+  end(result?: AgentRunEndOptions): void;
+  addExpectedChildSpans(count: number): void;
+  startLlmCall(options: LlmCallOptions): LlmSpanHandle;
+  startToolCall(options: ToolCallOptions): SpanHandle;
+  startRetrieval(options: RetrievalOptions): SpanHandle;
+  startSubAgent(options: SubAgentOptions): SpanHandle;
+  withLlmCall<T>(
+    options: LlmCallOptions<T>,
+    operation: () => Promise<T>,
+  ): Promise<T>;
+  withToolCall<T>(
+    options: ToolCallOptions<T>,
+    operation: () => Promise<T>,
+  ): Promise<T>;
+  withRetrieval<T>(
+    options: RetrievalOptions<T>,
+    operation: () => Promise<T>,
+  ): Promise<T>;
+  withSubAgent<T>(
+    options: SubAgentOptions<T>,
+    operation: () => Promise<T>,
+  ): Promise<T>;
 }
-
 export interface LlmCallTelemetry {
+  extensions?: Record<string, string | number | boolean>;
   outputSummary?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -147,11 +112,8 @@ export interface LlmCallTelemetry {
   retryCount?: number;
   costMicros?: number;
 }
-
 export interface LlmCallOptions<TResult = unknown>
-  extends CommonSpanOptions,
-    LlmCallTelemetry,
-    ContentSpanOptions<TResult> {
+  extends CommonSpanOptions, LlmCallTelemetry, ContentSpanOptions<TResult> {
   name?: string;
   provider: string;
   requestModel: string;
@@ -162,12 +124,286 @@ export interface LlmCallOptions<TResult = unknown>
   promptVersion?: string;
   extractTelemetry?: (result: TResult) => LlmCallTelemetry;
 }
-
-export async function withLlmCall<T>(
-  options: LlmCallOptions<T>,
-  operation: () => Promise<T>,
+export interface ToolCallOptions<TResult = unknown>
+  extends CommonSpanOptions, ContentSpanOptions<TResult> {
+  name: string;
+  type?: ToolType;
+  callId?: string;
+  argsSummary?: string;
+  retryCount?: number;
+}
+export interface RetrievalOptions<TResult = unknown>
+  extends CommonSpanOptions, ContentSpanOptions<TResult> {
+  name?: string;
+  source?: string;
+  query?: string;
+  topK?: number;
+  resultCount?: number;
+  documentIds?: string[];
+  scores?: number[];
+}
+export interface SubAgentOptions<TResult = unknown>
+  extends CommonSpanOptions, ContentSpanOptions<TResult> {
+  name: string;
+  role?: string;
+}
+export interface TraceToolOptions<
+  TArgs extends unknown[],
+  TResult,
+> extends Omit<
+  ToolCallOptions<TResult>,
+  "name" | "inputContent" | "extractOutputContent"
+> {
+  inputContent?: (args: TArgs) => unknown;
+  extractOutputContent?: (result: TResult) => unknown;
+}
+interface RunState {
+  ended: boolean;
+  descendants: number;
+  children: Set<InternalHandle>;
+}
+const RUN_KEY = createContextKey("runprism.run_owner");
+interface InternalHandle extends LlmSpanHandle {
+  readonly span: Span;
+  readonly ended: boolean;
+  setAttributes(attributes: Attributes): void;
+}
+function makeHandle(
+  name: string,
+  attributes: Attributes,
+  options: ContentSpanOptions,
+  category: ErrorCategory,
+  prefix: string,
+  root = false,
+): InternalHandle {
+  const parent = parentContext(options.parent, root);
+  const owner = parent.getValue(RUN_KEY) as RunState | undefined;
+  const blocked = owner?.ended === true;
+  if (blocked) recordTelemetryHealth("lateMutations");
+  const span = blocked
+    ? trace.wrapSpanContext({
+        traceId: "0".repeat(32),
+        spanId: "0".repeat(16),
+        traceFlags: 0,
+      })
+    : getAgentTracer().startSpan(
+        name,
+        { kind: SpanKind.INTERNAL, attributes },
+        parent,
+      );
+  let otel = trace.setSpan(parent, span);
+  if (root)
+    otel = createRunCaptureContext(
+      `${span.spanContext().traceId}:${span.spanContext().spanId}`,
+      otel,
+    );
+  const input = blocked
+    ? Promise.resolve(undefined)
+    : captureOptional(`${prefix}_input`, options.inputContent, otel);
+  let ended = blocked;
+  let hasInput = typeof attributes[ATTR.genAiUsageInputTokens] === "number";
+  let hasOutput = typeof attributes[ATTR.genAiUsageOutputTokens] === "number";
+  const handle: InternalHandle = {
+    span,
+    context: { otel },
+    traceId: span.spanContext().traceId,
+    spanId: span.spanContext().spanId,
+    get ended() {
+      return ended;
+    },
+    setAttributes(value) {
+      if (ended) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      safely(() => span.setAttributes(value));
+    },
+    setTelemetry(value) {
+      if (ended) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      if (value.inputTokens !== undefined) hasInput = true;
+      if (value.outputTokens !== undefined) hasOutput = true;
+      safely(() => span.setAttributes(llmTelemetryAttributes(value)));
+    },
+    end(result = {}) {
+      if (ended) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      ended = true;
+      owner?.children.delete(handle);
+      const endTime = Date.now();
+      if (prefix === "llm" && !(hasInput && hasOutput))
+        recordTelemetryHealth("usageMissing");
+      safely(() => {
+        if (result.outputSummary !== undefined)
+          span.setAttribute(
+            ATTR.agentOutputSummary,
+            summarize(result.outputSummary) ?? "",
+          );
+        if (result.interrupted)
+          span.setAttribute("agent.x.runprism.interrupted", true);
+        if (result.error !== undefined)
+          recordError(span, result.error, category);
+        if (!root)
+          span.setStatus({
+            code:
+              result.error !== undefined || result.interrupted
+                ? SpanStatusCode.ERROR
+                : SpanStatusCode.OK,
+          });
+      });
+      const output = captureOptional(
+        `${prefix}_output`,
+        result.outputContent,
+        otel,
+      );
+      const finish = async () => {
+        try {
+          const [inputRef, outputRef] = await Promise.all([input, output]);
+          if (inputRef !== undefined || outputRef !== undefined)
+            span.setAttributes({
+              [ATTR.agentContentRecorded]: "full",
+              ...optional(ATTR.agentInputRef, inputRef),
+              ...optional(ATTR.agentOutputRef, outputRef),
+            });
+        } catch {
+          recordTelemetryHealth("telemetryErrors");
+        } finally {
+          span.end(endTime);
+        }
+      };
+      trackTelemetry(finish());
+    },
+  };
+  if (!blocked && owner !== undefined) {
+    owner.descendants += span.isRecording() ? 1 : 0;
+    owner.children.add(handle);
+  }
+  return handle;
+}
+export function startAgentRun(options: AgentRunOptions): AgentRunSpanHandle {
+  const handle = makeHandle(
+    options.name ?? "agent.run",
+    {
+      ...commonAttributes("agent.run", options),
+      [ATTR.agentSessionId]: options.sessionId,
+      [ATTR.agentTaskType]: normalizeTaskType(options.taskType),
+      ...optional(ATTR.agentRunId, options.runId),
+      ...optional(ATTR.agentUserId, options.userId),
+      ...optional(ATTR.agentPromptVersion, options.promptVersion),
+      ...optional(ATTR.agentEvalCaseId, options.evalCaseId),
+    },
+    options,
+    "other",
+    "agent",
+    true,
+  );
+  const state: RunState = { ended: false, descendants: 0, children: new Set() };
+  const bound: TelemetryContext = {
+    otel: handle.context.otel.setValue(RUN_KEY, state),
+  };
+  let status: RunStatus | undefined;
+  let stopReason: string | undefined;
+  const untrack = registerOpenRun((leaving) =>
+    run.end({ status: "partial", interrupted: leaving }),
+  );
+  const run: AgentRunSpanHandle = {
+    context: bound,
+    traceId: handle.traceId,
+    spanId: handle.spanId,
+    addExpectedChildSpans(count) {
+      if (state.ended || !Number.isSafeInteger(count) || count < 0) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      state.descendants += count;
+    },
+    complete(value, reason) {
+      if (state.ended) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      status = value;
+      stopReason = reason;
+    },
+    setUserId(value) {
+      handle.setAttributes({ [ATTR.agentUserId]: value });
+    },
+    setCost(value, currency) {
+      handle.setAttributes({
+        [ATTR.agentRunCostTotal]: value,
+        [ATTR.agentCostCurrency]: currency,
+      });
+    },
+    setOutputSummary(value) {
+      handle.setAttributes({
+        [ATTR.agentOutputSummary]: summarize(value) ?? "",
+      });
+    },
+    end(result = {}) {
+      if (state.ended) {
+        recordTelemetryHealth("lateMutations");
+        return;
+      }
+      state.ended = true;
+      untrack();
+      for (const child of [...state.children]) child.end({ interrupted: true });
+      const finalStatus =
+        result.error === undefined
+          ? (result.status ?? status ?? "partial")
+          : "failed";
+      const reason =
+        result.stopReason ??
+        (result.error === undefined ? stopReason : "error");
+      handle.setAttributes({
+        [ATTR.agentRunExpectedChildSpans]: state.descendants,
+        [ATTR.agentRunStatus]: finalStatus,
+        ...optional(ATTR.agentRunStopReason, reason),
+      });
+      handle.span.setStatus({
+        code:
+          finalStatus === "success" ? SpanStatusCode.OK : SpanStatusCode.ERROR,
+      });
+      handle.end(result);
+    },
+    startLlmCall: (value) => startLlmCall({ ...value, parent: bound }),
+    startToolCall: (value) => startToolCall({ ...value, parent: bound }),
+    startRetrieval: (value) => startRetrieval({ ...value, parent: bound }),
+    startSubAgent: (value) => startSubAgent({ ...value, parent: bound }),
+    withLlmCall: (value, operation) =>
+      withLlmCall({ ...value, parent: bound }, operation),
+    withToolCall: (value, operation) =>
+      withToolCall({ ...value, parent: bound }, operation),
+    withRetrieval: (value, operation) =>
+      withRetrieval({ ...value, parent: bound }, operation),
+    withSubAgent: (value, operation) =>
+      withSubAgent({ ...value, parent: bound }, operation),
+  };
+  return run;
+}
+export async function withAgentRun<T>(
+  options: AgentRunOptions<T>,
+  operation: (run: AgentRunSpanHandle) => Promise<T>,
 ): Promise<T> {
-  return runSpan(
+  const run = startAgentRun(options as AgentRunOptions);
+  return context.with(run.context.otel, async () => {
+    try {
+      const result = await operation(run);
+      run.end({
+        outputContent: safely(() => options.extractOutputContent?.(result)),
+      });
+      return result;
+    } catch (error) {
+      run.end({ error });
+      throw error;
+    }
+  });
+}
+export function startLlmCall(options: LlmCallOptions): LlmSpanHandle {
+  return makeHandle(
     options.name ?? "chat",
     {
       ...commonAttributes("llm.call", options),
@@ -178,42 +414,15 @@ export async function withLlmCall<T>(
       ...optional(ATTR.genAiRequestMaxTokens, options.maxTokens),
       ...optional(ATTR.agentPromptId, options.promptId),
       ...optional(ATTR.agentPromptVersion, options.promptVersion),
+      ...llmTelemetryAttributes(pickTelemetry(options)),
     },
-    async () => {
-      const result = await operation();
-      const telemetry = {
-        ...pickTelemetry(options),
-        ...(options.extractTelemetry?.(result) ?? {}),
-      };
-      trace
-        .getSpan(context.active())
-        ?.setAttributes(llmTelemetryAttributes(telemetry));
-      return result;
-    },
+    options,
     "model",
-    {
-      prefix: "llm",
-      inputContent: options.inputContent,
-      extractOutputContent: options.extractOutputContent,
-    },
+    "llm",
   );
 }
-
-export interface ToolCallOptions<TResult = unknown>
-  extends CommonSpanOptions,
-    ContentSpanOptions<TResult> {
-  name: string;
-  type?: ToolType;
-  callId?: string;
-  argsSummary?: string;
-  retryCount?: number;
-}
-
-export async function withToolCall<T>(
-  options: ToolCallOptions<T>,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return runSpan(
+export function startToolCall(options: ToolCallOptions): SpanHandle {
+  return makeHandle(
     options.name,
     {
       ...commonAttributes("tool.call", options),
@@ -221,191 +430,132 @@ export async function withToolCall<T>(
       ...optional(ATTR.agentToolType, options.type),
       ...optional(ATTR.agentToolCallId, options.callId),
       ...optional(ATTR.agentToolRetryCount, options.retryCount),
-      ...(options.argsSummary === undefined
-        ? {}
-        : { [ATTR.agentToolArgsSummary]: summarize(options.argsSummary) }),
+      ...optional(ATTR.agentToolArgsSummary, summarize(options.argsSummary)),
     },
-    operation,
+    options,
     "tool",
-    {
-      prefix: "tool",
-      inputContent: options.inputContent,
-      extractOutputContent: options.extractOutputContent,
-    },
+    "tool",
   );
 }
-
-export interface TraceToolOptions<TArgs extends unknown[], TResult>
-  extends Omit<
-    ToolCallOptions<TResult>,
-    "name" | "inputContent" | "extractOutputContent"
-  > {
-  inputContent?: (args: TArgs) => unknown;
-  extractOutputContent?: (result: TResult) => unknown;
-}
-
-export function traceTool<TArgs extends unknown[], TResult>(
-  name: string,
-  operation: (...args: TArgs) => TResult | Promise<TResult>,
-  options: TraceToolOptions<TArgs, TResult> = {},
-): (...args: TArgs) => Promise<TResult> {
-  return (...args) =>
-    withToolCall<TResult>(
-      {
-        ...options,
-        name,
-        ...(options.inputContent === undefined
-          ? {}
-          : { inputContent: options.inputContent(args) }),
-        ...(options.extractOutputContent === undefined
-          ? {}
-          : { extractOutputContent: options.extractOutputContent }),
-      },
-      async () => operation(...args),
-    );
-}
-
-export interface RetrievalOptions<TResult = unknown>
-  extends CommonSpanOptions,
-    ContentSpanOptions<TResult> {
-  name?: string;
-  source?: string;
-  query?: string;
-  topK?: number;
-  resultCount?: number;
-  documentIds?: string[];
-  scores?: number[];
-}
-
-export async function withRetrieval<T>(
-  options: RetrievalOptions,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return runSpan(
+export function startRetrieval(options: RetrievalOptions): SpanHandle {
+  return makeHandle(
     options.name ?? "retrieval",
     {
       ...commonAttributes("retrieval", options),
       ...optional(ATTR.agentRetrievalSource, options.source),
-      ...(options.query === undefined
-        ? {}
-        : { [ATTR.agentRetrievalQuerySummary]: summarize(options.query) }),
+      ...optional(ATTR.agentRetrievalQuerySummary, summarize(options.query)),
       ...optional(ATTR.agentRetrievalTopK, options.topK),
       ...optional(ATTR.agentRetrievalResultCount, options.resultCount),
-      ...optional(
-        ATTR.agentRetrievalDocIds,
-        options.documentIds?.slice(0, 20),
-      ),
+      ...optional(ATTR.agentRetrievalDocIds, options.documentIds?.slice(0, 20)),
       ...optional(ATTR.agentRetrievalScores, options.scores?.slice(0, 20)),
     },
-    operation,
+    options,
     "other",
-    {
-      prefix: "retrieval",
-      inputContent: options.inputContent,
-      extractOutputContent: options.extractOutputContent,
-    },
+    "retrieval",
   );
 }
-
-export interface SubAgentOptions<TResult = unknown>
-  extends CommonSpanOptions,
-    ContentSpanOptions<TResult> {
-  name: string;
-  role?: string;
-}
-
-export async function withSubAgent<T>(
-  options: SubAgentOptions,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return runSpan(
+export function startSubAgent(options: SubAgentOptions): SpanHandle {
+  return makeHandle(
     options.name,
     {
       ...commonAttributes("sub_agent", options),
       [ATTR.agentSubAgentName]: options.name,
       ...optional(ATTR.agentSubAgentRole, options.role),
     },
-    operation,
+    options,
     "other",
-    {
-      prefix: "sub_agent",
-      inputContent: options.inputContent,
-      extractOutputContent: options.extractOutputContent,
-    },
+    "sub_agent",
   );
 }
-
-export function currentTraceId(): string | undefined {
-  return trace.getSpan(context.active())?.spanContext().traceId;
-}
-
-export function currentSpanId(): string | undefined {
-  return trace.getSpan(context.active())?.spanContext().spanId;
-}
-
-async function runSpan<T>(
-  name: string,
-  attributes: Attributes,
+async function withHandle<T>(
+  handle: SpanHandle,
+  options: ContentSpanOptions<T>,
   operation: () => Promise<T>,
-  errorCategory: ErrorCategory,
-  contentOptions?: ContentSpanOptions<T> & { prefix: string },
+  telemetry?: (result: T) => void,
 ): Promise<T> {
-  const span = getAgentTracer().startSpan(name, {
-    kind: SpanKind.INTERNAL,
-    attributes,
-  });
-  const inputContent = captureOptional(
-    `${contentOptions?.prefix ?? "span"}_input`,
-    contentOptions?.inputContent,
-  );
-
-  return context.with(trace.setSpan(context.active(), span), async () => {
+  return context.with(handle.context.otel, async () => {
     try {
       const result = await operation();
-      const outputContent = captureOptional(
-        `${contentOptions?.prefix ?? "span"}_output`,
-        contentOptions?.extractOutputContent?.(result),
-      );
-      await attachContent(span, inputContent, outputContent);
-      span.setStatus({ code: SpanStatusCode.OK });
+      safely(() => telemetry?.(result));
+      handle.end({
+        outputContent: safely(() => options.extractOutputContent?.(result)),
+      });
       return result;
     } catch (error) {
-      await attachContent(span, inputContent);
-      span.setStatus({ code: SpanStatusCode.ERROR });
-      recordError(span, error, errorCategory);
+      handle.end({ error });
       throw error;
-    } finally {
-      span.end();
     }
   });
 }
-
+export async function withLlmCall<T>(
+  options: LlmCallOptions<T>,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const handle = startLlmCall(options as LlmCallOptions);
+  return withHandle(handle, options, operation, (result) =>
+    handle.setTelemetry(options.extractTelemetry?.(result) ?? {}),
+  );
+}
+export async function withToolCall<T>(
+  options: ToolCallOptions<T>,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withHandle(
+    startToolCall(options as ToolCallOptions),
+    options,
+    operation,
+  );
+}
+export async function withRetrieval<T>(
+  options: RetrievalOptions<T>,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withHandle(
+    startRetrieval(options as RetrievalOptions),
+    options,
+    operation,
+  );
+}
+export async function withSubAgent<T>(
+  options: SubAgentOptions<T>,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withHandle(
+    startSubAgent(options as SubAgentOptions),
+    options,
+    operation,
+  );
+}
+export function traceTool<TArgs extends unknown[], TResult>(
+  name: string,
+  operation: (...args: TArgs) => TResult | Promise<TResult>,
+  options: TraceToolOptions<TArgs, TResult> = {},
+): (...args: TArgs) => Promise<TResult> {
+  return (...args) =>
+    withToolCall(
+      {
+        ...options,
+        name,
+        inputContent: safely(() => options.inputContent?.(args)),
+      },
+      async () => operation(...args),
+    );
+}
+export function currentTraceId(parent?: TelemetryContext): string | undefined {
+  return trace.getSpan(parentContext(parent))?.spanContext().traceId;
+}
+export function currentSpanId(parent?: TelemetryContext): string | undefined {
+  return trace.getSpan(parentContext(parent))?.spanContext().spanId;
+}
 function captureOptional(
   kind: string,
   value: unknown,
+  parent: Context,
 ): Promise<string | undefined> {
-  return value === undefined ? Promise.resolve(undefined) : captureContent(kind, value);
+  return value === undefined
+    ? Promise.resolve(undefined)
+    : captureContent(kind, value, parent);
 }
-
-async function attachContent(
-  span: Span,
-  inputContent: Promise<string | undefined>,
-  outputContent: Promise<string | undefined> = Promise.resolve(undefined),
-): Promise<void> {
-  const [inputRef, outputRef] = await Promise.all([
-    inputContent,
-    outputContent,
-  ]);
-  if (inputRef === undefined && outputRef === undefined) {
-    return;
-  }
-  span.setAttributes({
-    [ATTR.agentContentRecorded]: "full",
-    ...(inputRef === undefined ? {} : { [ATTR.agentInputRef]: inputRef }),
-    ...(outputRef === undefined ? {} : { [ATTR.agentOutputRef]: outputRef }),
-  });
-}
-
 function optional(
   key: string,
   value: string | number | boolean | string[] | number[] | undefined,
@@ -417,6 +567,7 @@ function optional(
 
 function pickTelemetry(options: LlmCallTelemetry): LlmCallTelemetry {
   return {
+    ...optionalValue("extensions", options.extensions),
     ...optionalValue("outputSummary", options.outputSummary),
     ...optionalValue("inputTokens", options.inputTokens),
     ...optionalValue("outputTokens", options.outputTokens),
@@ -431,10 +582,9 @@ function pickTelemetry(options: LlmCallTelemetry): LlmCallTelemetry {
   };
 }
 
-function llmTelemetryAttributes(
-  telemetry: LlmCallTelemetry,
-): Attributes {
+function llmTelemetryAttributes(telemetry: LlmCallTelemetry): Attributes {
   return {
+    ...extensionAttributes(telemetry.extensions),
     ...optional(
       ATTR.agentOutputSummary,
       telemetry.outputSummary === undefined
@@ -458,7 +608,9 @@ function optionalValue<K extends keyof LlmCallTelemetry>(
   key: K,
   value: LlmCallTelemetry[K],
 ): Partial<Pick<LlmCallTelemetry, K>> {
-  return value === undefined ? {} : ({ [key]: value } as Pick<LlmCallTelemetry, K>);
+  return value === undefined
+    ? {}
+    : ({ [key]: value } as Pick<LlmCallTelemetry, K>);
 }
 
 export function redactForSummary(value: string): string | undefined {
@@ -466,4 +618,3 @@ export function redactForSummary(value: string): string | undefined {
 }
 
 export type { ContentRecorded };
-

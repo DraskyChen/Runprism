@@ -1,3 +1,4 @@
+import { configureFeedback } from "./feedback.js";
 import { trace, type Tracer } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -10,14 +11,15 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace";
 
+import {
+  setRuntimeState,
+  flushPendingTelemetry,
+  closeOpenRuns,
+} from "./runtime-state.js";
 import { configureContentCapture } from "./content.js";
 import { resolveCapturePolicy } from "./capture-policy.js";
 import { recordTelemetryHealth } from "./telemetry-health.js";
-import {
-  SCHEMA_VERSION,
-  SDK_NAME,
-  type Environment,
-} from "./generated.js";
+import { SCHEMA_VERSION, SDK_NAME, type Environment } from "./generated.js";
 import { SDK_VERSION } from "./version.js";
 
 export interface TracingConfig {
@@ -32,7 +34,7 @@ export interface TracingConfig {
   simpleExporter?: boolean;
   autoDetectResources?: boolean;
   contentCapture?: "full" | "metadata_only";
-  capturePolicyEnvironment?: NodeJS.ProcessEnv;
+  capturePolicyEnvironment?: Record<string, string | undefined>;
   contentEndpoint?: string;
   contentToken?: string;
   contentTimeoutMs?: number;
@@ -49,6 +51,13 @@ export async function configureTracing(config: TracingConfig): Promise<void> {
     throw new Error("Runprism tracing has already been configured");
   }
 
+  try {
+    new URL(config.endpoint);
+  } catch {
+    recordTelemetryHealth("configRejected");
+    return;
+  }
+
   const exporter = new CountingSpanExporter(
     config.spanExporter ??
       new OTLPTraceExporter({
@@ -63,6 +72,7 @@ export async function configureTracing(config: TracingConfig): Promise<void> {
     "agent.app.name": config.appName,
     "agent.sdk.name": SDK_NAME,
     "agent.sdk.version": SDK_VERSION,
+    "agent.sdk.runtime": "node",
     "agent.schema.version": SCHEMA_VERSION,
     ...(config.team === undefined ? {} : { "agent.team": config.team }),
   });
@@ -82,9 +92,19 @@ export async function configureTracing(config: TracingConfig): Promise<void> {
     metricReaders: [],
   });
   activeSdk.start();
+  setRuntimeState({
+    tracer: trace.getTracer(SDK_NAME, SDK_VERSION),
+    serviceVersion: config.serviceVersion,
+    endpoint: config.endpoint,
+  });
   activeServiceVersion = config.serviceVersion;
   activeEndpoint = config.endpoint;
 
+  configureFeedback({
+    endpoint: new URL("/api/v1/feedback", config.endpoint).toString(),
+    headers: config.headers ?? {},
+    flush: forceFlushTracing,
+  });
   const capturePolicy = resolveCapturePolicy(
     config.capturePolicyEnvironment ?? process.env,
   );
@@ -117,13 +137,21 @@ export class CountingSpanExporter implements SpanExporter {
     spans: Parameters<SpanExporter["export"]>[0],
     resultCallback: Parameters<SpanExporter["export"]>[1],
   ): void {
-    this.delegate.export(spans, (result) => {
+    let completed = false;
+    const finish: Parameters<SpanExporter["export"]>[1] = (result) => {
+      if (completed) return;
+      completed = true;
       if (result.code !== 0) {
         recordTelemetryHealth("exportFailures");
         recordTelemetryHealth("droppedSpans", spans.length);
       }
       resultCallback(result);
-    });
+    };
+    try {
+      this.delegate.export(spans, finish);
+    } catch {
+      finish({ code: 1 });
+    }
   }
 
   shutdown(): Promise<void> {
@@ -140,10 +168,15 @@ export function getAgentTracer(): Tracer {
 }
 
 export async function shutdownTracing(): Promise<void> {
+  configureFeedback();
   if (activeSdk === undefined) {
     return;
   }
+  closeOpenRuns();
+  await flushPendingTelemetry();
   await activeSdk.shutdown();
+  setRuntimeState();
+  configureContentCapture({ enabled: false, endpoint: "", ownerApp: "" });
   activeSdk = undefined;
   activeSpanProcessor = undefined;
   activeServiceVersion = undefined;
@@ -151,6 +184,7 @@ export async function shutdownTracing(): Promise<void> {
 }
 
 export async function forceFlushTracing(): Promise<void> {
+  await flushPendingTelemetry();
   await activeSpanProcessor?.forceFlush();
 }
 
@@ -168,4 +202,3 @@ export function getConfiguredBaseUrl(): string | undefined {
     return undefined;
   }
 }
-

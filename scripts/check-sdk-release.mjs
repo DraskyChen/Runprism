@@ -32,7 +32,7 @@ assertEqual(
 );
 assertEqual(
   typescriptPackage.engines?.node,
-  ">=20",
+  ">=22.15.0",
   "TypeScript Node.js support",
 );
 assertAbsent(
@@ -47,7 +47,7 @@ assertEqual(
 );
 assertMatches(
   typescriptVersionSource,
-  /new URL\("\.\.\/package\.json", import\.meta\.url\)/,
+  new RegExp(`SDK_VERSION = ${JSON.stringify(typescriptPackage.version)}`),
   "TypeScript SDK_VERSION package metadata source",
 );
 

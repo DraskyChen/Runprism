@@ -21,6 +21,7 @@ export type InspectorTab = "input" | "output" | "metadata";
 export type TimeRange = "24h" | "7d" | "30d" | "custom";
 
 export interface TraceFilters {
+  credentialKind?: "all" | "browser" | "project_token";
   search: string;
   status: TraceStatus | "all";
   environment: string;
@@ -71,6 +72,9 @@ export interface TraceView {
   status: TraceStatus;
   ingestState: string;
   latencyMs: number;
+  costKnown?: boolean;
+  usageKnown?: boolean;
+  credentialKind?: "browser" | "project_token";
   costMicros: number;
   inputTokens: number;
   outputTokens: number;
@@ -95,6 +99,7 @@ export interface ReviewInput {
 }
 
 export const DEFAULT_FILTERS: TraceFilters = {
+  credentialKind: "all",
   search: "",
   status: "all",
   environment: "all",
