@@ -34,6 +34,8 @@ jobs:
         run: pnpm --filter @runprism/web build
 
   sdk-node22:
+    # Preserve the required-check context configured in the repository ruleset.
+    name: sdk-node20
     needs: quality
     runs-on: ubuntu-latest
     steps:
